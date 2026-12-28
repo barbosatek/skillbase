@@ -15,18 +15,38 @@ SkillBase is a `pnpm` TypeScript monorepo targeting Node.js 20+ on macOS and Win
 - Node.js 20+
 - `pnpm`
 
-## Status & Planned Usage
-
-> **Note:** Documentation and repository setup are complete; the monorepo packages have not been scaffolded yet. Commands below reflect the planned workspace interface.
+## Development & Verification
 
 ```bash
 pnpm install
-pnpm dev
-pnpm test:unit
-pnpm test:integration
 pnpm typecheck
 pnpm lint
-pnpm build
+pnpm build        # Runs Unit (>=90% coverage) -> Integration -> Compile
+pnpm test:e2e     # Runs isolated E2E tests against compiled CLI binary
+```
+
+## CLI Usage (`skillbase` / `skb`)
+
+```bash
+# Launch the interactive Ink TUI (in a TTY)
+skillbase
+
+# List skills across all scopes with resolved namespaces and shadowing
+skillbase list
+skillbase list --namespace mattpocock --json
+
+# Toggle individual skills, whole namespaces, or custom skill sets
+skillbase disable mattpocock/*
+skillbase enable tdd --scope workspace
+skillbase resolve tdd --keep active
+
+# Manage manual namespaces, skill sets, custom scopes, and Git ignore rules
+skillbase namespace set my-skill poteto
+skillbase set create frontend
+skillbase set add frontend react-compiler tdd
+skillbase disable --set frontend
+skillbase scope add team ~/team-skills
+skillbase gitignore --local
 ```
 
 ## Documentation

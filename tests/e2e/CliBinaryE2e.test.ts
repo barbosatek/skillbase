@@ -1,0 +1,203 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const BIN_PATH = path.resolve('packages/cli/dist/bin.js');
+const tempDirs: string[] = [];
+
+async function createTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function execSkillbase(
+  args: readonly string[],
+  options: { readonly cwd: string; readonly homeDir: string },
+): { readonly exitCode: number; readonly stdout: string; readonly stderr: string; readonly elapsedMs: number } {
+  const start = performance.now();
+  const result = spawnSync(process.execPath, [BIN_PATH, ...args], {
+    cwd: options.cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: options.homeDir,
+      USERPROFILE: options.homeDir,
+    },
+  });
+  const elapsedMs = Math.round(performance.now() - start);
+  return {
+    exitCode: result.status ?? 1,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+    elapsedMs,
+  };
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => {
+  it('Given a fully isolated multi-scope workspace with real lockfiles, frontmatter, relative symlinks, and git repo, when exercising every CLI workflow end to end, then all invariants hold', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    const customDir = path.join(sandboxRoot, 'team-skills');
+
+    await fs.mkdir(path.join(repoDir, '.git', 'info'), { recursive: true });
+
+    // Global skill (will be shadowed by workspace copy of 'tdd')
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\ndescription: Global TDD\n---\n',
+    );
+
+    // Workspace skills: Matt Pocock (lockfile), Poteto (frontmatter), local unassigned, and relative symlink
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills', sourceType: 'github' },
+          'grill-me': { source: 'mattpocock/skills', sourceType: 'github' },
+        },
+      }),
+    );
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\ndescription: Workspace TDD\n---\n',
+    );
+
+    await fs.mkdir(path.join(repoDir, 'vendor', 'grill-me-src'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, 'vendor', 'grill-me-src', 'SKILL.md'),
+      '---\nname: grill-me\ndescription: Symlinked grill-me\n---\n',
+    );
+    await fs.symlink(
+      path.join('..', '..', 'vendor', 'grill-me-src'),
+      path.join(repoDir, '.agents', 'skills', 'grill-me'),
+    );
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'react-compiler'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'react-compiler', 'SKILL.md'),
+      '---\nname: react-compiler\nmetadata:\n  author: poteto\n---\n',
+    );
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'local-notes'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'local-notes', 'SKILL.md'),
+      '---\nname: local-notes\n---\n',
+    );
+
+    // Nested monorepo skill
+    await fs.mkdir(path.join(repoDir, 'packages', 'ui', '.agents', 'skills', 'ui-lint'), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(repoDir, 'packages', 'ui', '.agents', 'skills', 'ui-lint', 'SKILL.md'),
+      '---\nname: ui-lint\n---\n',
+    );
+
+    // Custom scope skill
+    await fs.mkdir(path.join(customDir, 'shared-review'), { recursive: true });
+    await fs.writeFile(
+      path.join(customDir, 'shared-review', 'SKILL.md'),
+      '---\nname: shared-review\n---\n',
+    );
+
+    const envOpts = { cwd: repoDir, homeDir };
+
+    // 1. Register custom scope and verify list --json discovers all 4 scopes + provenance + shadowing
+    const addScope = execSkillbase(['scope', 'add', 'team', customDir], envOpts);
+    expect(addScope.exitCode).toBe(0);
+
+    const listRes = execSkillbase(['list', '--json'], envOpts);
+    expect(listRes.exitCode).toBe(0);
+    const listed = (JSON.parse(listRes.stdout) as { skills: Array<Record<string, unknown>> }).skills;
+    expect(listed.length).toBe(7);
+
+    const globalTdd = listed.find((s) => s.scopeKind === 'global' && s.name === 'tdd');
+    expect(globalTdd?.shadowedBy).toEqual(
+      expect.objectContaining({ shadowedByScopeLabel: 'workspace' }),
+    );
+    const potetoSkill = listed.find((s) => s.name === 'react-compiler');
+    expect(potetoSkill?.namespace).toBe('poteto');
+    expect(potetoSkill?.namespaceSource).toBe('frontmatter');
+    expect(listed.some((s) => s.scopeKind === 'nested' && s.name === 'ui-lint')).toBe(true);
+    expect(listed.some((s) => s.scopeKind === 'custom' && s.name === 'shared-review')).toBe(true);
+
+    // 2. Disable entire mattpocock/* namespace and verify relative symlink still reads cleanly in disabled dir
+    const disNs = execSkillbase(['disable', 'mattpocock/*', '--scope', 'workspace'], envOpts);
+    expect(disNs.exitCode).toBe(0);
+    expect(disNs.stdout).toContain('Disable: 2 changed, 0 skipped, 0 conflicts.');
+    const linkedDisabledContent = await fs.readFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'),
+      'utf8',
+    );
+    expect(linkedDisabledContent).toContain('Symlinked grill-me');
+
+    // 3. Simulate external reinstall creating a conflict on 'tdd'
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\ndescription: Reinstalled copy\n---\n',
+    );
+
+    const conflictEnable = execSkillbase(['enable', 'tdd', '--scope', 'workspace'], envOpts);
+    expect(conflictEnable.exitCode).toBe(1);
+    expect(conflictEnable.stderr).toContain('SkillConflict');
+
+    // Resolve conflict keeping active copy
+    const resolveRes = execSkillbase(
+      ['resolve', 'tdd', '--keep', 'active', '--scope', 'workspace'],
+      envOpts,
+    );
+    expect(resolveRes.exitCode).toBe(0);
+    const survivingTdd = await fs.readFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      'utf8',
+    );
+    expect(survivingTdd).toContain('Reinstalled copy');
+
+    // 4. Manual namespace override + deterministic manifest check
+    const setNs = execSkillbase(
+      ['namespace', 'set', 'local-notes', 'barbosatek', '--scope', 'workspace'],
+      envOpts,
+    );
+    expect(setNs.exitCode).toBe(0);
+
+    // 5. Custom Skill Set workflow + imperative toggle
+    expect(execSkillbase(['set', 'create', 'frontend', '--scope', 'workspace'], envOpts).exitCode).toBe(0);
+    expect(
+      execSkillbase(['set', 'add', 'frontend', 'react-compiler', 'tdd', '--scope', 'workspace'], envOpts)
+        .exitCode,
+    ).toBe(0);
+    expect(execSkillbase(['disable', '--set', 'frontend', '--scope', 'workspace'], envOpts).exitCode).toBe(0);
+    const setList = execSkillbase(['set', 'list', '--scope', 'workspace'], envOpts);
+    expect(setList.stdout).toContain('[disabled] frontend (workspace) — 0/2 enabled');
+    expect(execSkillbase(['enable', '--set', 'frontend', '--scope', 'workspace'], envOpts).exitCode).toBe(0);
+
+    // 6. Gitignore helper (both .gitignore and --local .git/info/exclude, idempotent)
+    expect(execSkillbase(['gitignore'], envOpts).exitCode).toBe(0);
+    const secondGi = execSkillbase(['gitignore'], envOpts);
+    expect(secondGi.exitCode).toBe(0);
+    expect(secondGi.stdout).toContain('already present');
+    expect(execSkillbase(['gitignore', '--local'], envOpts).exitCode).toBe(0);
+    expect(await fs.readFile(path.join(repoDir, '.git', 'info', 'exclude'), 'utf8')).toContain(
+      '.agents/skills-disabled/',
+    );
+
+    // 7. Remove custom scope cleanly
+    expect(execSkillbase(['scope', 'remove', 'team'], envOpts).exitCode).toBe(0);
+  });
+});

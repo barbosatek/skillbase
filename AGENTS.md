@@ -15,19 +15,23 @@ When initializing a project from this template or refreshing its setup, use [`$s
 
 ## Commands
 
-<!-- Monorepo is not yet scaffolded; commands below are planned targets until packages are created. -->
-- **Install:** `pnpm install` *(planned — not yet scaffolded)*
-- **Dev:** `pnpm dev` *(planned — not yet scaffolded)*
-- **Unit tests (≥90% coverage):** `pnpm test:unit` *(planned — Vitest, `coverage.thresholds.lines: 90`, fail on zero tests)*
-- **Typecheck:** `pnpm typecheck` *(planned — not yet scaffolded)*
-- **Lint / Format:** `pnpm lint` *(planned — not yet scaffolded)*
-- **Build:** `pnpm build` *(planned — runs required test levels in order before compiling)*
+Required test levels for builds are defined in [build-levels.json](build-levels.json) and enforced by [scripts/build.mjs](scripts/build.mjs).
+
+- **Install:** `pnpm install`
+- **Dev:** `pnpm dev`
+- **Unit tests (≥90% coverage):** `pnpm test:unit` (Vitest v8 coverage gate, `passWithNoTests: false`)
+- **Integration tests:** `pnpm test:integration` (real filesystem, symlinks, CLI, and live watcher boundaries)
+- **E2E tests:** `pnpm test:e2e` (compiled CLI binary in isolated temp workspaces)
+- **Typecheck:** `pnpm typecheck`
+- **Lint / Format:** `pnpm lint` / `pnpm format:check`
+- **Build:** `pnpm build` (runs required test levels in [build-levels.json](build-levels.json) in order before `pnpm compile`)
 
 ### Other Test Levels
 
 | Level | Command | Required for build |
 | --- | --- | --- |
-| Integration | `pnpm test:integration` *(planned — real filesystem/CLI/VS Code boundaries)* | Yes |
+| Integration | `pnpm test:integration` | Yes |
+| E2E | `pnpm test:e2e` *(runs after `pnpm compile` against built CLI binary)* | No |
 
 ## Communication
 

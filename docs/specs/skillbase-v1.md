@@ -1,6 +1,6 @@
 # Spec: SkillBase v1 — Cross-Harness Skill Manager CLI & VS Code Extension
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Related ADRs:** ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005
 
 ## Problem Statement
