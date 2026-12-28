@@ -1,0 +1,155 @@
+{
+  "name": "skillbase-vscode",
+  "displayName": "SkillBase",
+  "description": "Manage AI agent skills across harnesses and scopes with namespaces, skill sets, and safe in-place toggling",
+  "version": "0.1.0",
+  "publisher": "barbosatek",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/barbosatek/skillbase"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "skillbase",
+          "title": "SkillBase",
+          "icon": "$(extensions)"
+        }
+      ]
+    },
+    "views": {
+      "skillbase": [
+        {
+          "id": "skillbase.skillsView",
+          "name": "Skills"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "skillbase.refresh",
+        "title": "SkillBase: Refresh Skills",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "skillbase.toggleSkill",
+        "title": "SkillBase: Toggle Skill",
+        "icon": "$(circle-large-outline)"
+      },
+      {
+        "command": "skillbase.enableGroup",
+        "title": "SkillBase: Enable All in Group",
+        "icon": "$(check)"
+      },
+      {
+        "command": "skillbase.disableGroup",
+        "title": "SkillBase: Disable All in Group",
+        "icon": "$(circle-slash)"
+      },
+      {
+        "command": "skillbase.groupByNamespace",
+        "title": "SkillBase: Group by Namespace",
+        "icon": "$(organization)"
+      },
+      {
+        "command": "skillbase.groupBySet",
+        "title": "SkillBase: Group by Skill Set",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "skillbase.groupByScope",
+        "title": "SkillBase: Group by Scope",
+        "icon": "$(folder-library)"
+      },
+      {
+        "command": "skillbase.openSkillFile",
+        "title": "SkillBase: Open SKILL.md"
+      },
+      {
+        "command": "skillbase.assignNamespace",
+        "title": "SkillBase: Assign Namespace"
+      },
+      {
+        "command": "skillbase.manageSets",
+        "title": "SkillBase: Manage Skill Sets"
+      },
+      {
+        "command": "skillbase.resolveConflict",
+        "title": "SkillBase: Resolve Skill Conflict",
+        "icon": "$(warning)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "skillbase.groupByNamespace",
+          "when": "view == skillbase.skillsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "skillbase.groupBySet",
+          "when": "view == skillbase.skillsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "skillbase.groupByScope",
+          "when": "view == skillbase.skillsView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "skillbase.refresh",
+          "when": "view == skillbase.skillsView",
+          "group": "navigation@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "skillbase.toggleSkill",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "group": "inline@1"
+        },
+        {
+          "command": "skillbase.resolveConflict",
+          "when": "view == skillbase.skillsView && viewItem == skill:conflict",
+          "group": "inline@1"
+        },
+        {
+          "command": "skillbase.enableGroup",
+          "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)",
+          "group": "inline@1"
+        },
+        {
+          "command": "skillbase.disableGroup",
+          "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)",
+          "group": "inline@2"
+        },
+        {
+          "command": "skillbase.assignNamespace",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "group": "skillbase@1"
+        },
+        {
+          "command": "skillbase.manageSets",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "group": "skillbase@2"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "@skillbase/core": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsup src/extension.ts --format cjs --external vscode --clean --sourcemap --no-splitting",
+    "dev": "tsup src/extension.ts --format cjs --external vscode --watch --no-splitting",
+    "typecheck": "tsc --noEmit"
+  }
+}

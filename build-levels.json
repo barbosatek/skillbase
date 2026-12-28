@@ -1,0 +1,14 @@
+{
+  "unit": {
+    "name": "Unit",
+    "command": "pnpm test:unit"
+  },
+  "otherLevels": [
+    {
+      "name": "Integration",
+      "command": "pnpm test:integration",
+      "required": true
+    }
+  ],
+  "buildCommand": "pnpm compile"
+}

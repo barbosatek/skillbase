@@ -1,0 +1,54 @@
+export {
+  AGENT_SKILLS_ADAPTER_ID,
+  AgentSkillsAdapter,
+} from './adapters/AgentSkillsAdapter.js';
+export {
+  HarnessAdapterRegistry,
+  type HarnessAdapter,
+  type LockfileEntry,
+} from './adapters/HarnessAdapter.js';
+export {
+  err,
+  ok,
+  type ConflictResolution,
+  type CustomScopeConfig,
+  type DiscoverOptions,
+  type DomainError,
+  type DomainErrorCode,
+  type GitIgnoreMode,
+  type GitIgnoreResult,
+  type Manifest,
+  type NamespaceSource,
+  type Result,
+  type Scope,
+  type ScopeKind,
+  type ShadowInfo,
+  type Skill,
+  type SkillSetStatus,
+  type SkillSetSummary,
+  type SkillStatus,
+  type ToggleBatchResult,
+  type ToggleOutcome,
+  type UserConfig,
+} from './domain/types.js';
+export type {
+  DirEntry,
+  FileStat,
+  FileSystem,
+} from './fs/FileSystem.js';
+export { NodeFileSystem } from './fs/NodeFileSystem.js';
+export {
+  createEmptyManifest,
+  createEmptyUserConfig,
+  ManifestStore,
+  serializeManifest,
+  serializeUserConfig,
+} from './manifest/ManifestStore.js';
+export {
+  parseSkillFrontmatter,
+  type SkillFrontmatter,
+} from './provenance/FrontmatterParser.js';
+export {
+  SkillBaseService,
+  type SkillBaseServiceOptions,
+} from './service/SkillBaseService.js';

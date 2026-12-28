@@ -1,0 +1,37 @@
+{
+  "name": "skillbase-monorepo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "test:unit": "vitest run --config vitest.config.ts --coverage",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:all": "pnpm test:unit && pnpm test:integration",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.test.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "compile": "pnpm -r build",
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^18.3.20",
+    "@types/vscode": "^1.90.0",
+    "@vitest/coverage-v8": "^3.2.0",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.25.0",
+    "ink": "^5.1.0",
+    "ink-testing-library": "^4.0.0",
+    "prettier": "^3.5.3",
+    "react": "^18.3.1",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.30.0",
+    "vitest": "^3.2.0"
+  }
+}

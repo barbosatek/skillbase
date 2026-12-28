@@ -1,0 +1,132 @@
+export type ScopeKind = 'global' | 'workspace' | 'nested' | 'custom';
+
+export type SkillStatus = 'enabled' | 'disabled' | 'conflict';
+
+export type NamespaceSource = 'manifest' | 'lockfile' | 'frontmatter' | 'unassigned';
+
+export type SkillSetStatus = 'enabled' | 'partial' | 'disabled' | 'empty';
+
+export type ConflictResolution = 'active' | 'disabled';
+
+export type GitIgnoreMode = 'gitignore' | 'local';
+
+export interface Scope {
+  readonly id: string;
+  readonly kind: ScopeKind;
+  readonly label: string;
+  readonly harnessId: string;
+  readonly rootDir: string;
+  readonly activeDir: string;
+  readonly disabledDir: string;
+  readonly manifestPath: string;
+  readonly lockfilePaths: readonly string[];
+}
+
+export interface ShadowInfo {
+  readonly shadowedByScopeId: string;
+  readonly shadowedByScopeLabel: string;
+  readonly shadowedByScopeKind: ScopeKind;
+}
+
+export interface Skill {
+  readonly name: string;
+  readonly description: string | null;
+  readonly status: SkillStatus;
+  readonly scopeId: string;
+  readonly scopeKind: ScopeKind;
+  readonly scopeLabel: string;
+  readonly harnessId: string;
+  readonly namespace: string | null;
+  readonly namespaceSource: NamespaceSource;
+  readonly sets: readonly string[];
+  readonly activePath: string;
+  readonly disabledPath: string;
+  readonly skillFilePath: string;
+  readonly isSymlink: boolean;
+  readonly shadowedBy: ShadowInfo | null;
+}
+
+export interface SkillSetSummary {
+  readonly name: string;
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly skills: readonly string[];
+  readonly enabledCount: number;
+  readonly disabledCount: number;
+  readonly conflictCount: number;
+  readonly status: SkillSetStatus;
+}
+
+export interface Manifest {
+  readonly schemaVersion: 1;
+  readonly namespaces: Readonly<Record<string, string>>;
+  readonly sets: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface CustomScopeConfig {
+  readonly name: string;
+  readonly path: string;
+}
+
+export interface UserConfig {
+  readonly schemaVersion: 1;
+  readonly customScopes: readonly CustomScopeConfig[];
+}
+
+export type DomainErrorCode =
+  | 'SkillNotFound'
+  | 'ScopeNotFound'
+  | 'SkillConflict'
+  | 'InvalidManifest'
+  | 'InvalidConfig'
+  | 'SetNotFound'
+  | 'SetAlreadyExists'
+  | 'NamespaceNotFound'
+  | 'NotAGitRepository'
+  | 'InvalidArgument';
+
+export interface DomainError {
+  readonly code: DomainErrorCode;
+  readonly message: string;
+  readonly details?: Readonly<Record<string, string | number | boolean | null>>;
+}
+
+export type Result<T, E = DomainError> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: E };
+
+export function ok<T>(value: T): Result<T, never> {
+  return { ok: true, value };
+}
+
+export function err<E = DomainError>(error: E): Result<never, E> {
+  return { ok: false, error };
+}
+
+export interface ToggleOutcome {
+  readonly skillName: string;
+  readonly scopeId: string;
+  readonly action: 'enabled' | 'disabled' | 'skipped' | 'conflict';
+  readonly reason?: string;
+}
+
+export interface ToggleBatchResult {
+  readonly succeeded: readonly ToggleOutcome[];
+  readonly skipped: readonly ToggleOutcome[];
+  readonly conflicts: readonly ToggleOutcome[];
+}
+
+export interface GitIgnoreResult {
+  readonly targetPath: string;
+  readonly pattern: string;
+  readonly added: boolean;
+}
+
+export interface DiscoverOptions {
+  readonly workspaceRoots?: readonly string[];
+  readonly scopeFilter?: string;
+  readonly namespaceFilter?: string;
+  readonly setFilter?: string;
+  readonly includeNested?: boolean;
+  readonly signal?: AbortSignal;
+}
