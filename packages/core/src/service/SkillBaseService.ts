@@ -1,20 +1,27 @@
 import os from 'node:os';
 import path from 'node:path';
 import { AgentSkillsAdapter } from '../adapters/AgentSkillsAdapter.js';
-import type { HarnessAdapter } from '../adapters/HarnessAdapter.js';
+import type { HarnessAdapter, LockfileEntry } from '../adapters/HarnessAdapter.js';
 import { HarnessAdapterRegistry } from '../adapters/HarnessAdapter.js';
 import type {
   DiscoverOptions,
   DomainError,
+  Manifest,
   Result,
   Scope,
   Skill,
   SkillStatus,
 } from '../domain/types.js';
-import { ok } from '../domain/types.js';
+import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
-import { parseSkillFrontmatter } from '../provenance/FrontmatterParser.js';
+import { ManifestStore } from '../manifest/ManifestStore.js';
+import { parseSkillFrontmatter, type SkillFrontmatter } from '../provenance/FrontmatterParser.js';
+import {
+  matchesNamespace,
+  normalizeNamespace,
+  resolveProvenance,
+} from '../provenance/ProvenanceResolver.js';
 
 export interface SkillBaseServiceOptions {
   readonly fs?: FileSystem;
@@ -23,11 +30,17 @@ export interface SkillBaseServiceOptions {
   readonly registry?: HarnessAdapterRegistry;
 }
 
+export interface ScopeTargetOptions {
+  readonly scopeFilter?: string;
+  readonly workspaceRoots?: readonly string[];
+}
+
 export class SkillBaseService {
   readonly fs: FileSystem;
   readonly homeDir: string;
   readonly cwd: string;
   readonly registry: HarnessAdapterRegistry;
+  protected readonly manifestStore: ManifestStore;
 
   constructor(options: SkillBaseServiceOptions = {}) {
     this.fs = options.fs ?? new NodeFileSystem();
@@ -35,9 +48,12 @@ export class SkillBaseService {
     this.cwd = path.resolve(options.cwd ?? process.cwd());
     this.registry =
       options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
+    this.manifestStore = new ManifestStore(this.fs);
   }
 
-  async listScopes(options: Pick<DiscoverOptions, 'workspaceRoots' | 'scopeFilter'> = {}): Promise<Result<readonly Scope[], DomainError>> {
+  async listScopes(
+    options: Pick<DiscoverOptions, 'workspaceRoots' | 'scopeFilter'> = {},
+  ): Promise<Result<readonly Scope[], DomainError>> {
     const workspaceRoots =
       options.workspaceRoots !== undefined
         ? options.workspaceRoots.map((root) => path.resolve(root))
@@ -98,11 +114,27 @@ export class SkillBaseService {
       if (adapter === undefined) {
         continue;
       }
-      const scopeSkills = await this.scanScope(scope, adapter);
-      allSkills.push(...scopeSkills);
+      const scopeResult = await this.scanScope(scope, adapter);
+      if (!scopeResult.ok) {
+        return scopeResult;
+      }
+      allSkills.push(...scopeResult.value);
     }
 
-    allSkills.sort((a, b) => {
+    const filtered = allSkills.filter((skill) => {
+      if (
+        options.namespaceFilter !== undefined &&
+        !matchesNamespace(skill.namespace, options.namespaceFilter)
+      ) {
+        return false;
+      }
+      if (options.setFilter !== undefined && !skill.sets.includes(options.setFilter)) {
+        return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => {
       const scopeCompare = a.scopeLabel.localeCompare(b.scopeLabel);
       if (scopeCompare !== 0) {
         return scopeCompare;
@@ -110,10 +142,128 @@ export class SkillBaseService {
       return a.name.localeCompare(b.name);
     });
 
-    return ok(allSkills);
+    return ok(filtered);
   }
 
-  private matchesScopeFilter(scope: Scope, filter: string): boolean {
+  async setNamespace(
+    skillName: string,
+    namespace: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<Skill, DomainError>> {
+    const normalizedNs = normalizeNamespace(namespace);
+    if (normalizedNs === null) {
+      return err({
+        code: 'InvalidArgument',
+        message: 'Namespace must be a non-empty string.',
+      });
+    }
+
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+
+    const { scope } = located.value;
+    const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
+    if (!manifestResult.ok) {
+      return manifestResult;
+    }
+
+    const updatedManifest: Manifest = {
+      ...manifestResult.value,
+      namespaces: {
+        ...manifestResult.value.namespaces,
+        [skillName]: normalizedNs,
+      },
+    };
+    await this.manifestStore.writeManifest(scope.manifestPath, updatedManifest);
+
+    const refreshed = await this.locateSkillAndScope(skillName, {
+      ...options,
+      scopeFilter: scope.id,
+    });
+    if (!refreshed.ok) {
+      return refreshed;
+    }
+    return ok(refreshed.value.skill);
+  }
+
+  async clearNamespace(
+    skillName: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<Skill, DomainError>> {
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+
+    const { scope } = located.value;
+    const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
+    if (!manifestResult.ok) {
+      return manifestResult;
+    }
+
+    const nextNamespaces = { ...manifestResult.value.namespaces };
+    delete nextNamespaces[skillName];
+
+    const updatedManifest: Manifest = {
+      ...manifestResult.value,
+      namespaces: nextNamespaces,
+    };
+    await this.manifestStore.writeManifest(scope.manifestPath, updatedManifest);
+
+    const refreshed = await this.locateSkillAndScope(skillName, {
+      ...options,
+      scopeFilter: scope.id,
+    });
+    if (!refreshed.ok) {
+      return refreshed;
+    }
+    return ok(refreshed.value.skill);
+  }
+
+  protected async locateSkillAndScope(
+    skillName: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<{ readonly skill: Skill; readonly scope: Scope }, DomainError>> {
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (options.scopeFilter !== undefined && scopesResult.value.length === 0) {
+      return err({
+        code: 'ScopeNotFound',
+        message: `Scope "${options.scopeFilter}" was not found.`,
+        details: { scopeFilter: options.scopeFilter },
+      });
+    }
+
+    const skillsResult = await this.discoverSkills(options);
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+
+    const match = skillsResult.value.find((skill) => skill.name === skillName);
+    if (match === undefined) {
+      return err({
+        code: 'SkillNotFound',
+        message: `Skill "${skillName}" was not found.`,
+        details: { skillName },
+      });
+    }
+
+    const scope = scopesResult.value.find((candidate) => candidate.id === match.scopeId);
+    if (scope === undefined) {
+      return err({
+        code: 'ScopeNotFound',
+        message: `Scope "${match.scopeId}" was not found.`,
+      });
+    }
+
+    return ok({ skill: match, scope });
+  }
+
+  protected matchesScopeFilter(scope: Scope, filter: string): boolean {
     const normalized = filter.trim().toLowerCase();
     return (
       scope.kind.toLowerCase() === normalized ||
@@ -123,7 +273,41 @@ export class SkillBaseService {
     );
   }
 
-  private async scanScope(scope: Scope, adapter: HarnessAdapter): Promise<Skill[]> {
+  private async readLockfiles(
+    scope: Scope,
+    adapter: HarnessAdapter,
+  ): Promise<Readonly<Record<string, LockfileEntry>>> {
+    const merged: Record<string, LockfileEntry> = {};
+    for (const lockfilePath of scope.lockfilePaths) {
+      if (!(await this.fs.exists(lockfilePath))) {
+        continue;
+      }
+      try {
+        const content = await this.fs.readFile(lockfilePath);
+        const parsed = adapter.parseLockfile(content);
+        for (const [skillName, entry] of Object.entries(parsed)) {
+          if (merged[skillName] === undefined) {
+            merged[skillName] = entry;
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+    return merged;
+  }
+
+  private async scanScope(
+    scope: Scope,
+    adapter: HarnessAdapter,
+  ): Promise<Result<Skill[], DomainError>> {
+    const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
+    if (!manifestResult.ok) {
+      return manifestResult;
+    }
+    const manifest = manifestResult.value;
+    const lockfileEntries = await this.readLockfiles(scope, adapter);
+
     const activeEntries = await this.scanSkillDirectory(scope.activeDir, adapter.skillFileName);
     const disabledEntries = await this.scanSkillDirectory(scope.disabledDir, adapter.skillFileName);
 
@@ -151,28 +335,44 @@ export class SkillBaseService {
         adapter.skillFileName,
       );
 
-      let description: string | null = null;
+      let frontmatter: SkillFrontmatter = {
+        name: null,
+        description: null,
+        author: null,
+        source: null,
+      };
       if (await this.fs.exists(skillFilePath)) {
         try {
           const markdown = await this.fs.readFile(skillFilePath);
-          const frontmatter = parseSkillFrontmatter(markdown);
-          description = frontmatter.description;
+          frontmatter = parseSkillFrontmatter(markdown);
         } catch {
-          description = null;
+          // Keep empty frontmatter when file cannot be read.
         }
       }
 
+      const provenance = resolveProvenance({
+        skillName: name,
+        manifest,
+        lockfileEntries,
+        frontmatter,
+      });
+
+      const memberSets = Object.entries(manifest.sets)
+        .filter(([, members]) => members.includes(name))
+        .map(([setName]) => setName)
+        .sort((a, b) => a.localeCompare(b));
+
       skills.push({
         name,
-        description,
+        description: frontmatter.description,
         status,
         scopeId: scope.id,
         scopeKind: scope.kind,
         scopeLabel: scope.label,
         harnessId: scope.harnessId,
-        namespace: null,
-        namespaceSource: 'unassigned',
-        sets: [],
+        namespace: provenance.namespace,
+        namespaceSource: provenance.source,
+        sets: memberSets,
         activePath,
         disabledPath,
         skillFilePath,
@@ -181,7 +381,7 @@ export class SkillBaseService {
       });
     }
 
-    return skills;
+    return ok(skills);
   }
 
   private async scanSkillDirectory(

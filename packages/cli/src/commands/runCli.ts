@@ -17,13 +17,16 @@ const HELP_TEXT = `Usage: skillbase [command] [options]
 Alias: skb
 
 Commands:
-  list                 List discovered skills across scopes
+  list                                 List discovered skills across scopes
+  namespace set <skill> <namespace>    Set a manual namespace override
+  namespace clear <skill>              Clear a manual namespace override
 
 Options:
-  --scope <scope>      Filter by scope (global, workspace, nested path, or custom name)
-  --json               Output machine-readable JSON
-  -h, --help           Show help
-  -v, --version        Show version
+  --scope <scope>                      Filter or target a specific scope
+  --namespace <namespace>              Filter skills by namespace
+  --json                               Output machine-readable JSON
+  -h, --help                           Show help
+  -v, --version                        Show version
 `;
 
 function parseFlags(args: readonly string[]): {
@@ -35,7 +38,14 @@ function parseFlags(args: readonly string[]): {
 
   for (let i = 0; i < args.length; i += 1) {
     const token = args[i]!;
-    if (token === '--json' || token === '--help' || token === '-h' || token === '--version' || token === '-v' || token === '--local') {
+    if (
+      token === '--json' ||
+      token === '--help' ||
+      token === '-h' ||
+      token === '--version' ||
+      token === '-v' ||
+      token === '--local'
+    ) {
       flags[token.replace(/^-+/, '')] = true;
     } else if (token.startsWith('--')) {
       const key = token.slice(2);
@@ -112,10 +122,12 @@ export async function runCli(
 
   const asJson = flags.json === true;
   const scopeFilter = typeof flags.scope === 'string' ? flags.scope : undefined;
+  const namespaceFilter = typeof flags.namespace === 'string' ? flags.namespace : undefined;
 
   if (command === 'list' || command === 'ls') {
     const result = await service.discoverSkills({
       ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+      ...(namespaceFilter !== undefined ? { namespaceFilter } : {}),
     });
     if (!result.ok) {
       io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
@@ -128,6 +140,59 @@ export async function runCli(
       io.stdout(formatSkillList(result.value));
     }
     return 0;
+  }
+
+  if (command === 'namespace' || command === 'ns') {
+    const subcommand = positionals[1];
+    const skillName = positionals[2];
+    const namespaceValue = positionals[3];
+
+    if (subcommand === 'set') {
+      if (skillName === undefined || namespaceValue === undefined) {
+        io.stderr('Usage: skillbase namespace set <skill> <namespace> [--scope <scope>]\n');
+        return 1;
+      }
+      const result = await service.setNamespace(skillName, namespaceValue, {
+        ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+      });
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ skill: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(
+          `Set namespace for ${result.value.name} to ${result.value.namespace} (${result.value.scopeLabel}).\n`,
+        );
+      }
+      return 0;
+    }
+
+    if (subcommand === 'clear') {
+      if (skillName === undefined) {
+        io.stderr('Usage: skillbase namespace clear <skill> [--scope <scope>]\n');
+        return 1;
+      }
+      const result = await service.clearNamespace(skillName, {
+        ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+      });
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ skill: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(
+          `Cleared manual namespace for ${result.value.name} (now: ${result.value.namespace ?? 'unassigned'}).\n`,
+        );
+      }
+      return 0;
+    }
+
+    io.stderr('Usage: skillbase namespace <set|clear> ...\n');
+    return 1;
   }
 
   io.stderr(`Unknown command: ${command}\nRun "skillbase --help" for usage.\n`);

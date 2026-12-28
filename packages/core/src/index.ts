@@ -49,6 +49,13 @@ export {
   type SkillFrontmatter,
 } from './provenance/FrontmatterParser.js';
 export {
+  matchesNamespace,
+  normalizeNamespace,
+  resolveProvenance,
+  type ResolvedProvenance,
+} from './provenance/ProvenanceResolver.js';
+export {
   SkillBaseService,
+  type ScopeTargetOptions,
   type SkillBaseServiceOptions,
 } from './service/SkillBaseService.js';
