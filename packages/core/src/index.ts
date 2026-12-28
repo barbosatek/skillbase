@@ -10,6 +10,8 @@ export {
 export {
   deriveInvocationMode,
   err,
+  formatInvocationFilterLabel,
+  INVOCATION_FILTER_LABELS,
   INVOCATION_FILTERS,
   isInvocationFilter,
   matchesInvocationFilter,
@@ -52,6 +54,7 @@ export {
   serializeUserConfig,
 } from './manifest/ManifestStore.js';
 export {
+  DEFAULT_SKILL_FRONTMATTER,
   parseSkillFrontmatter,
   type SkillFrontmatter,
 } from './provenance/FrontmatterParser.js';
@@ -68,6 +71,7 @@ export {
 } from './scopes/ScopeDiscoverer.js';
 export {
   SkillBaseService,
+  type BatchToggleOptions,
   type ScopeTargetOptions,
   type SkillBaseServiceOptions,
 } from './service/SkillBaseService.js';

@@ -42,7 +42,7 @@ Options:
   --scope <scope>                          Filter or target a specific scope
   --namespace <namespace>                  Filter or target skills by namespace
   --set <name>                             Filter or target skills by skill set
-  --invocation <mode>                      Filter by invocation (all|user-only|user-invocable|model-invocable)
+  --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
   --keep <active|disabled>                 Conflict resolution strategy
   --local                                  Write gitignore entry to .git/info/exclude
   --json                                   Output machine-readable JSON
@@ -195,14 +195,15 @@ export async function runCli(
     invocationFilter = flags.invocation;
   }
 
-  const targetOptions = {
-    ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+  const targetOptions = scopeFilter !== undefined ? { scopeFilter } : {};
+  const batchTargetOptions = {
+    ...targetOptions,
     ...(invocationFilter !== undefined ? { invocationFilter } : {}),
   };
 
   if (command === 'list' || command === 'ls') {
     const result = await service.discoverSkills({
-      ...targetOptions,
+      ...batchTargetOptions,
       ...(namespaceFilter !== undefined ? { namespaceFilter } : {}),
       ...(setFilter !== undefined ? { setFilter } : {}),
     });
@@ -223,8 +224,8 @@ export async function runCli(
     if (setFilter !== undefined) {
       const setBatch =
         command === 'enable'
-          ? await service.enableSet(setFilter, targetOptions)
-          : await service.disableSet(setFilter, targetOptions);
+          ? await service.enableSet(setFilter, batchTargetOptions)
+          : await service.disableSet(setFilter, batchTargetOptions);
 
       if (!setBatch.ok) {
         io.stderr(`Error [${setBatch.error.code}]: ${setBatch.error.message}\n`);
@@ -247,8 +248,8 @@ export async function runCli(
     if (batchNamespace !== undefined) {
       const batchResult =
         command === 'enable'
-          ? await service.enableNamespace(batchNamespace, targetOptions)
-          : await service.disableNamespace(batchNamespace, targetOptions);
+          ? await service.enableNamespace(batchNamespace, batchTargetOptions)
+          : await service.disableNamespace(batchNamespace, batchTargetOptions);
 
       if (!batchResult.ok) {
         io.stderr(`Error [${batchResult.error.code}]: ${batchResult.error.message}\n`);

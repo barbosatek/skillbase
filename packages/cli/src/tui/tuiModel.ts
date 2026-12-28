@@ -1,22 +1,12 @@
 import {
+  formatInvocationFilterLabel,
   matchesInvocationFilter,
   type InvocationFilter,
   type Skill,
   type SkillSetSummary,
 } from '@skillbase/core';
 
-export function formatInvocationFilterLabel(filter: InvocationFilter): string {
-  switch (filter) {
-    case 'all':
-      return 'All';
-    case 'user-only':
-      return 'User-only';
-    case 'user-invocable':
-      return 'User-invocable';
-    case 'model-invocable':
-      return 'Model-invocable';
-  }
-}
+export { formatInvocationFilterLabel };
 
 export type TuiGroupMode = 'namespace' | 'set' | 'scope';
 

@@ -31,7 +31,11 @@ import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
 import { ManifestStore } from '../manifest/ManifestStore.js';
-import { parseSkillFrontmatter, type SkillFrontmatter } from '../provenance/FrontmatterParser.js';
+import {
+  DEFAULT_SKILL_FRONTMATTER,
+  parseSkillFrontmatter,
+  type SkillFrontmatter,
+} from '../provenance/FrontmatterParser.js';
 import {
   matchesNamespace,
   normalizeNamespace,
@@ -51,6 +55,9 @@ export interface ScopeTargetOptions {
   readonly scopeFilter?: string;
   readonly workspaceRoots?: readonly string[];
   readonly includeNested?: boolean;
+}
+
+export interface BatchToggleOptions extends ScopeTargetOptions {
   readonly invocationFilter?: InvocationFilter;
 }
 
@@ -300,14 +307,14 @@ export class SkillBaseService {
 
   async enableNamespace(
     namespace: string,
-    options: ScopeTargetOptions = {},
+    options: BatchToggleOptions = {},
   ): Promise<Result<ToggleBatchResult, DomainError>> {
     return this.toggleNamespace(namespace, 'enable', options);
   }
 
   async disableNamespace(
     namespace: string,
-    options: ScopeTargetOptions = {},
+    options: BatchToggleOptions = {},
   ): Promise<Result<ToggleBatchResult, DomainError>> {
     return this.toggleNamespace(namespace, 'disable', options);
   }
@@ -592,14 +599,14 @@ export class SkillBaseService {
 
   async enableSet(
     setName: string,
-    options: ScopeTargetOptions = {},
+    options: BatchToggleOptions = {},
   ): Promise<Result<ToggleBatchResult, DomainError>> {
     return this.toggleSet(setName, 'enable', options);
   }
 
   async disableSet(
     setName: string,
-    options: ScopeTargetOptions = {},
+    options: BatchToggleOptions = {},
   ): Promise<Result<ToggleBatchResult, DomainError>> {
     return this.toggleSet(setName, 'disable', options);
   }
@@ -707,30 +714,41 @@ export class SkillBaseService {
   private async toggleNamespace(
     namespace: string,
     mode: 'enable' | 'disable',
-    options: ScopeTargetOptions,
+    options: BatchToggleOptions,
   ): Promise<Result<ToggleBatchResult, DomainError>> {
-    const discovered = await this.discoverSkills({
-      ...options,
+    const scopeOnlyOptions: ScopeTargetOptions = {
+      scopeFilter: options.scopeFilter,
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const allInNamespace = await this.discoverSkills({
+      ...scopeOnlyOptions,
       namespaceFilter: namespace,
     });
-    if (!discovered.ok) {
-      return discovered;
+    if (!allInNamespace.ok) {
+      return allInNamespace;
     }
-    if (discovered.value.length === 0) {
+    if (allInNamespace.value.length === 0) {
       return err({
         code: 'NamespaceNotFound',
         message: `No skills found matching namespace "${namespace}".`,
         details: { namespace },
       });
     }
-    const batch = await this.toggler.toggleBatch(discovered.value, mode);
+    const matching =
+      options.invocationFilter !== undefined
+        ? allInNamespace.value.filter((skill) =>
+            matchesInvocationFilter(skill, options.invocationFilter!),
+          )
+        : allInNamespace.value;
+    const batch = await this.toggler.toggleBatch(matching, mode);
     return ok(batch);
   }
 
   private async toggleSet(
     setName: string,
     mode: 'enable' | 'disable',
-    options: ScopeTargetOptions,
+    options: BatchToggleOptions,
   ): Promise<Result<ToggleBatchResult, DomainError>> {
     const trimmed = setName.trim();
     const setsResult = await this.listSets(options);
@@ -893,14 +911,7 @@ export class SkillBaseService {
         adapter.skillFileName,
       );
 
-      let frontmatter: SkillFrontmatter = {
-        name: null,
-        description: null,
-        author: null,
-        source: null,
-        userInvocable: true,
-        disableModelInvocation: false,
-      };
+      let frontmatter: SkillFrontmatter = DEFAULT_SKILL_FRONTMATTER;
       if (await this.fs.exists(skillFilePath)) {
         try {
           const markdown = await this.fs.readFile(skillFilePath);

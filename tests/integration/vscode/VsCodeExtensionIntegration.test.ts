@@ -30,12 +30,22 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
   const commands = new Map<string, (...args: unknown[]) => unknown>();
   const statusBar = { text: '', tooltip: '', warning: false };
   const activeFsWatchers: FSWatcher[] = [];
+  const workspaceState = new Map<string, unknown>();
+  const quickPickQueue: Array<string | undefined> = [];
+  let viewDescription: string | undefined;
 
   const host: VsCodeHost = {
     getWorkspaceRoots: () => [workspaceRoot],
-    registerTreeDataProvider: () => ({ setDescription: () => {}, dispose: () => {} }),
-    getWorkspaceState: () => undefined,
-    updateWorkspaceState: async () => {},
+    registerTreeDataProvider: () => ({
+      setDescription: (desc) => {
+        viewDescription = desc;
+      },
+      dispose: () => {},
+    }),
+    getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
+    updateWorkspaceState: async <T,>(key: string, value: T) => {
+      workspaceState.set(key, value);
+    },
     registerCommand: (id, handler) => {
       commands.set(id, handler);
       return { dispose: () => commands.delete(id) };
@@ -88,13 +98,20 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
     openMarkdownPreview: async () => {},
     showInputBox: async () => undefined,
-    showQuickPick: async () => undefined,
+    showQuickPick: async () => quickPickQueue.shift(),
     showInformationMessage: () => {},
     showWarningMessage: () => {},
     showErrorMessage: () => {},
   };
 
-  return { host, commands, statusBar };
+  return {
+    host,
+    commands,
+    statusBar,
+    workspaceState,
+    quickPickQueue,
+    getViewDescription: () => viewDescription,
+  };
 }
 
 describe('VS Code extension integration (real filesystem + live watcher)', () => {
@@ -136,5 +153,67 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(ext.treeProvider.getSnapshot().skills.map((s) => s.name)).toEqual(['grilling', 'tdd']);
 
     ext.dispose();
+  });
+
+  it('Given real SKILL.md files with mixed invocation modes on disk, when filtering and toggling a group in VS Code, then persistence, badges, Status Bar invariance, and disk moves hold', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-inv-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
+    );
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\n---\n',
+    );
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    // Act
+    watched.quickPickQueue.push('User-only (manual slash commands)');
+    await watched.commands.get('skillbase.filterInvocation')?.();
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups[0]!;
+    const children = await ext.treeProvider.getChildren(mpGroup);
+    const grillItem = ext.treeProvider.getTreeItem(children[0]!);
+    await watched.commands.get('skillbase.disableGroup')?.(mpGroup);
+
+    const grillDisabledOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const tddActiveOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+
+    ext.dispose();
+
+    // Assert
+    expect(watched.getViewDescription()).toBe('Filter: User-only');
+    expect(watched.workspaceState.get('skillbase.invocationFilter')).toBe('user-only');
+    expect(children).toHaveLength(1);
+    expect(grillItem.description).toContain('user-only');
+    expect(grillItem.tooltip).toContain('Invocation: user-only');
+    expect(grillDisabledOnDisk).toBe(true);
+    expect(tddActiveOnDisk).toBe(true);
+    expect(watched.statusBar.text).toBe('$(extensions) Skills: 1 active');
   });
 });

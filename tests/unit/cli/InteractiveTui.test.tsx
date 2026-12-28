@@ -196,6 +196,11 @@ describe('Interactive Ink TUI', () => {
           internal: { source: 'poteto' },
         },
       }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { workflow: ['grill-me', 'tdd'], backgroundOnly: ['internal'] },
+      }),
       '/repo/.agents/skills/grill-me/SKILL.md':
         '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
@@ -205,41 +210,55 @@ describe('Interactive Ink TUI', () => {
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const instance = render(<App service={service} />);
     await flushUi();
-
-    // Initial frame shows concise badges for non-default modes and Filter: All
     const initialFrame = instance.lastFrame() ?? '';
+
+    // Act
+    instance.stdin.write('f'); // -> User-only
+    await flushUi();
+    const userOnlyFrame = instance.lastFrame() ?? '';
+
+    instance.stdin.write(' '); // Toggle mattpocock/skills namespace header (only grill-me)
+    await flushUi();
+    const grillDisabledAfterNs = await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md');
+    const tddActiveAfterNs = await fs.exists('/repo/.agents/skills/tdd/SKILL.md');
+
+    // Switch to Skill Set view ('2') while User-only filter is active -> backgroundOnly hidden, workflow header re-enables ONLY grill-me
+    instance.stdin.write('2');
+    await flushUi();
+    const filteredSetFrame = instance.lastFrame() ?? '';
+    instance.stdin.write(' '); // Toggle workflow set header
+    await flushUi();
+    const grillReEnabledAfterSet = await fs.exists('/repo/.agents/skills/grill-me/SKILL.md');
+
+    instance.stdin.write('f'); // -> User-invocable
+    await flushUi();
+    const userInvocableFrame = instance.lastFrame() ?? '';
+
+    instance.stdin.write('f'); // -> Model-invocable
+    await flushUi();
+    const modelInvocableFrame = instance.lastFrame() ?? '';
+
+    instance.stdin.write('f'); // -> All
+    await flushUi();
+    const allFrame = instance.lastFrame() ?? '';
+
+    instance.unmount();
+
+    // Assert
     expect(initialFrame).toContain('user-only');
     expect(initialFrame).toContain('model-only');
     expect(initialFrame).toContain('poteto');
-
-    // Act: press 'f' -> User-only (hides 'poteto' group and 'tdd')
-    instance.stdin.write('f');
-    await flushUi();
-    const userOnlyFrame = instance.lastFrame() ?? '';
-    expect(userOnlyFrame).toContain('Filter: User-only');
+    expect(userOnlyFrame).toContain('Filter: User-only.');
     expect(userOnlyFrame).toContain('grill-me');
     expect(userOnlyFrame).not.toContain('poteto');
     expect(userOnlyFrame).not.toContain('tdd');
-
-    // Row 0 is mattpocock/skills group header -> press Space -> disables ONLY grill-me, leaves tdd active!
-    instance.stdin.write(' ');
-    await flushUi();
-    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
-    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
-
-    // Cycle through remaining modes: User-invocable -> Model-invocable -> All
-    instance.stdin.write('f');
-    await flushUi();
-    expect(instance.lastFrame() ?? '').toContain('Filter: User-invocable');
-
-    instance.stdin.write('f');
-    await flushUi();
-    expect(instance.lastFrame() ?? '').toContain('Filter: Model-invocable');
-
-    instance.stdin.write('f');
-    await flushUi();
-    expect(instance.lastFrame() ?? '').toContain('Filter: All');
-
-    instance.unmount();
+    expect(grillDisabledAfterNs).toBe(true);
+    expect(tddActiveAfterNs).toBe(true);
+    expect(filteredSetFrame).toContain('workflow');
+    expect(filteredSetFrame).not.toContain('backgroundOnly');
+    expect(grillReEnabledAfterSet).toBe(true);
+    expect(userInvocableFrame).toContain('Filter: User-invocable');
+    expect(modelInvocableFrame).toContain('Filter: Model-invocable');
+    expect(allFrame).toContain('Filter: All');
   });
 });

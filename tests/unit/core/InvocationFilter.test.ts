@@ -8,11 +8,12 @@ import {
 import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
 
 describe('Invocation metadata parsing and filtering', () => {
-  it('parseSkillFrontmatter_WithInvocationBooleans_ParsesCaseInsensitivelyWithDefaults', () => {
+  it('parseSkillFrontmatter_WithInvocationBooleansAndComments_ParsesCaseInsensitivelyWithDefaults', () => {
     // Arrange
     const defaultMd = '---\nname: tdd\n---\n';
-    const userOnlyMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n';
-    const modelOnlyMd = '---\nname: background\nuser-invocable: FALSE\n---\n';
+    const userOnlyMd =
+      '---\nname: grill-me\nDisable-Model-Invocation: true # manual slash command\n---\n';
+    const modelOnlyMd = '---\nname: background\nUser-Invocable: FALSE\n---\n';
     const neitherMd =
       '---\nname: muted\nuser-invocable: false\ndisable-model-invocation: TRUE\n---\n';
 
@@ -34,11 +35,21 @@ describe('Invocation metadata parsing and filtering', () => {
   });
 
   it('deriveInvocationMode_AllBooleanCombinations_ReturnsCanonicalMode', () => {
-    // Arrange & Act & Assert
-    expect(deriveInvocationMode(true, false)).toBe('both');
-    expect(deriveInvocationMode(true, true)).toBe('user-only');
-    expect(deriveInvocationMode(false, false)).toBe('model-only');
-    expect(deriveInvocationMode(false, true)).toBe('none');
+    // Arrange
+    const inputs: Array<[boolean, boolean]> = [
+      [true, false],
+      [true, true],
+      [false, false],
+      [false, true],
+    ];
+
+    // Act
+    const modes = inputs.map(([userInvocable, disableModel]) =>
+      deriveInvocationMode(userInvocable, disableModel),
+    );
+
+    // Assert
+    expect(modes).toEqual(['both', 'user-only', 'model-only', 'none']);
   });
 
   it('matchesInvocationFilter_AcrossAllModesAndFilters_MatchesExpectedSubset', () => {
@@ -50,22 +61,23 @@ describe('Invocation metadata parsing and filtering', () => {
       { name: 'none', userInvocable: false, disableModelInvocation: true },
     ];
 
-    // Act & Assert
-    expect(skills.filter((s) => matchesInvocationFilter(s, 'all')).map((s) => s.name)).toEqual([
-      'both',
-      'user-only',
-      'model-only',
-      'none',
-    ]);
-    expect(
-      skills.filter((s) => matchesInvocationFilter(s, 'user-only')).map((s) => s.name),
-    ).toEqual(['user-only']);
-    expect(
-      skills.filter((s) => matchesInvocationFilter(s, 'user-invocable')).map((s) => s.name),
-    ).toEqual(['both', 'user-only']);
-    expect(
-      skills.filter((s) => matchesInvocationFilter(s, 'model-invocable')).map((s) => s.name),
-    ).toEqual(['both', 'model-only']);
+    // Act
+    const allNames = skills.filter((s) => matchesInvocationFilter(s, 'all')).map((s) => s.name);
+    const userOnlyNames = skills
+      .filter((s) => matchesInvocationFilter(s, 'user-only'))
+      .map((s) => s.name);
+    const userInvocableNames = skills
+      .filter((s) => matchesInvocationFilter(s, 'user-invocable'))
+      .map((s) => s.name);
+    const modelInvocableNames = skills
+      .filter((s) => matchesInvocationFilter(s, 'model-invocable'))
+      .map((s) => s.name);
+
+    // Assert
+    expect(allNames).toEqual(['both', 'user-only', 'model-only', 'none']);
+    expect(userOnlyNames).toEqual(['user-only']);
+    expect(userInvocableNames).toEqual(['both', 'user-only']);
+    expect(modelInvocableNames).toEqual(['both', 'model-only']);
   });
 
   it('Given skills with mixed invocation modes in a namespace and set, when filtering discovery and running batch toggles with invocationFilter, then only matching skills are returned and toggled', async () => {
@@ -98,7 +110,6 @@ describe('Invocation metadata parsing and filtering', () => {
     const userOnlyRes = await service.discoverSkills({ invocationFilter: 'user-only' });
     const userInvocableRes = await service.discoverSkills({ invocationFilter: 'user-invocable' });
     const modelInvocableRes = await service.discoverSkills({ invocationFilter: 'model-invocable' });
-
     const disableNsRes = await service.disableNamespace('mattpocock', {
       invocationFilter: 'user-only',
     });
@@ -128,7 +139,6 @@ describe('Invocation metadata parsing and filtering', () => {
     if (disableNsRes.ok) {
       expect(disableNsRes.value.succeeded.map((o) => o.skillName)).toEqual(['grill-me']);
     }
-    // Background / both skills remain untouched
     expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
     expect(await fs.exists('/repo/.agents/skills/internal/SKILL.md')).toBe(true);
 
@@ -137,5 +147,28 @@ describe('Invocation metadata parsing and filtering', () => {
       expect(enableSetRes.value.succeeded.map((o) => o.skillName)).toEqual(['grill-me']);
     }
     expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(true);
+  });
+
+  it('Given an existing namespace with zero skills matching invocationFilter, when disableNamespace runs, then it succeeds with zero changes instead of returning NamespaceNotFound', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { tdd: { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const result = await service.disableNamespace('mattpocock', {
+      invocationFilter: 'user-only',
+    });
+
+    // Assert
+    expect(result).toEqual({
+      ok: true,
+      value: { succeeded: [], skipped: [], conflicts: [] },
+    });
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
   });
 });

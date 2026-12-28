@@ -124,26 +124,22 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   }, []);
 
   const cycleGroupMode = useCallback(() => {
-    setGroupModeState((prev) => {
-      const idx = GROUP_ORDER.indexOf(prev);
-      const next = GROUP_ORDER[(idx + 1) % GROUP_ORDER.length]!;
-      setStatusMessage(`Grouped by ${next}.`);
-      setIsError(false);
-      return next;
-    });
+    const idx = GROUP_ORDER.indexOf(groupMode);
+    const next = GROUP_ORDER[(idx + 1) % GROUP_ORDER.length]!;
+    setGroupModeState(next);
+    setStatusMessage(`Grouped by ${next}.`);
+    setIsError(false);
     setSelectedIndex(0);
-  }, []);
+  }, [groupMode]);
 
   const cycleInvocationFilter = useCallback(() => {
-    setInvocationFilter((prev) => {
-      const idx = INVOCATION_FILTERS.indexOf(prev);
-      const next = INVOCATION_FILTERS[(idx + 1) % INVOCATION_FILTERS.length]!;
-      setStatusMessage(`Filter: ${formatInvocationFilterLabel(next)}.`);
-      setIsError(false);
-      return next;
-    });
+    const idx = INVOCATION_FILTERS.indexOf(invocationFilter);
+    const next = INVOCATION_FILTERS[(idx + 1) % INVOCATION_FILTERS.length]!;
+    setInvocationFilter(next);
+    setStatusMessage(`Filter: ${formatInvocationFilterLabel(next)}.`);
+    setIsError(false);
     setSelectedIndex(0);
-  }, []);
+  }, [invocationFilter]);
 
   const enterSearch = useCallback(() => {
     setIsSearching(true);
@@ -197,9 +193,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     }
 
     // Group row toggle
+    const filterOpts = invocationFilter !== 'all' ? { invocationFilter } : {};
     if (row.groupType === 'namespace') {
       const shouldDisable = row.enabledCount > 0;
-      const filterOpts = invocationFilter !== 'all' ? { invocationFilter } : {};
       const result = shouldDisable
         ? await service.disableNamespace(row.groupKey, filterOpts)
         : await service.enableNamespace(row.groupKey, filterOpts);
@@ -221,7 +217,6 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
 
     if (row.groupType === 'set' && row.groupKey !== '(no set)') {
       const shouldDisable = row.enabledCount > 0;
-      const filterOpts = invocationFilter !== 'all' ? { invocationFilter } : {};
       const result = shouldDisable
         ? await service.disableSet(row.groupKey, filterOpts)
         : await service.enableSet(row.groupKey, filterOpts);

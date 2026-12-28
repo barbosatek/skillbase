@@ -450,7 +450,7 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     ext.dispose();
   });
 
-  it('Given skills with mixed invocation modes, when filtering via skillbase.filterInvocation, then view description updates, workspaceState persists, Status Bar keeps total count, badges display, and group actions affect only filtered skills', async () => {
+  it('Given skills with mixed invocation modes, when filtering via skillbase.filterInvocation and toggling filtered groups, then view description, tooltips, Status Bar invariance, and scoped group actions work', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -459,6 +459,11 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
           tdd: { source: 'mattpocock/skills' },
           internal: { source: 'poteto' },
         },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { workflow: ['grill-me', 'tdd'], bg: ['internal'] },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md':
         '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
@@ -470,54 +475,85 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     const fake = createFakeVsCodeHost(['/repo']);
     const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
     await ext.refresh();
-
-    // Check inline invocation badges when filter is All
+    const initialDescription = fake.getTreeViewDescription();
     const allGroups = await ext.treeProvider.getChildren();
     const potetoGroup = allGroups.find((g) => g.kind === 'group' && g.label === 'poteto')!;
-    const potetoChildren = await ext.treeProvider.getChildren(potetoGroup);
-    const internalItem = ext.treeProvider.getTreeItem(potetoChildren[0]!);
-    expect(internalItem.description).toContain('model-only');
-    expect(fake.getTreeViewDescription()).toBeUndefined();
+    const internalItem = ext.treeProvider.getTreeItem(
+      (await ext.treeProvider.getChildren(potetoGroup))[0]!,
+    );
 
-    // Act: select "User-only (manual slash commands)"
+    // Act
     fake.quickPickQueue.push('User-only (manual slash commands)');
     await fake.runCommand('skillbase.filterInvocation');
-
-    const filteredGroups = await ext.treeProvider.getChildren();
-    const mpGroup = filteredGroups.find(
+    const filteredNsGroups = await ext.treeProvider.getChildren();
+    const mpGroup = filteredNsGroups.find(
       (g) => g.kind === 'group' && g.label === 'mattpocock/skills',
     )!;
     const mpChildren = await ext.treeProvider.getChildren(mpGroup);
     const grillItem = ext.treeProvider.getTreeItem(mpChildren[0]!);
 
-    // Disable visible group -> disables ONLY grill-me, leaves tdd active!
     await fake.runCommand('skillbase.disableGroup', mpGroup);
+    const statusAfterDisable = fake.statusBarState.text;
+    const grillDisabled = await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md');
+    const tddStillActive = await fs.exists('/repo/.agents/skills/tdd/SKILL.md');
+
+    await fake.runCommand('skillbase.groupBySet');
+    const filteredSetGroups = await ext.treeProvider.getChildren();
+    const workflowGroup = filteredSetGroups.find(
+      (g) => g.kind === 'group' && g.label === 'workflow',
+    )!;
+    await fake.runCommand('skillbase.enableGroup', workflowGroup);
+    const grillReEnabled = await fs.exists('/repo/.agents/skills/grill-me/SKILL.md');
+
+    ext.dispose();
 
     // Assert
+    expect(initialDescription).toBeUndefined();
+    expect(internalItem.description).toContain('model-only');
+    expect(internalItem.tooltip).toContain('Invocation: model-only');
     expect(fake.getTreeViewDescription()).toBe('Filter: User-only');
     expect(fake.workspaceState.get('skillbase.invocationFilter')).toBe('user-only');
-    // Status bar still shows total active skills (tdd + internal = 2 active)
-    expect(fake.statusBarState.text).toBe('$(extensions) Skills: 2 active');
-    expect(filteredGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
+    expect(filteredNsGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
       'mattpocock/skills',
     ]);
     expect(mpChildren).toHaveLength(1);
     expect(grillItem.label).toBe('grill-me');
     expect(grillItem.description).toContain('user-only');
-    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
-    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+    expect(grillItem.tooltip).toContain('Invocation: user-only');
+    expect(grillDisabled).toBe(true);
+    expect(tddStillActive).toBe(true);
+    expect(statusAfterDisable).toBe('$(extensions) Skills: 2 active');
+    expect(filteredSetGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
+      'workflow',
+    ]);
+    expect(grillReEnabled).toBe(true);
+  });
 
-    // Reload extension -> restores persisted filter from workspaceState
-    ext.dispose();
-    const reloaded = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
-    await reloaded.refresh();
-    expect(reloaded.treeProvider.getInvocationFilter()).toBe('user-only');
-    expect(fake.getTreeViewDescription()).toBe('Filter: User-only');
+  it('Given a persisted invocation filter in workspaceState, when extension activates and user resets to All, then saved filter is restored and cleared cleanly', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    fake.workspaceState.set('skillbase.invocationFilter', 'user-only');
 
-    // Reset filter back to All
+    // Act
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+    const restoredFilter = ext.treeProvider.getInvocationFilter();
+    const restoredDescription = fake.getTreeViewDescription();
+
     fake.quickPickQueue.push('All skills');
     await fake.runCommand('skillbase.filterInvocation');
-    expect(fake.getTreeViewDescription()).toBeUndefined();
-    reloaded.dispose();
+    const resetFilter = ext.treeProvider.getInvocationFilter();
+    const resetDescription = fake.getTreeViewDescription();
+    ext.dispose();
+
+    // Assert
+    expect(restoredFilter).toBe('user-only');
+    expect(restoredDescription).toBe('Filter: User-only');
+    expect(resetFilter).toBe('all');
+    expect(resetDescription).toBeUndefined();
   });
 });

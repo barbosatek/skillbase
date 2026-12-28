@@ -19,8 +19,18 @@ function unquote(value: string): string {
   return trimmed;
 }
 
+export const DEFAULT_SKILL_FRONTMATTER: SkillFrontmatter = {
+  name: null,
+  description: null,
+  author: null,
+  source: null,
+  userInvocable: true,
+  disableModelInvocation: false,
+};
+
 function parseBoolean(value: string): boolean | null {
-  const lower = value.trim().toLowerCase();
+  const withoutComment = value.split('#')[0] ?? '';
+  const lower = withoutComment.trim().toLowerCase();
   if (lower === 'true') {
     return true;
   }
@@ -31,23 +41,14 @@ function parseBoolean(value: string): boolean | null {
 }
 
 export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
-  const defaults: SkillFrontmatter = {
-    name: null,
-    description: null,
-    author: null,
-    source: null,
-    userInvocable: true,
-    disableModelInvocation: false,
-  };
-
   const normalized = markdown.replace(/\r\n/g, '\n');
   if (!normalized.startsWith('---\n')) {
-    return defaults;
+    return DEFAULT_SKILL_FRONTMATTER;
   }
 
   const endIdx = normalized.indexOf('\n---', 4);
   if (endIdx === -1) {
-    return defaults;
+    return DEFAULT_SKILL_FRONTMATTER;
   }
 
   const block = normalized.slice(4, endIdx);
@@ -73,7 +74,7 @@ export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
       if (colonIdx === -1) {
         continue;
       }
-      const key = rawLine.slice(0, colonIdx).trim();
+      const key = rawLine.slice(0, colonIdx).trim().toLowerCase();
       const rawValue = rawLine.slice(colonIdx + 1).trim();
 
       if (key === 'metadata' && rawValue.length === 0) {

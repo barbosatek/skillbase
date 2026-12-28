@@ -1,5 +1,8 @@
 import {
+  formatInvocationFilterLabel,
+  INVOCATION_FILTERS,
   isInvocationFilter,
+  type BatchToggleOptions,
   type ConflictResolution,
   type InvocationFilter,
   type Skill,
@@ -27,24 +30,19 @@ export interface ActivateExtensionOptions {
 
 const INVOCATION_FILTER_STATE_KEY = 'skillbase.invocationFilter';
 
-const INVOCATION_PICK_LABELS: Readonly<Record<string, InvocationFilter>> = {
-  'All skills': 'all',
-  'User-only (manual slash commands)': 'user-only',
-  'User-invocable (exclude model-only)': 'user-invocable',
-  'Model-invocable (auto-triggered)': 'model-invocable',
+const INVOCATION_PICK_BY_FILTER: Readonly<Record<InvocationFilter, string>> = {
+  all: 'All skills',
+  'user-only': 'User-only (manual slash commands)',
+  'user-invocable': 'User-invocable (exclude model-only)',
+  'model-invocable': 'Model-invocable (auto-triggered)',
 };
 
+const INVOCATION_FILTER_BY_PICK: Readonly<Record<string, InvocationFilter>> = Object.fromEntries(
+  INVOCATION_FILTERS.map((filter) => [INVOCATION_PICK_BY_FILTER[filter], filter]),
+);
+
 function formatViewFilterDescription(filter: InvocationFilter): string | undefined {
-  switch (filter) {
-    case 'all':
-      return undefined;
-    case 'user-only':
-      return 'Filter: User-only';
-    case 'user-invocable':
-      return 'Filter: User-invocable';
-    case 'model-invocable':
-      return 'Filter: Model-invocable';
-  }
+  return filter === 'all' ? undefined : `Filter: ${formatInvocationFilterLabel(filter)}`;
 }
 
 function isSkillNode(arg: unknown): arg is SkillTreeNode {
@@ -76,6 +74,40 @@ export function activateSkillBaseExtension(
     if (snapshot.errorMessage !== undefined) {
       host.showErrorMessage(`SkillBase: ${snapshot.errorMessage}`);
     }
+  };
+
+  const handleGroupToggle = async (mode: 'enable' | 'disable', arg: unknown): Promise<void> => {
+    if (!isGroupNode(arg)) {
+      return;
+    }
+    const workspaceRoots = getRoots();
+    const invocationFilter = treeProvider.getInvocationFilter();
+    const targetOpts: BatchToggleOptions = {
+      ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+      ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
+    };
+    const result =
+      arg.groupType === 'namespace'
+        ? mode === 'enable'
+          ? await service.enableNamespace(arg.groupKey, targetOpts)
+          : await service.disableNamespace(arg.groupKey, targetOpts)
+        : arg.groupType === 'set'
+          ? mode === 'enable'
+            ? await service.enableSet(arg.groupKey, targetOpts)
+            : await service.disableSet(arg.groupKey, targetOpts)
+          : null;
+    if (result === null) {
+      return;
+    }
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else {
+      const verb = mode === 'enable' ? 'Enabled' : 'Disabled';
+      host.showInformationMessage(
+        `SkillBase: ${verb} "${arg.label}" (${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts).`,
+      );
+    }
+    await refresh();
   };
 
   const resolveSkillFromArgOrPick = async (
@@ -114,13 +146,16 @@ export function activateSkillBaseExtension(
     }),
 
     host.registerCommand('skillbase.filterInvocation', async () => {
-      const choice = await host.showQuickPick(Object.keys(INVOCATION_PICK_LABELS), {
-        placeHolder: 'Filter skills by invocation mode',
-      });
+      const choice = await host.showQuickPick(
+        INVOCATION_FILTERS.map((filter) => INVOCATION_PICK_BY_FILTER[filter]),
+        {
+          placeHolder: 'Filter skills by invocation mode',
+        },
+      );
       if (choice === undefined) {
         return;
       }
-      const nextFilter = INVOCATION_PICK_LABELS[choice];
+      const nextFilter = INVOCATION_FILTER_BY_PICK[choice];
       if (nextFilter === undefined) {
         return;
       }
@@ -181,61 +216,11 @@ export function activateSkillBaseExtension(
     }),
 
     host.registerCommand('skillbase.enableGroup', async (arg: unknown) => {
-      if (!isGroupNode(arg)) {
-        return;
-      }
-      const workspaceRoots = getRoots();
-      const invocationFilter = treeProvider.getInvocationFilter();
-      const targetOpts = {
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-        ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
-      };
-      const result =
-        arg.groupType === 'namespace'
-          ? await service.enableNamespace(arg.groupKey, targetOpts)
-          : arg.groupType === 'set'
-            ? await service.enableSet(arg.groupKey, targetOpts)
-            : null;
-      if (result === null) {
-        return;
-      }
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-      } else {
-        host.showInformationMessage(
-          `SkillBase: Enabled "${arg.label}" (${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts).`,
-        );
-      }
-      await refresh();
+      await handleGroupToggle('enable', arg);
     }),
 
     host.registerCommand('skillbase.disableGroup', async (arg: unknown) => {
-      if (!isGroupNode(arg)) {
-        return;
-      }
-      const workspaceRoots = getRoots();
-      const invocationFilter = treeProvider.getInvocationFilter();
-      const targetOpts = {
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-        ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
-      };
-      const result =
-        arg.groupType === 'namespace'
-          ? await service.disableNamespace(arg.groupKey, targetOpts)
-          : arg.groupType === 'set'
-            ? await service.disableSet(arg.groupKey, targetOpts)
-            : null;
-      if (result === null) {
-        return;
-      }
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-      } else {
-        host.showInformationMessage(
-          `SkillBase: Disabled "${arg.label}" (${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts).`,
-        );
-      }
-      await refresh();
+      await handleGroupToggle('disable', arg);
     }),
 
     host.registerCommand('skillbase.assignNamespace', async (arg: unknown) => {

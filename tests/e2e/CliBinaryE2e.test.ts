@@ -136,7 +136,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(listed.some((s) => s.scopeKind === 'nested' && s.name === 'ui-lint')).toBe(true);
     expect(listed.some((s) => s.scopeKind === 'custom' && s.name === 'shared-review')).toBe(true);
 
-    // 1b. Filter by --invocation user-only returns only grill-me
+    // 1b. Filter by --invocation user-only returns only grill-me, and invalid filter exits 1
     const userOnlyList = execSkillbase(['list', '--invocation', 'user-only', '--json'], envOpts);
     expect(userOnlyList.exitCode).toBe(0);
     const userOnlySkills = (
@@ -145,6 +145,29 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(userOnlySkills).toEqual([
       expect.objectContaining({ name: 'grill-me', invocationMode: 'user-only' }),
     ]);
+    const badInvocation = execSkillbase(['list', '--invocation', 'invalid'], envOpts);
+    expect(badInvocation.exitCode).toBe(1);
+    expect(badInvocation.stderr).toContain('InvalidArgument');
+
+    // 1c. Filtered disable mattpocock/* --invocation user-only disables ONLY grill-me, leaving tdd active
+    const disUserOnly = execSkillbase(
+      ['disable', 'mattpocock/*', '--scope', 'workspace', '--invocation', 'user-only'],
+      envOpts,
+    );
+    expect(disUserOnly.exitCode).toBe(0);
+    expect(disUserOnly.stdout).toContain('Disable: 1 changed, 0 skipped, 0 conflicts.');
+    expect(
+      await fs
+        .access(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'))
+        .then(() => true)
+        .catch(() => false),
+    ).toBe(true);
+    expect(
+      execSkillbase(
+        ['enable', 'mattpocock/*', '--scope', 'workspace', '--invocation', 'user-only'],
+        envOpts,
+      ).exitCode,
+    ).toBe(0);
 
     // 2. Disable entire mattpocock/* namespace and verify relative symlink still reads cleanly in disabled dir
     const disNs = execSkillbase(['disable', 'mattpocock/*', '--scope', 'workspace'], envOpts);

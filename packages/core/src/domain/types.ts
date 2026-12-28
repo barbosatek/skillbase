@@ -13,6 +13,17 @@ export const INVOCATION_FILTERS: readonly InvocationFilter[] = [
   'model-invocable',
 ];
 
+export const INVOCATION_FILTER_LABELS: Readonly<Record<InvocationFilter, string>> = {
+  all: 'All',
+  'user-only': 'User-only',
+  'user-invocable': 'User-invocable',
+  'model-invocable': 'Model-invocable',
+};
+
+export function formatInvocationFilterLabel(filter: InvocationFilter): string {
+  return INVOCATION_FILTER_LABELS[filter];
+}
+
 export function isInvocationFilter(value: string): value is InvocationFilter {
   return (INVOCATION_FILTERS as readonly string[]).includes(value);
 }
