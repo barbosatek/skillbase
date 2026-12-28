@@ -363,6 +363,8 @@ describe('Interactive Ink TUI', () => {
         skills: {
           'grill-me': {
             summary: 'Runs a structured design interview.',
+            whenToUse: ['Before writing a spec when design choices are open.'],
+            howItWorks: ['Asks one question per branch.'],
             produces: 'Resolved design decisions',
             taskGroup: 'Planning',
             externalWrites: ['none'],
@@ -436,6 +438,7 @@ describe('Interactive Ink TUI', () => {
     expect(nsDetailFrame).toContain('Matt Pocock');
     expect(nsDetailFrame).toContain('1. /grill-me');
     expect(freshDetailFrame).toContain('Runs a structured design interview.');
+    expect(freshDetailFrame).toContain('When to use: Before writing a spec');
     expect(freshDetailFrame).toContain('Resolved design decisions');
     expect(freshDetailFrame).toContain('/grill-me design a CLI');
     expect(missingDetailFrame).toContain('/skillbase-explain missing-skill');

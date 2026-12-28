@@ -10,8 +10,8 @@ Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md).
 
 ### 1. Bundled Companion Skill (`skillbase-explain`)
 
-- Stored in `packages/core/src/explanations/CompanionSkill.ts` (`COMPANION_SKILL_NAME = 'skillbase-explain'`, `COMPANION_SKILL_VERSION = '1.0.0'`).
-- Frontmatter sets `disable-model-invocation: true` and `skillbase-companion-version: 1.0.0`.
+- Stored in `packages/core/src/explanations/CompanionSkill.ts` (`COMPANION_SKILL_NAME = 'skillbase-explain'`, `COMPANION_SKILL_VERSION = '1.1.0'`).
+- Frontmatter sets `disable-model-invocation: true` and `skillbase-companion-version: 1.1.0`.
 - Installed and updated globally at `~/.agents/skills/skillbase-explain/SKILL.md` automatically on VS Code activation when `skillbase.autoInstallCompanionSkill` is `true` (default), or manually via `skillbase setup-skill` / `skillbase.setupCompanionSkill`. If the user disabled `skillbase-explain` (`~/.agents/skills-disabled/skillbase-explain/SKILL.md`), updates happen in place without creating an active conflict copy.
 - Supports three invocation patterns:
   - `/skillbase-explain` — explains missing and stale skills in scope.
@@ -23,7 +23,7 @@ Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md).
 
 - Per-scope sidecar file resolved by `HarnessAdapter.explanationsFileName` (`.agents/skillbase-explanations.json` for workspace, `~/.agents/skillbase-explanations.json` for global).
 - Schema version `1` with deterministic sorted keys:
-  - `skills[skillName]`: `summary`, `produces`, `taskGroup`, `externalWrites`, `platformLimits`, `differences`, `examples`, `contentHash`, `updatedAt`.
+  - `skills[skillName]`: `summary`, `whenToUse`, `howItWorks`, `produces`, `taskGroup`, `externalWrites`, `platformLimits`, `differences`, `examples`, `contentHash`, `updatedAt`.
   - `namespaces[namespace]`: `authorDisplayName`, `aliases`, `suggestedWorkflow`, `updatedAt`.
 - `contentHash` is SHA-256 of normalized `SKILL.md` + optional `agents/openai.yaml`.
 - `explanationStatus` resolves to `fresh` (hash matches), `stale` (hash mismatch), or `missing` (absent).

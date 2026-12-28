@@ -1,5 +1,5 @@
 export const COMPANION_SKILL_NAME = 'skillbase-explain';
-export const COMPANION_SKILL_VERSION = '1.0.0';
+export const COMPANION_SKILL_VERSION = '1.1.0';
 
 export function extractCompanionSkillVersion(markdown: string): string | null {
   const normalized = markdown.replace(/\r\n/g, '\n');
@@ -55,7 +55,12 @@ Read each target skill's \`SKILL.md\` and optional \`agents/openai.yaml\` **stri
 
 Write all explanations in simple ASD-STE100 English unless the user requests another style:
 - Use short, active-voice sentences and concrete verbs.
-- Explain clearly what the skill does (\`summary\`) and what concrete artifact or outcome it produces (\`produces\`).
+- Write a crisp 1–2 sentence overview (\`summary\`) for tooltips and tables, plus deeper detail in \`whenToUse\` and \`howItWorks\`.
+- Include \`whenToUse\` (2–4 concrete scenarios):
+  - For user-invocable skills (\`user-only\` or \`both\`), list specific moments when the user should invoke the skill.
+  - For \`model-only\` skills (\`user-invocable: false\`), describe the conditions under which the agent triggers it automatically.
+- Include \`howItWorks\` (3–5 step-by-step bullets) explaining what the skill reads, asks, validates, or writes when executed.
+- Explain what concrete artifact or outcome it produces (\`produces\`).
 - Assign a concise task category (\`taskGroup\`, for example, \`Planning\`, \`Testing\`, \`Review\`, \`Debugging\`, \`Documentation\`).
 - Identify external writes and side effects (\`externalWrites\`, for example, \`GitHub Issues\`, \`git commit\`, or \`["none"]\`).
 - Note platform or invocation limits (\`platformLimits\`, for example, manual slash-only via \`disable-model-invocation: true\` or \`allow_implicit_invocation: false\`).
@@ -72,7 +77,16 @@ Merge your new or updated entries into the scope's \`explanationsPath\` without 
   "schemaVersion": 1,
   "skills": {
     "<skill-name>": {
-      "summary": "Short active-voice explanation of what the skill does.",
+      "summary": "Short active-voice overview for tooltips and tables.",
+      "whenToUse": [
+        "Before writing a spec when requirements or edge cases are still fuzzy.",
+        "When you want to stress-test a design without modifying repository docs."
+      ],
+      "howItWorks": [
+        "Walks each branch of the design tree one decision at a time.",
+        "Offers a recommended answer for every question and checks the codebase for facts.",
+        "Concludes with a shared set of resolved decisions in chat."
+      ],
       "produces": "Concrete artifact or output produced.",
       "taskGroup": "Planning",
       "externalWrites": ["none"],

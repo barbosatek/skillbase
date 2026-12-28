@@ -88,6 +88,8 @@ function normalizeSkillExplanation(raw: unknown): SkillExplanation | null {
   }
   return {
     summary,
+    whenToUse: toStringArray(raw.whenToUse),
+    howItWorks: toStringArray(raw.howItWorks),
     produces: toOptionalString(raw.produces),
     taskGroup: toOptionalString(raw.taskGroup),
     externalWrites: toStringArray(raw.externalWrites),

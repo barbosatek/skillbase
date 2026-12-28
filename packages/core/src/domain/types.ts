@@ -72,6 +72,8 @@ export type ExplanationStatus = 'fresh' | 'stale' | 'missing';
 
 export interface SkillExplanation {
   readonly summary: string;
+  readonly whenToUse: readonly string[];
+  readonly howItWorks: readonly string[];
   readonly produces: string | null;
   readonly taskGroup: string | null;
   readonly externalWrites: readonly string[];

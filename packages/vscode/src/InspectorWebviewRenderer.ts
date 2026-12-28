@@ -214,6 +214,16 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
     exp === null
       ? `<p class="summary">${escapeHtml(skill.description ?? 'No explanation stored yet. Switch to Raw SKILL.md to inspect the skill instructions directly.')}</p>`
       : `<p class="summary">${escapeHtml(exp.summary)}</p>
+        ${
+          exp.whenToUse.length > 0
+            ? `<h2>${skill.invocationMode === 'model-only' ? 'When the Agent Triggers This' : 'When to Use'}</h2><ul>${exp.whenToUse.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+            : ''
+        }
+        ${
+          exp.howItWorks.length > 0
+            ? `<h2>How It Works</h2><ol>${exp.howItWorks.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`
+            : ''
+        }
         <div class="facts">
           <div class="fact-card">
             <div class="fact-label">Produces</div>

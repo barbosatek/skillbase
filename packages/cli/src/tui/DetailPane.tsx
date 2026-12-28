@@ -80,6 +80,12 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
             </Text>
           ) : null}
           <Text>{explanation.summary}</Text>
+          {explanation.whenToUse.length > 0 ? (
+            <Text color="cyan">
+              {skill.invocationMode === 'model-only' ? 'Agent triggers when: ' : 'When to use: '}
+              {explanation.whenToUse[0]}
+            </Text>
+          ) : null}
           {explanation.produces !== null ? (
             <Text color="gray">Produces: {explanation.produces}</Text>
           ) : null}

@@ -55,6 +55,8 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
         skills: {
           'grill-me': {
             summary: 'Interviews the user branch by branch until a design is clear.',
+            whenToUse: ['Before writing a spec when requirements are fuzzy.'],
+            howItWorks: ['Walks each decision branch one question at a time.', 'Summarizes resolved design decisions.'],
             produces: 'Shared design decisions',
             taskGroup: 'Planning',
             externalWrites: ['none'],
@@ -125,6 +127,10 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
       const md = formatSkillExplanationMarkdown(skillExpRes.value);
       expect(md).toContain('# grill-me');
       expect(md).toContain('Interviews the user branch by branch');
+      expect(md).toContain('## When to Use');
+      expect(md).toContain('Before writing a spec when requirements are fuzzy.');
+      expect(md).toContain('## How It Works');
+      expect(md).toContain('1. Walks each decision branch one question at a time.');
     }
   });
 

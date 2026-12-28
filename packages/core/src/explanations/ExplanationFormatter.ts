@@ -34,6 +34,26 @@ export function formatSkillExplanationMarkdown(skill: Skill): string {
   lines.push('');
   lines.push(exp.summary);
 
+  if (exp.whenToUse.length > 0) {
+    lines.push('');
+    lines.push(
+      skill.invocationMode === 'model-only'
+        ? '## When the Agent Triggers This'
+        : '## When to Use',
+    );
+    for (const item of exp.whenToUse) {
+      lines.push(`- ${item}`);
+    }
+  }
+
+  if (exp.howItWorks.length > 0) {
+    lines.push('');
+    lines.push('## How It Works');
+    exp.howItWorks.forEach((step, idx) => {
+      lines.push(`${idx + 1}. ${step}`);
+    });
+  }
+
   if (exp.produces !== null) {
     lines.push('');
     lines.push(`**Produces:** ${exp.produces}`);

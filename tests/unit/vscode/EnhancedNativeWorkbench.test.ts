@@ -298,6 +298,8 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         skills: {
           'grill-me': {
             summary: 'Runs an interview for <teams> & "devs".',
+            whenToUse: ['When requirements feel ambiguous before coding.'],
+            howItWorks: ['Walks each decision branch.', 'Outputs shared decisions.'],
             produces: 'Decisions',
             taskGroup: 'Planning',
             externalWrites: ['none'],
@@ -352,6 +354,10 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     // Assert
     expect(escapeHtml(`<a href="x">'&`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
     expect(freshHtml).toContain('nonce-abc123');
+    expect(freshHtml).toContain('<h2>When to Use</h2>');
+    expect(freshHtml).toContain('When requirements feel ambiguous before coding.');
+    expect(freshHtml).toContain('<h2>How It Works</h2>');
+    expect(freshHtml).toContain('Walks each decision branch.');
     expect(freshHtml).toContain('Read-only (none)');
     expect(freshHtml).toContain('shadows lower-precedence copies');
     expect(freshHtml).not.toContain('<script>alert(1)</script>');
