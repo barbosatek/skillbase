@@ -39,16 +39,52 @@ function createRealWatchedVsCodeHost(
   const workspaceState = new Map<string, unknown>();
   const quickPickQueue: Array<string | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
+  const panelHtmlById = new Map<string, string>();
+  const checkboxListenersByView = new Map<
+    string,
+    Set<(changes: readonly { readonly node: unknown; readonly checked: boolean }[]) => void>
+  >();
+  const dndByView = new Map<
+    string,
+    {
+      handleDrag?: (sources: readonly unknown[]) => string | undefined;
+      handleDrop?: (target: unknown, payload: string) => Promise<void> | void;
+    }
+  >();
   let viewDescription: string | undefined;
 
   const host: VsCodeHost = {
     getWorkspaceRoots: () => [workspaceRoot],
-    registerTreeDataProvider: () => ({
-      setDescription: (desc) => {
-        viewDescription = desc;
-      },
-      dispose: () => {},
-    }),
+    registerTreeDataProvider: (_viewId, _provider, options) => {
+      const listeners = new Set<
+        (changes: readonly { readonly node: unknown; readonly checked: boolean }[]) => void
+      >();
+      checkboxListenersByView.set(_viewId, listeners);
+      if (options?.dragAndDrop !== undefined) {
+        dndByView.set(_viewId, options.dragAndDrop as unknown as {
+          handleDrag?: (sources: readonly unknown[]) => string | undefined;
+          handleDrop?: (target: unknown, payload: string) => Promise<void> | void;
+        });
+      }
+      return {
+        setDescription: (desc) => {
+          if (_viewId === 'skillbase.skillsView') {
+            viewDescription = desc;
+          }
+        },
+        setBadge: () => {},
+        onDidChangeCheckboxState: (listener) => {
+          const wrapped = listener as (
+            changes: readonly { readonly node: unknown; readonly checked: boolean }[],
+          ) => void;
+          listeners.add(wrapped);
+          return { dispose: () => listeners.delete(wrapped) };
+        },
+        reveal: async () => {},
+        dispose: () => {},
+      };
+    },
+    registerFileDecorationProvider: () => ({ dispose: () => {} }),
     getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
     updateWorkspaceState: async <T,>(key: string, value: T) => {
       workspaceState.set(key, value);
@@ -107,8 +143,31 @@ function createRealWatchedVsCodeHost(
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
+    openWebviewPanel: (panelId, _title, html) => {
+      panelHtmlById.set(panelId, html);
+      return {
+        update: (_nextTitle, nextHtml) => {
+          panelHtmlById.set(panelId, nextHtml);
+        },
+        reveal: () => {},
+        postMessage: async () => {},
+        onDidDispose: () => ({ dispose: () => {} }),
+        dispose: () => {
+          panelHtmlById.delete(panelId);
+        },
+      };
+    },
+    readTextFile: async (filePath) => {
+      try {
+        return await fs.readFile(filePath, 'utf8');
+      } catch {
+        return undefined;
+      }
+    },
+    writeClipboard: async () => {},
     showInputBox: async () => undefined,
     showQuickPick: async () => quickPickQueue.shift(),
+    showMultiQuickPick: async () => undefined,
     showWarningModal: async () => modalQueue.shift(),
     trashEntry: async (targetPath, info) => {
       await fs.rm(targetPath, { recursive: !info.isSymbolicLink, force: true });
@@ -125,6 +184,9 @@ function createRealWatchedVsCodeHost(
     workspaceState,
     quickPickQueue,
     modalQueue,
+    panelHtmlById,
+    checkboxListenersByView,
+    dndByView,
     getViewDescription: () => viewDescription,
   };
 }
@@ -368,5 +430,64 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     // Assert
     expect(companionExists).toBe(true);
     expect(discoveredNames).toContain('skillbase-explain');
+  });
+
+  it('Given real skills and an empty skill set on disk, when toggling a native checkbox, dragging a skill onto the set, and refreshing an open Inspector WebviewPanel, then disk state and live panel HTML stay in sync', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-proposala-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me Real Disk\n',
+    );
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase.json'),
+      JSON.stringify({ schemaVersion: 1, namespaces: {}, sets: { planning: [] } }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const grillNode = (await ext.treeProvider.getChildren(groups[0]!))[0]!;
+    const setRoots = await ext.setsTreeProvider.getChildren();
+    const planningSetNode = setRoots[0]!;
+
+    // Act — 1. Open Inspector WebviewPanel (reads real SKILL.md from disk)
+    await watched.commands.get('skillbase.openSkillFile')?.(grillNode);
+    const grillScopeId = grillNode.kind === 'skill' ? grillNode.skill.scopeId : '';
+    const initialHtml = watched.panelHtmlById.get(`skill:${grillScopeId}:grill-me`) ?? '';
+
+    // Act — 2. Drag grill-me onto planning set -> writes skillbase.json on real disk
+    const payload = watched.dndByView.get('skillbase.skillsView')?.handleDrag?.([grillNode]);
+    await watched.dndByView.get('skillbase.setsView')?.handleDrop?.(planningSetNode, payload!);
+
+    // Act — 3. Uncheck native checkbox on grill-me -> moves folder to skills-disabled on disk and live-updates Inspector HTML!
+    for (const listener of watched.checkboxListenersByView.get('skillbase.skillsView') ?? []) {
+      await listener([{ node: grillNode, checked: false }]);
+    }
+
+    const updatedHtml = watched.panelHtmlById.get(`skill:${grillScopeId}:grill-me`) ?? '';
+    const manifestOnDisk = JSON.parse(
+      await fs.readFile(path.join(repoDir, '.agents', 'skillbase.json'), 'utf8'),
+    ) as { sets: Record<string, string[]> };
+    const disabledOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+
+    ext.dispose();
+
+    // Assert
+    expect(initialHtml).toContain('# Grill Me Real Disk');
+    expect(manifestOnDisk.sets.planning).toEqual(['grill-me']);
+    expect(disabledOnDisk).toBe(true);
+    expect(updatedHtml).toContain('disabled');
+    expect(updatedHtml).toContain('#planning');
   });
 });

@@ -35,8 +35,10 @@ function createFakeVsCodeHost(
   const errorMessages: string[] = [];
   const openedPreviews: string[] = [];
   const openedVirtualPreviews: Array<{ id: string; content: string }> = [];
+  const openedWebviews: Array<{ panelId: string; title: string; html: string }> = [];
   const inputQueue: Array<string | undefined> = [];
   const quickPickQueue: Array<string | undefined> = [];
+  const multiQuickPickQueue: Array<readonly string[] | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
   const modalPrompts: Array<{ message: string; detail?: string; items: readonly string[] }> = [];
   const trashedPaths: Array<{ path: string; isSymbolicLink: boolean }> = [];
@@ -55,14 +57,22 @@ function createFakeVsCodeHost(
   const host: VsCodeHost = {
     getWorkspaceRoots: () => workspaceRoots,
     registerTreeDataProvider: (_viewId, provider) => {
-      treeProvider = provider as unknown as TreeDataProviderLike<SkillBaseTreeNode>;
+      if (_viewId === 'skillbase.skillsView') {
+        treeProvider = provider as unknown as TreeDataProviderLike<SkillBaseTreeNode>;
+      }
       return {
         setDescription: (desc: string | undefined) => {
-          treeViewDescription = desc;
+          if (_viewId === 'skillbase.skillsView') {
+            treeViewDescription = desc;
+          }
         },
+        setBadge: () => {},
+        onDidChangeCheckboxState: () => ({ dispose: () => {} }),
+        reveal: async () => {},
         dispose: () => {},
       };
     },
+    registerFileDecorationProvider: () => ({ dispose: () => {} }),
     getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
     updateWorkspaceState: async <T,>(key: string, value: T) => {
       workspaceState.set(key, value);
@@ -162,8 +172,25 @@ function createFakeVsCodeHost(
     openVirtualMarkdownPreview: async (id, content) => {
       openedVirtualPreviews.push({ id, content });
     },
+    openWebviewPanel: (panelId, title, html) => {
+      const entry = { panelId, title, html };
+      openedWebviews.push(entry);
+      return {
+        update: (nextTitle, nextHtml) => {
+          entry.title = nextTitle;
+          entry.html = nextHtml;
+        },
+        reveal: () => {},
+        postMessage: async () => {},
+        onDidDispose: () => ({ dispose: () => {} }),
+        dispose: () => {},
+      };
+    },
+    readTextFile: async () => undefined,
+    writeClipboard: async () => {},
     showInputBox: async () => inputQueue.shift(),
     showQuickPick: async () => quickPickQueue.shift(),
+    showMultiQuickPick: async () => multiQuickPickQueue.shift(),
     showWarningModal: async (message, detail, items) => {
       modalPrompts.push({ message, detail, items });
       return modalQueue.shift();
@@ -192,9 +219,11 @@ function createFakeVsCodeHost(
     errorMessages,
     openedPreviews,
     openedVirtualPreviews,
+    openedWebviews,
     config,
     inputQueue,
     quickPickQueue,
+    multiQuickPickQueue,
     modalQueue,
     modalPrompts,
     trashedPaths,
@@ -336,9 +365,9 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await fake.runCommand('skillbase.assignNamespace', tddNode);
     expect(fake.infoMessages.some((m) => m.includes('now mattpocock/skills'))).toBe(true);
 
-    // Add to & remove from set via QuickPick + InputBox
-    fake.quickPickQueue.push('Add to set', 'Remove from set');
-    fake.inputQueue.push('work', 'work');
+    // Add to & remove from set via multi-select QuickPick + InputBox
+    fake.multiQuickPickQueue.push(['+ Create New Set...'], []);
+    fake.inputQueue.push('work');
     await fake.runCommand('skillbase.manageSets', tddNode);
     await fake.runCommand('skillbase.groupBySet');
     const setGroups = await ext.treeProvider.getChildren();
@@ -349,8 +378,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await fake.runCommand('skillbase.manageSets', tddNode);
 
     // Assert
-    expect(fake.openedPreviews).toHaveLength(1);
-    expect(fake.openedPreviews[0]).toContain('SKILL.md');
+    expect(fake.openedWebviews).toHaveLength(1);
+    expect(fake.openedWebviews[0]?.panelId).toContain('tdd');
     expect(fake.errorMessages).toHaveLength(0);
 
     ext.dispose();
@@ -446,9 +475,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     // No conflicts left -> resolveConflict informs user
     await fake.runCommand('skillbase.resolveConflict');
 
-    // Removing from nonexistent set surfaces error message
-    fake.quickPickQueue.push('Remove from set');
-    fake.inputQueue.push('nonexistent-set');
+    // Adding to nonexistent set name directly via multiQuickPick surfaces error message
+    fake.multiQuickPickQueue.push(['nonexistent-set']);
     await fake.runCommand('skillbase.manageSets', unassignedChildren[0]!);
 
     // Invalid manifest surfaces error message on refresh
@@ -760,13 +788,13 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(staleItem.tooltip).toContain('Stale explanation');
     expect(plainItem.tooltip).toContain('/skillbase-explain plain-one');
 
-    expect(fake.openedVirtualPreviews).toHaveLength(2);
-    expect(fake.openedVirtualPreviews[0]?.content).toContain('Runs a structured design interview.');
-    expect(fake.openedVirtualPreviews[1]?.content).toContain('# Matt Pocock');
+    expect(fake.openedWebviews).toHaveLength(3);
+    expect(fake.openedWebviews[0]?.html).toContain('Runs a structured design interview.');
+    expect(fake.openedWebviews[1]?.html).toContain('data-tab="raw"');
+    expect(fake.openedWebviews[2]?.html).toContain('Matt Pocock');
 
-    expect(fake.openedPreviews).toHaveLength(2);
-    expect(fake.openedPreviews[0]).toContain('plain-one/SKILL.md');
-    expect(fake.openedPreviews[1]).toContain('grill-me/SKILL.md');
+    expect(fake.openedPreviews).toHaveLength(1);
+    expect(fake.openedPreviews[0]).toContain('grill-me/SKILL.md');
 
     expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
   });
@@ -822,8 +850,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(installedCountAfterFirst).toBe(1);
     expect(msgCountAfterSecond).toBe(msgCountBeforeSecond);
     expect(fake.infoMessages.some((m) => m.includes('Updated companion skill'))).toBe(true);
-    expect(fake.openedVirtualPreviews).toHaveLength(1);
-    expect(fake.openedVirtualPreviews[0]?.content).toContain('# mattpocock/skills');
+    expect(fake.openedWebviews).toHaveLength(1);
+    expect(fake.openedWebviews[0]?.html).toContain('mattpocock/skills');
     expect(fake.infoMessages.some((m) => m.includes('already up-to-date'))).toBe(true);
     expect(fake.openedPreviews).toContain('/repo/.agents/skills/tdd/SKILL.md');
   });

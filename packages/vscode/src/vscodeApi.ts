@@ -7,9 +7,13 @@ export interface TreeItemDescriptor {
   readonly label: string;
   readonly description?: string;
   readonly tooltip?: string;
+  readonly tooltipMarkdown?: string;
   readonly contextValue: string;
   readonly collapsibleState: 'none' | 'collapsed' | 'expanded';
   readonly iconId: string;
+  readonly checkboxState?: 'checked' | 'unchecked';
+  readonly checkboxTooltip?: string;
+  readonly resourceUri?: string;
   readonly command?: {
     readonly command: string;
     readonly title: string;
@@ -23,8 +27,59 @@ export interface TreeDataProviderLike<TNode> {
   getTreeItem(element: TNode): TreeItemDescriptor;
 }
 
-export interface TreeViewHandle extends Disposable {
+export interface TreeCheckboxChange<TNode> {
+  readonly node: TNode;
+  readonly checked: boolean;
+}
+
+export interface TreeDragAndDropAdapter<TNode> {
+  readonly dragMimeTypes: readonly string[];
+  readonly dropMimeTypes: readonly string[];
+  handleDrag?(sources: readonly TNode[]): string | undefined;
+  handleDrop?(target: TNode | undefined, payload: string): Promise<void> | void;
+}
+
+export interface TreeViewOptions<TNode> {
+  readonly manageCheckboxStateManually?: boolean;
+  readonly dragAndDrop?: TreeDragAndDropAdapter<TNode>;
+}
+
+export interface TreeViewBadge {
+  readonly value: number;
+  readonly tooltip: string;
+}
+
+export interface TreeViewHandle<TNode = unknown> extends Disposable {
   setDescription(description: string | undefined): void;
+  setBadge(badge: TreeViewBadge | undefined): void;
+  onDidChangeCheckboxState(
+    listener: (changes: readonly TreeCheckboxChange<TNode>[]) => void,
+  ): Disposable;
+  reveal(node: TNode): Promise<void>;
+}
+
+export interface FileDecorationDescriptor {
+  readonly badge?: string;
+  readonly tooltip?: string;
+  readonly colorId?: 'error' | 'warning' | 'muted';
+}
+
+export interface FileDecorationProviderLike {
+  onDidChangeFileDecorations(listener: () => void): Disposable;
+  provideFileDecoration(uri: string): FileDecorationDescriptor | undefined;
+}
+
+export interface MultiQuickPickItem {
+  readonly label: string;
+  readonly description?: string;
+  readonly picked?: boolean;
+}
+
+export interface WebviewPanelHandle extends Disposable {
+  update(title: string, html: string): void;
+  reveal(): void;
+  postMessage(message: unknown): Promise<void>;
+  onDidDispose(listener: () => void): Disposable;
 }
 
 export interface StatusBarHandle extends Disposable {
@@ -45,7 +100,9 @@ export interface VsCodeHost {
   registerTreeDataProvider<TNode>(
     viewId: string,
     provider: TreeDataProviderLike<TNode>,
-  ): TreeViewHandle;
+    options?: TreeViewOptions<TNode>,
+  ): TreeViewHandle<TNode>;
+  registerFileDecorationProvider(provider: FileDecorationProviderLike): Disposable;
   getWorkspaceState<T>(key: string): T | undefined;
   updateWorkspaceState<T>(key: string, value: T): Promise<void>;
   getConfiguration<T>(key: string, defaultValue: T): T;
@@ -55,6 +112,14 @@ export interface VsCodeHost {
   onDidChangeWorkspaceFolders(listener: () => void): Disposable;
   openMarkdownPreview(filePath: string): Promise<void>;
   openVirtualMarkdownPreview(id: string, content: string): Promise<void>;
+  openWebviewPanel(
+    panelId: string,
+    title: string,
+    html: string,
+    onMessage: (message: unknown) => Promise<void> | void,
+  ): WebviewPanelHandle;
+  readTextFile(filePath: string): Promise<string | undefined>;
+  writeClipboard(text: string): Promise<void>;
   showInputBox(options: {
     readonly prompt: string;
     readonly value?: string;
@@ -64,6 +129,10 @@ export interface VsCodeHost {
     items: readonly string[],
     options: { readonly placeHolder: string },
   ): Promise<string | undefined>;
+  showMultiQuickPick(
+    items: readonly MultiQuickPickItem[],
+    options: { readonly placeHolder: string },
+  ): Promise<readonly string[] | undefined>;
   showWarningModal(
     message: string,
     detail: string | undefined,

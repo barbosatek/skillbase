@@ -5,6 +5,7 @@ import {
   type SkillBaseService,
   type SkillSetSummary,
 } from '@skillbase/core';
+import { buildSkillResourceUri } from './SkillDecorationProvider.js';
 import type {
   Disposable,
   TreeDataProviderLike,
@@ -73,6 +74,11 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
 
   getSnapshot(): { readonly skills: readonly Skill[]; readonly sets: readonly SkillSetSummary[] } {
     return { skills: this.skills, sets: this.sets };
+  }
+
+  findSkillNode(scopeId: string, skillName: string): SkillTreeNode | undefined {
+    const match = this.skills.find((s) => s.scopeId === scopeId && s.name === skillName);
+    return match !== undefined ? { kind: 'skill', skill: match } : undefined;
   }
 
   onDidChangeTreeData(listener: () => void): Disposable {
@@ -172,6 +178,8 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     }
     if (skill.explanationStatus === 'stale') {
       descParts.push('stale');
+    } else if (skill.explanationStatus === 'missing') {
+      descParts.push('no explanation');
     }
     if (skill.status === 'conflict') {
       descParts.push('CONFLICT');
@@ -206,17 +214,37 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       tooltipLines.push('Conflict: present in both active and disabled directories.');
     }
 
+    const encodedNodeArg = encodeURIComponent(JSON.stringify([{ kind: 'skill', skill }]));
+    const tooltipMarkdownLines = [
+      `**${skill.namespace ?? 'unassigned'}/${skill.name}** \`${skill.status}\` • \`${skill.scopeLabel}\``,
+      '',
+      skill.explanation?.summary ?? skill.description ?? '_No explanation stored yet._',
+      '',
+      skill.status === 'conflict'
+        ? `[Resolve Conflict](command:skillbase.resolveConflict?${encodedNodeArg}) • [Open Raw SKILL.md](command:skillbase.openRawSkillFile?${encodedNodeArg})`
+        : `[${skill.status === 'enabled' ? 'Disable' : 'Enable'}](command:skillbase.toggleSkill?${encodedNodeArg}) • [Open Raw SKILL.md](command:skillbase.openRawSkillFile?${encodedNodeArg})`,
+    ];
+
     return {
       id: `skill:${this.groupMode}:${skill.scopeId}:${skill.name}`,
       label: skill.name,
       description: descParts.join(' • '),
       tooltip: tooltipLines.join('\n'),
+      tooltipMarkdown: tooltipMarkdownLines.join('\n'),
       contextValue: `skill:${skill.status}`,
       collapsibleState: 'none',
       iconId,
+      checkboxState: skill.status === 'enabled' ? 'checked' : 'unchecked',
+      checkboxTooltip:
+        skill.status === 'conflict'
+          ? 'Conflict: resolve before enabling'
+          : skill.status === 'enabled'
+            ? `Disable ${skill.name}`
+            : `Enable ${skill.name}`,
+      resourceUri: buildSkillResourceUri(skill),
       command: {
         command: 'skillbase.openSkillFile',
-        title: 'Open Skill Explanation / SKILL.md',
+        title: 'Inspect Skill',
         arguments: [element],
       },
     };

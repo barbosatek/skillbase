@@ -40,14 +40,47 @@
         {
           "id": "skillbase.skillsView",
           "name": "Skills"
+        },
+        {
+          "id": "skillbase.setsView",
+          "name": "Skill Sets"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "skillbase.skillsView",
+        "contents": "No skills match the current filter.\n[Reset Invocation Filter](command:skillbase.resetInvocationFilter)\n[Refresh Skills](command:skillbase.refresh)"
+      },
+      {
+        "view": "skillbase.setsView",
+        "contents": "No skill sets defined yet. Create a set and drag skills onto it.\n[Create Skill Set](command:skillbase.createSet)"
+      }
+    ],
     "commands": [
       {
         "command": "skillbase.filterInvocation",
         "title": "SkillBase: Filter by Invocation",
         "icon": "$(filter)"
+      },
+      {
+        "command": "skillbase.resetInvocationFilter",
+        "title": "SkillBase: Reset Invocation Filter"
+      },
+      {
+        "command": "skillbase.pickGroupMode",
+        "title": "SkillBase: Group By...",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "skillbase.showAttentionItems",
+        "title": "SkillBase: Show Attention Items (Conflicts & Stale)",
+        "icon": "$(warning)"
+      },
+      {
+        "command": "skillbase.createSet",
+        "title": "SkillBase: Create Skill Set",
+        "icon": "$(add)"
       },
       {
         "command": "skillbase.refresh",
@@ -140,29 +173,29 @@
           "group": "navigation@0"
         },
         {
-          "command": "skillbase.groupByNamespace",
+          "command": "skillbase.pickGroupMode",
           "when": "view == skillbase.skillsView",
           "group": "navigation@1"
         },
         {
-          "command": "skillbase.groupBySet",
+          "command": "skillbase.showAttentionItems",
           "when": "view == skillbase.skillsView",
           "group": "navigation@2"
         },
         {
-          "command": "skillbase.groupByScope",
-          "when": "view == skillbase.skillsView",
-          "group": "navigation@3"
-        },
-        {
           "command": "skillbase.refresh",
           "when": "view == skillbase.skillsView",
-          "group": "navigation@4"
+          "group": "navigation@3"
         },
         {
           "command": "skillbase.setupCompanionSkill",
           "when": "view == skillbase.skillsView",
           "group": "skillbase_setup@1"
+        },
+        {
+          "command": "skillbase.createSet",
+          "when": "view == skillbase.setsView",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
@@ -172,29 +205,24 @@
           "group": "inline@0"
         },
         {
-          "command": "skillbase.toggleSkill",
-          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
-          "group": "inline@1"
-        },
-        {
-          "command": "skillbase.resolveConflict",
-          "when": "view == skillbase.skillsView && viewItem == skill:conflict",
-          "group": "inline@1"
-        },
-        {
           "command": "skillbase.enableGroup",
-          "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)",
+          "when": "(view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)) || (view == skillbase.setsView && viewItem == setview:group)",
           "group": "inline@1"
         },
         {
           "command": "skillbase.disableGroup",
-          "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)",
+          "when": "(view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)) || (view == skillbase.setsView && viewItem == setview:group)",
           "group": "inline@2"
         },
         {
           "command": "skillbase.openRawSkillFile",
           "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled || viewItem == skill:conflict)",
-          "group": "skillbase@0"
+          "group": "inline@1"
+        },
+        {
+          "command": "skillbase.resolveConflict",
+          "when": "view == skillbase.skillsView && viewItem == skill:conflict",
+          "group": "inline@0"
         },
         {
           "command": "skillbase.assignNamespace",
@@ -213,12 +241,12 @@
         },
         {
           "command": "skillbase.deleteSet",
-          "when": "view == skillbase.skillsView && viewItem == group:set",
+          "when": "(view == skillbase.skillsView && viewItem == group:set) || (view == skillbase.setsView && viewItem == setview:group)",
           "group": "skillbase_danger@1"
         },
         {
           "command": "skillbase.deleteGroup",
-          "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set || viewItem == group:scope)",
+          "when": "(view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set || viewItem == group:scope)) || (view == skillbase.setsView && viewItem == setview:group)",
           "group": "skillbase_danger@2"
         }
       ]

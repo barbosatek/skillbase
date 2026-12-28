@@ -1,7 +1,6 @@
+import crypto from 'node:crypto';
 import {
   formatInvocationFilterLabel,
-  formatNamespaceGuideMarkdown,
-  formatSkillExplanationMarkdown,
   INVOCATION_FILTERS,
   isInvocationFilter,
   type BatchDeleteOptions,
@@ -12,17 +11,38 @@ import {
   type SkillBaseService,
 } from '@skillbase/core';
 import {
+  renderNamespaceGuideHtml,
+  renderSkillInspectorHtml,
+} from './InspectorWebviewRenderer.js';
+import { SkillDecorationProvider } from './SkillDecorationProvider.js';
+import {
+  parseDraggedSkills,
+  serializeDraggedSkills,
+  SKILL_DRAG_MIME,
+  SkillSetsTreeDataProvider,
+  type SetRootTreeNode,
+  type SkillSetTreeNode,
+} from './SkillSetsTreeDataProvider.js';
+import {
   SkillTreeDataProvider,
   type GroupTreeNode,
   type SkillBaseTreeNode,
   type SkillTreeNode,
+  type TreeGroupMode,
 } from './SkillTreeDataProvider.js';
 import { StatusBarController } from './StatusBarController.js';
-import type { Disposable, VsCodeHost } from './vscodeApi.js';
+import type {
+  Disposable,
+  MultiQuickPickItem,
+  VsCodeHost,
+  WebviewPanelHandle,
+} from './vscodeApi.js';
 import { WorkspaceWatcher } from './WorkspaceWatcher.js';
 
 export interface SkillBaseExtensionHandle extends Disposable {
   readonly treeProvider: SkillTreeDataProvider;
+  readonly setsTreeProvider: SkillSetsTreeDataProvider;
+  readonly decorationProvider: SkillDecorationProvider;
   readonly statusBar: StatusBarController;
   readonly refresh: () => Promise<void>;
 }
@@ -32,6 +52,7 @@ export interface ActivateExtensionOptions {
 }
 
 const INVOCATION_FILTER_STATE_KEY = 'skillbase.invocationFilter';
+const CREATE_NEW_SET_LABEL = '+ Create New Set...';
 
 const INVOCATION_PICK_BY_FILTER: Readonly<Record<InvocationFilter, string>> = {
   all: 'All skills',
@@ -43,6 +64,12 @@ const INVOCATION_PICK_BY_FILTER: Readonly<Record<InvocationFilter, string>> = {
 const INVOCATION_FILTER_BY_PICK: Readonly<Record<string, InvocationFilter>> = Object.fromEntries(
   INVOCATION_FILTERS.map((filter) => [INVOCATION_PICK_BY_FILTER[filter], filter]),
 );
+
+const GROUP_MODE_BY_PICK: Readonly<Record<string, TreeGroupMode>> = {
+  Namespace: 'namespace',
+  'Skill Set': 'set',
+  Scope: 'scope',
+};
 
 function formatViewFilterDescription(filter: InvocationFilter): string | undefined {
   return filter === 'all' ? undefined : `Filter: ${formatInvocationFilterLabel(filter)}`;
@@ -56,12 +83,38 @@ function isGroupNode(arg: unknown): arg is GroupTreeNode {
   return typeof arg === 'object' && arg !== null && (arg as { kind?: unknown }).kind === 'group';
 }
 
+function isSetRootNode(arg: unknown): arg is SetRootTreeNode {
+  return (
+    typeof arg === 'object' && arg !== null && (arg as { kind?: unknown }).kind === 'set-group'
+  );
+}
+
+interface OpenInspectorEntry {
+  readonly kind: 'skill';
+  readonly scopeId: string;
+  readonly skillName: string;
+  readonly panel: WebviewPanelHandle;
+}
+
+interface OpenNamespaceGuideEntry {
+  readonly kind: 'namespace';
+  readonly namespace: string;
+  readonly panel: WebviewPanelHandle;
+}
+
+type OpenPanelEntry = OpenInspectorEntry | OpenNamespaceGuideEntry;
+
+function createNonce(): string {
+  return crypto.randomBytes(12).toString('hex');
+}
+
 export function activateSkillBaseExtension(
   host: VsCodeHost,
   service: SkillBaseService,
   options: ActivateExtensionOptions = {},
 ): SkillBaseExtensionHandle {
   const disposables: Disposable[] = [];
+  const openPanels = new Map<string, OpenPanelEntry>();
   let isDisposed = false;
   const getRoots = () => host.getWorkspaceRoots();
 
@@ -70,26 +123,513 @@ export function activateSkillBaseExtension(
     savedFilterRaw !== undefined && isInvocationFilter(savedFilterRaw) ? savedFilterRaw : 'all';
 
   const treeProvider = new SkillTreeDataProvider(service, getRoots, initialFilter);
+  const setsTreeProvider = new SkillSetsTreeDataProvider();
+  const decorationProvider = new SkillDecorationProvider();
   const statusBar = new StatusBarController(host.createStatusBarItem('skillbase.refresh'));
+
+  disposables.push(host.registerFileDecorationProvider(decorationProvider));
+
+  const getWorkspaceOpts = () => {
+    const workspaceRoots = getRoots();
+    return workspaceRoots.length > 0 ? { workspaceRoots } : {};
+  };
+
+  const renderSkillPanelContent = async (
+    skill: Skill,
+    allSkills: readonly Skill[],
+  ): Promise<{ readonly title: string; readonly html: string }> => {
+    const rawMarkdown =
+      (await host.readTextFile(skill.skillFilePath)) ??
+      `# ${skill.name}\n\n_(Unable to read ${skill.skillFilePath})_`;
+    const shadowsLowerScopes = allSkills.filter(
+      (other) =>
+        other.name === skill.name &&
+        other.scopeId !== skill.scopeId &&
+        other.shadowedBy?.shadowedByScopeId === skill.scopeId,
+    );
+    const sameNameCount = allSkills.filter((s) => s.name === skill.name).length;
+    const title =
+      sameNameCount > 1 || skill.scopeKind !== 'workspace'
+        ? `${skill.name} (${skill.scopeLabel})`
+        : skill.name;
+    const html = renderSkillInspectorHtml({
+      skill,
+      rawMarkdown,
+      shadowsLowerScopes,
+      nonce: createNonce(),
+    });
+    return { title, html };
+  };
+
+  const syncOpenPanels = async (allSkills: readonly Skill[]): Promise<void> => {
+    const workspaceOpts = getWorkspaceOpts();
+    const invocationFilter = treeProvider.getInvocationFilter();
+
+    for (const [panelId, entry] of [...openPanels.entries()]) {
+      if (isDisposed) {
+        return;
+      }
+      if (entry.kind === 'skill') {
+        const latest = allSkills.find(
+          (s) => s.scopeId === entry.scopeId && s.name === entry.skillName,
+        );
+        if (latest === undefined) {
+          entry.panel.dispose();
+          openPanels.delete(panelId);
+          continue;
+        }
+        const rendered = await renderSkillPanelContent(latest, allSkills);
+        if (!isDisposed && openPanels.has(panelId)) {
+          entry.panel.update(rendered.title, rendered.html);
+        }
+      } else {
+        const guideRes = await service.getNamespaceGuide(entry.namespace, workspaceOpts);
+        if (!guideRes.ok) {
+          entry.panel.dispose();
+          openPanels.delete(panelId);
+          continue;
+        }
+        const html = renderNamespaceGuideHtml({
+          guideResult: guideRes.value,
+          allSkills,
+          invocationFilter,
+          nonce: createNonce(),
+        });
+        const title = guideRes.value.guide?.authorDisplayName ?? guideRes.value.namespace;
+        if (!isDisposed && openPanels.has(panelId)) {
+          entry.panel.update(title, html);
+        }
+      }
+    }
+  };
+
+  const treeView = host.registerTreeDataProvider<SkillBaseTreeNode>(
+    'skillbase.skillsView',
+    treeProvider,
+    {
+      manageCheckboxStateManually: true,
+      dragAndDrop: {
+        dragMimeTypes: [SKILL_DRAG_MIME],
+        dropMimeTypes: [],
+        handleDrag: (sources) => {
+          const skills = sources
+            .filter((node): node is SkillTreeNode => node.kind === 'skill')
+            .map((node) => node.skill);
+          return skills.length > 0 ? serializeDraggedSkills(skills) : undefined;
+        },
+      },
+    },
+  );
+  treeView.setDescription(formatViewFilterDescription(initialFilter));
 
   const refresh = async (): Promise<void> => {
     const snapshot = await treeProvider.refresh();
+    setsTreeProvider.update(snapshot.skills, snapshot.sets, treeProvider.getInvocationFilter());
+    decorationProvider.update(snapshot.skills);
     statusBar.update(snapshot.skills);
+
+    const conflictCount = snapshot.skills.filter((s) => s.status === 'conflict').length;
+    const staleCount = snapshot.skills.filter((s) => s.explanationStatus === 'stale').length;
+    const attentionCount = conflictCount + staleCount;
+    if (attentionCount > 0) {
+      const parts: string[] = [];
+      if (conflictCount > 0) {
+        parts.push(`${conflictCount} conflict${conflictCount === 1 ? '' : 's'}`);
+      }
+      if (staleCount > 0) {
+        parts.push(`${staleCount} stale explanation${staleCount === 1 ? '' : 's'}`);
+      }
+      treeView.setBadge({ value: attentionCount, tooltip: parts.join(', ') });
+    } else {
+      treeView.setBadge(undefined);
+    }
+
     if (snapshot.errorMessage !== undefined) {
       host.showErrorMessage(`SkillBase: ${snapshot.errorMessage}`);
+    }
+    await syncOpenPanels(snapshot.skills);
+  };
+
+  const toggleSingleSkill = async (skill: Skill): Promise<void> => {
+    if (skill.status === 'conflict') {
+      host.showWarningMessage(
+        `SkillBase: "${skill.name}" has a conflict. Use "Resolve Skill Conflict" to choose active or disabled.`,
+      );
+      return;
+    }
+
+    const targetOpts = {
+      scopeFilter: skill.scopeId,
+      ...getWorkspaceOpts(),
+    };
+    const result =
+      skill.status === 'enabled'
+        ? await service.disableSkill(skill.name, targetOpts)
+        : await service.enableSkill(skill.name, targetOpts);
+
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else {
+      host.showInformationMessage(
+        `SkillBase: ${result.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${skill.name}.`,
+      );
+    }
+    await refresh();
+  };
+
+  const resolveConflictForSkill = async (
+    skill: Skill,
+    explicitKeep?: ConflictResolution,
+  ): Promise<void> => {
+    let keep: ConflictResolution | undefined = explicitKeep;
+    if (keep === undefined) {
+      const choice = await host.showQuickPick(['active', 'disabled'], {
+        placeHolder: `Conflict on "${skill.name}" — which copy should be kept?`,
+      });
+      if (choice !== 'active' && choice !== 'disabled') {
+        return;
+      }
+      keep = choice;
+    }
+    const result = await service.resolveConflict(skill.name, keep, {
+      scopeFilter: skill.scopeId,
+      ...getWorkspaceOpts(),
+    });
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else {
+      host.showInformationMessage(
+        `SkillBase: Resolved conflict for "${skill.name}" (kept ${keep}).`,
+      );
+    }
+    await refresh();
+  };
+
+  const assignNamespaceForSkill = async (skill: Skill): Promise<void> => {
+    const input = await host.showInputBox({
+      prompt: `Assign namespace for "${skill.name}" (leave blank to clear override)`,
+      value: skill.namespace ?? '',
+      placeHolder: 'e.g. mattpocock or poteto',
+    });
+    if (input === undefined) {
+      return;
+    }
+
+    const targetOpts = {
+      scopeFilter: skill.scopeId,
+      ...getWorkspaceOpts(),
+    };
+    const result =
+      input.trim().length === 0
+        ? await service.clearNamespace(skill.name, targetOpts)
+        : await service.setNamespace(skill.name, input, targetOpts);
+
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else {
+      host.showInformationMessage(
+        `SkillBase: Namespace for "${skill.name}" is now ${result.value.namespace ?? 'unassigned'}.`,
+      );
+    }
+    await refresh();
+  };
+
+  const manageSetsForSkill = async (skill: Skill): Promise<void> => {
+    const existingSets = treeProvider.getSnapshot().sets;
+    const uniqueSetNames = [...new Set([...existingSets.map((s) => s.name), ...skill.sets])].sort(
+      (a, b) => a.localeCompare(b),
+    );
+    const items: MultiQuickPickItem[] = [
+      ...uniqueSetNames.map((name) => ({
+        label: name,
+        picked: skill.sets.includes(name),
+      })),
+      {
+        label: CREATE_NEW_SET_LABEL,
+        description: 'Create a new skill set and add this skill',
+        picked: false,
+      },
+    ];
+
+    const picked = await host.showMultiQuickPick(items, {
+      placeHolder: `Select skill sets for "${skill.name}"`,
+    });
+    if (picked === undefined) {
+      return;
+    }
+
+    const targetOpts = {
+      scopeFilter: skill.scopeId,
+      ...getWorkspaceOpts(),
+    };
+    const selectedSetNames = new Set(picked.filter((item) => item !== CREATE_NEW_SET_LABEL));
+
+    if (picked.includes(CREATE_NEW_SET_LABEL)) {
+      const newSetName = await host.showInputBox({
+        prompt: `Create a new skill set for "${skill.name}"`,
+        placeHolder: 'e.g. frontend, writing, work',
+      });
+      if (newSetName !== undefined && newSetName.trim().length > 0) {
+        const trimmed = newSetName.trim();
+        await service.createSet(trimmed, targetOpts);
+        selectedSetNames.add(trimmed);
+      }
+    }
+
+    const toAdd = [...selectedSetNames].filter((name) => !skill.sets.includes(name));
+    const toRemove = skill.sets.filter((name) => !selectedSetNames.has(name));
+
+    for (const setName of toAdd) {
+      const res = await service.addToSet(setName, [skill.name], targetOpts);
+      if (!res.ok) {
+        host.showErrorMessage(`SkillBase: ${res.error.message}`);
+      }
+    }
+    for (const setName of toRemove) {
+      const res = await service.removeFromSet(setName, [skill.name], targetOpts);
+      if (!res.ok) {
+        host.showErrorMessage(`SkillBase: ${res.error.message}`);
+      }
+    }
+
+    if (toAdd.length > 0 || toRemove.length > 0) {
+      host.showInformationMessage(
+        `SkillBase: Updated skill sets for "${skill.name}" (+${toAdd.length}, -${toRemove.length}).`,
+      );
+      await refresh();
+    }
+  };
+
+  const deleteSingleSkill = async (skill: Skill): Promise<void> => {
+    const detailLines = [`Scope: ${skill.scopeLabel}`];
+    if (skill.status === 'conflict') {
+      detailLines.push(
+        `Conflict: both copies will be moved to Trash:\n• ${skill.activePath}\n• ${skill.disabledPath}`,
+      );
+    } else if (skill.isSymlink) {
+      detailLines.push('Symlink: only the symlink entry will be removed; target stays intact.');
+    }
+    detailLines.push('Matching entries in skillbase.json and skills-lock.json will be cleaned.');
+
+    const confirmed = await host.showWarningModal(
+      `Move skill "${skill.name}" to Trash?`,
+      detailLines.join('\n'),
+      ['Move to Trash'],
+    );
+    if (confirmed !== 'Move to Trash') {
+      return;
+    }
+
+    const result = await service.deleteSkill(skill.name, {
+      scopeFilter: skill.scopeId,
+      ...getWorkspaceOpts(),
+    });
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else {
+      host.showInformationMessage(`SkillBase: Moved "${skill.name}" to Trash.`);
+    }
+    await refresh();
+  };
+
+  const toggleNamespaceByKey = async (
+    namespaceKey: string,
+    mode: 'enable' | 'disable',
+  ): Promise<void> => {
+    const invocationFilter = treeProvider.getInvocationFilter();
+    const targetOpts: BatchToggleOptions = {
+      ...getWorkspaceOpts(),
+      ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
+    };
+    const result =
+      mode === 'enable'
+        ? await service.enableNamespace(namespaceKey, targetOpts)
+        : await service.disableNamespace(namespaceKey, targetOpts);
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else {
+      const verb = mode === 'enable' ? 'Enabled' : 'Disabled';
+      host.showInformationMessage(
+        `SkillBase: ${verb} "${namespaceKey}" (${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts).`,
+      );
+    }
+    await refresh();
+  };
+
+  const openNamespaceGuidePanel = async (namespaceKey: string): Promise<void> => {
+    const result = await service.getNamespaceGuide(namespaceKey, getWorkspaceOpts());
+    if (!result.ok) {
+      host.showErrorMessage(`SkillBase: ${result.error.message}`);
+      return;
+    }
+
+    const canonical = result.value.namespace;
+    const panelId = `namespace:${canonical}`;
+    const existing = openPanels.get(panelId);
+    const html = renderNamespaceGuideHtml({
+      guideResult: result.value,
+      allSkills: treeProvider.getSnapshot().skills,
+      invocationFilter: treeProvider.getInvocationFilter(),
+      nonce: createNonce(),
+    });
+    const title = result.value.guide?.authorDisplayName ?? canonical;
+
+    if (existing !== undefined) {
+      existing.panel.update(title, html);
+      existing.panel.reveal();
+      return;
+    }
+
+    const panel = host.openWebviewPanel(panelId, title, html, async (rawMessage) => {
+      await handleWebviewMessage(rawMessage);
+    });
+    panel.onDidDispose(() => {
+      openPanels.delete(panelId);
+    });
+    openPanels.set(panelId, { kind: 'namespace', namespace: canonical, panel });
+  };
+
+  const openSkillInspectorPanel = async (skill: Skill, revealInTree = false): Promise<void> => {
+    const panelId = `skill:${skill.scopeId}:${skill.name}`;
+    const allSkills = treeProvider.getSnapshot().skills;
+    const rendered = await renderSkillPanelContent(skill, allSkills);
+
+    if (revealInTree) {
+      const node = treeProvider.findSkillNode(skill.scopeId, skill.name);
+      if (node !== undefined) {
+        await treeView.reveal(node);
+      }
+    }
+
+    const existing = openPanels.get(panelId);
+    if (existing !== undefined) {
+      existing.panel.update(rendered.title, rendered.html);
+      existing.panel.reveal();
+      return;
+    }
+
+    const panel = host.openWebviewPanel(
+      panelId,
+      rendered.title,
+      rendered.html,
+      async (rawMessage) => {
+        const latest =
+          treeProvider
+            .getSnapshot()
+            .skills.find((s) => s.scopeId === skill.scopeId && s.name === skill.name) ?? skill;
+        await handleWebviewMessage(rawMessage, latest);
+      },
+    );
+    panel.onDidDispose(() => {
+      openPanels.delete(panelId);
+    });
+    openPanels.set(panelId, {
+      kind: 'skill',
+      scopeId: skill.scopeId,
+      skillName: skill.name,
+      panel,
+    });
+  };
+
+  const handleWebviewMessage = async (
+    rawMessage: unknown,
+    contextSkill?: Skill,
+  ): Promise<void> => {
+    if (typeof rawMessage !== 'object' || rawMessage === null) {
+      return;
+    }
+    const msg = rawMessage as {
+      readonly type?: unknown;
+      readonly text?: unknown;
+      readonly keep?: unknown;
+      readonly namespace?: unknown;
+      readonly scopeId?: unknown;
+      readonly skillName?: unknown;
+    };
+    const type = typeof msg.type === 'string' ? msg.type : '';
+
+    if (type === 'copyText' && typeof msg.text === 'string') {
+      await host.writeClipboard(msg.text);
+      host.showInformationMessage(`SkillBase: Copied "${msg.text}" to clipboard.`);
+      return;
+    }
+
+    if (type === 'openNamespaceGuide' && typeof msg.namespace === 'string') {
+      await openNamespaceGuidePanel(msg.namespace);
+      return;
+    }
+
+    if (
+      type === 'openSkillInspector' &&
+      typeof msg.scopeId === 'string' &&
+      typeof msg.skillName === 'string'
+    ) {
+      const target = treeProvider
+        .getSnapshot()
+        .skills.find((s) => s.scopeId === msg.scopeId && s.name === msg.skillName);
+      if (target !== undefined) {
+        await openSkillInspectorPanel(target, true);
+      }
+      return;
+    }
+
+    if (type === 'enableNamespace' && typeof msg.namespace === 'string') {
+      await toggleNamespaceByKey(msg.namespace, 'enable');
+      return;
+    }
+
+    if (type === 'disableNamespace' && typeof msg.namespace === 'string') {
+      await toggleNamespaceByKey(msg.namespace, 'disable');
+      return;
+    }
+
+    if (contextSkill === undefined) {
+      return;
+    }
+
+    if (type === 'toggleSkill') {
+      await toggleSingleSkill(contextSkill);
+    } else if (type === 'resolveConflict') {
+      const keep = msg.keep === 'active' || msg.keep === 'disabled' ? msg.keep : undefined;
+      await resolveConflictForSkill(contextSkill, keep);
+    } else if (type === 'manageSets') {
+      await manageSetsForSkill(contextSkill);
+    } else if (type === 'assignNamespace') {
+      await assignNamespaceForSkill(contextSkill);
+    } else if (type === 'openRawSkillFile') {
+      await host.openMarkdownPreview(contextSkill.skillFilePath);
+    } else if (type === 'deleteSkill') {
+      await deleteSingleSkill(contextSkill);
     }
   };
 
   const handleGroupToggle = async (mode: 'enable' | 'disable', arg: unknown): Promise<void> => {
+    const invocationFilter = treeProvider.getInvocationFilter();
+    const targetOpts: BatchToggleOptions = {
+      ...getWorkspaceOpts(),
+      ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
+    };
+
+    if (isSetRootNode(arg)) {
+      const result =
+        mode === 'enable'
+          ? await service.enableSet(arg.set.name, targetOpts)
+          : await service.disableSet(arg.set.name, targetOpts);
+      if (!result.ok) {
+        host.showErrorMessage(`SkillBase: ${result.error.message}`);
+      } else {
+        const verb = mode === 'enable' ? 'Enabled' : 'Disabled';
+        host.showInformationMessage(
+          `SkillBase: ${verb} "${arg.set.name}" (${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts).`,
+        );
+      }
+      await refresh();
+      return;
+    }
+
     if (!isGroupNode(arg)) {
       return;
     }
-    const workspaceRoots = getRoots();
-    const invocationFilter = treeProvider.getInvocationFilter();
-    const targetOpts: BatchToggleOptions = {
-      ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
-    };
     const result =
       arg.groupType === 'namespace'
         ? mode === 'enable'
@@ -137,12 +677,71 @@ export function activateSkillBaseExtension(
     return chosen !== undefined ? labelMap.get(chosen) : undefined;
   };
 
-  const treeView = host.registerTreeDataProvider<SkillBaseTreeNode>(
-    'skillbase.skillsView',
-    treeProvider,
+  const setsTreeView = host.registerTreeDataProvider<SkillSetTreeNode>(
+    'skillbase.setsView',
+    setsTreeProvider,
+    {
+      manageCheckboxStateManually: true,
+      dragAndDrop: {
+        dragMimeTypes: [],
+        dropMimeTypes: [SKILL_DRAG_MIME],
+        handleDrop: async (target, payload) => {
+          if (target === undefined) {
+            return;
+          }
+          const targetSetName = target.kind === 'set-group' ? target.set.name : target.setName;
+          const dragged = parseDraggedSkills(payload);
+          if (dragged.length === 0) {
+            return;
+          }
+          let addedCount = 0;
+          for (const item of dragged) {
+            const res = await service.addToSet(targetSetName, [item.name], {
+              scopeFilter: item.scopeId,
+              ...getWorkspaceOpts(),
+            });
+            if (res.ok) {
+              addedCount += 1;
+            } else {
+              host.showErrorMessage(`SkillBase: ${res.error.message}`);
+            }
+          }
+          if (addedCount > 0) {
+            host.showInformationMessage(
+              `SkillBase: Added ${addedCount} skill(s) to set "${targetSetName}".`,
+            );
+            await refresh();
+          }
+        },
+      },
+    },
   );
-  treeView.setDescription(formatViewFilterDescription(initialFilter));
-  disposables.push(treeView, statusBar);
+
+  disposables.push(
+    treeView,
+    setsTreeView,
+    statusBar,
+    treeView.onDidChangeCheckboxState(async (changes) => {
+      for (const change of changes) {
+        if (change.node.kind !== 'skill') {
+          continue;
+        }
+        if (change.node.skill.status === 'conflict') {
+          await resolveConflictForSkill(change.node.skill);
+          continue;
+        }
+        await toggleSingleSkill(change.node.skill);
+      }
+    }),
+    setsTreeView.onDidChangeCheckboxState(async (changes) => {
+      for (const change of changes) {
+        if (change.node.kind !== 'set-group') {
+          continue;
+        }
+        await handleGroupToggle(change.checked ? 'enable' : 'disable', change.node);
+      }
+    }),
+  );
 
   disposables.push(
     host.registerCommand('skillbase.refresh', async () => {
@@ -164,8 +763,37 @@ export function activateSkillBaseExtension(
         return;
       }
       treeProvider.setInvocationFilter(nextFilter);
+      setsTreeProvider.update(
+        treeProvider.getSnapshot().skills,
+        treeProvider.getSnapshot().sets,
+        nextFilter,
+      );
       treeView.setDescription(formatViewFilterDescription(nextFilter));
       await host.updateWorkspaceState(INVOCATION_FILTER_STATE_KEY, nextFilter);
+    }),
+
+    host.registerCommand('skillbase.resetInvocationFilter', async () => {
+      treeProvider.setInvocationFilter('all');
+      setsTreeProvider.update(
+        treeProvider.getSnapshot().skills,
+        treeProvider.getSnapshot().sets,
+        'all',
+      );
+      treeView.setDescription(undefined);
+      await host.updateWorkspaceState(INVOCATION_FILTER_STATE_KEY, 'all');
+    }),
+
+    host.registerCommand('skillbase.pickGroupMode', async () => {
+      const choice = await host.showQuickPick(Object.keys(GROUP_MODE_BY_PICK), {
+        placeHolder: 'Group skills by...',
+      });
+      if (choice === undefined) {
+        return;
+      }
+      const nextMode = GROUP_MODE_BY_PICK[choice];
+      if (nextMode !== undefined) {
+        treeProvider.setGroupMode(nextMode);
+      }
     }),
 
     host.registerCommand('skillbase.groupByNamespace', () => {
@@ -180,21 +808,57 @@ export function activateSkillBaseExtension(
       treeProvider.setGroupMode('scope');
     }),
 
+    host.registerCommand('skillbase.createSet', async () => {
+      const setName = await host.showInputBox({
+        prompt: 'Enter a name for the new skill set',
+        placeHolder: 'e.g. planning, frontend, shipping',
+      });
+      if (setName === undefined || setName.trim().length === 0) {
+        return;
+      }
+      const result = await service.createSet(setName.trim(), getWorkspaceOpts());
+      if (!result.ok) {
+        host.showErrorMessage(`SkillBase: ${result.error.message}`);
+      } else {
+        host.showInformationMessage(`SkillBase: Created skill set "${result.value.name}".`);
+      }
+      await refresh();
+    }),
+
+    host.registerCommand('skillbase.showAttentionItems', async () => {
+      const attentionSkills = treeProvider
+        .getSnapshot()
+        .skills.filter((s) => s.status === 'conflict' || s.explanationStatus === 'stale');
+      if (attentionSkills.length === 0) {
+        host.showInformationMessage('SkillBase: No conflicts or stale explanations found.');
+        return;
+      }
+      const labelMap = new Map(
+        attentionSkills.map((s) => {
+          const tag = s.status === 'conflict' ? '[CONFLICT]' : '[STALE]';
+          return [`${tag} ${s.namespace ?? 'unassigned'}/${s.name} (${s.scopeLabel})`, s];
+        }),
+      );
+      const chosen = await host.showQuickPick([...labelMap.keys()], {
+        placeHolder: 'Select a conflict or stale skill to inspect',
+      });
+      if (chosen === undefined) {
+        return;
+      }
+      const skill = labelMap.get(chosen);
+      if (skill === undefined) {
+        return;
+      }
+      await openSkillInspectorPanel(skill, true);
+    }),
+
     host.registerCommand('skillbase.openSkillFile', async (arg: unknown) => {
       if (typeof arg === 'string') {
         await host.openMarkdownPreview(arg);
         return;
       }
       if (isSkillNode(arg)) {
-        const { skill } = arg;
-        if (skill.explanation !== null) {
-          await host.openVirtualMarkdownPreview(
-            `skill-${skill.scopeId}-${skill.name}`,
-            formatSkillExplanationMarkdown(skill),
-          );
-        } else {
-          await host.openMarkdownPreview(skill.skillFilePath);
-        }
+        await openSkillInspectorPanel(arg.skill, false);
       }
     }),
 
@@ -229,18 +893,7 @@ export function activateSkillBaseExtension(
       if (namespaceKey === undefined) {
         return;
       }
-      const workspaceRoots = getRoots();
-      const result = await service.getNamespaceGuide(namespaceKey, {
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      });
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-        return;
-      }
-      await host.openVirtualMarkdownPreview(
-        `namespace-${result.value.namespace}`,
-        formatNamespaceGuideMarkdown(result.value),
-      );
+      await openNamespaceGuidePanel(namespaceKey);
     }),
 
     host.registerCommand('skillbase.setupCompanionSkill', async () => {
@@ -263,34 +916,9 @@ export function activateSkillBaseExtension(
 
     host.registerCommand('skillbase.toggleSkill', async (arg: unknown) => {
       const skill = await resolveSkillFromArgOrPick(arg);
-      if (skill === undefined) {
-        return;
+      if (skill !== undefined) {
+        await toggleSingleSkill(skill);
       }
-      if (skill.status === 'conflict') {
-        host.showWarningMessage(
-          `SkillBase: "${skill.name}" has a conflict. Use "Resolve Skill Conflict" to choose active or disabled.`,
-        );
-        return;
-      }
-
-      const workspaceRoots = getRoots();
-      const targetOpts = {
-        scopeFilter: skill.scopeId,
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      };
-      const result =
-        skill.status === 'enabled'
-          ? await service.disableSkill(skill.name, targetOpts)
-          : await service.enableSkill(skill.name, targetOpts);
-
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-      } else {
-        host.showInformationMessage(
-          `SkillBase: ${result.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${skill.name}.`,
-        );
-      }
-      await refresh();
     }),
 
     host.registerCommand('skillbase.enableGroup', async (arg: unknown) => {
@@ -303,197 +931,95 @@ export function activateSkillBaseExtension(
 
     host.registerCommand('skillbase.assignNamespace', async (arg: unknown) => {
       const skill = await resolveSkillFromArgOrPick(arg);
-      if (skill === undefined) {
-        return;
+      if (skill !== undefined) {
+        await assignNamespaceForSkill(skill);
       }
-      const input = await host.showInputBox({
-        prompt: `Assign namespace for "${skill.name}" (leave blank to clear override)`,
-        value: skill.namespace ?? '',
-        placeHolder: 'e.g. mattpocock or poteto',
-      });
-      if (input === undefined) {
-        return;
-      }
-
-      const workspaceRoots = getRoots();
-      const targetOpts = {
-        scopeFilter: skill.scopeId,
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      };
-      const result =
-        input.trim().length === 0
-          ? await service.clearNamespace(skill.name, targetOpts)
-          : await service.setNamespace(skill.name, input, targetOpts);
-
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-      } else {
-        host.showInformationMessage(
-          `SkillBase: Namespace for "${skill.name}" is now ${result.value.namespace ?? 'unassigned'}.`,
-        );
-      }
-      await refresh();
     }),
 
     host.registerCommand('skillbase.manageSets', async (arg: unknown) => {
       const skill = await resolveSkillFromArgOrPick(arg);
-      if (skill === undefined) {
-        return;
+      if (skill !== undefined) {
+        await manageSetsForSkill(skill);
       }
-      const action = await host.showQuickPick(['Add to set', 'Remove from set'], {
-        placeHolder: `Manage skill sets for "${skill.name}"`,
-      });
-      if (action === undefined) {
-        return;
-      }
-
-      const setName = await host.showInputBox({
-        prompt: `Enter skill set name (${action})`,
-        placeHolder: 'e.g. frontend, writing, work',
-      });
-      if (setName === undefined || setName.trim().length === 0) {
-        return;
-      }
-
-      const workspaceRoots = getRoots();
-      const targetOpts = {
-        scopeFilter: skill.scopeId,
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      };
-
-      if (action === 'Add to set') {
-        await service.createSet(setName, targetOpts);
-        const result = await service.addToSet(setName, [skill.name], targetOpts);
-        if (!result.ok) {
-          host.showErrorMessage(`SkillBase: ${result.error.message}`);
-        } else {
-          host.showInformationMessage(`SkillBase: Added "${skill.name}" to set "${setName}".`);
-        }
-      } else {
-        const result = await service.removeFromSet(setName, [skill.name], targetOpts);
-        if (!result.ok) {
-          host.showErrorMessage(`SkillBase: ${result.error.message}`);
-        } else {
-          host.showInformationMessage(`SkillBase: Removed "${skill.name}" from set "${setName}".`);
-        }
-      }
-      await refresh();
     }),
 
     host.registerCommand('skillbase.resolveConflict', async (arg: unknown) => {
       const skill = await resolveSkillFromArgOrPick(arg, (s) => s.status === 'conflict');
-      if (skill === undefined) {
-        return;
+      if (skill !== undefined) {
+        await resolveConflictForSkill(skill);
       }
-      const choice = await host.showQuickPick(['active', 'disabled'], {
-        placeHolder: `Conflict on "${skill.name}" — which copy should be kept?`,
-      });
-      if (choice !== 'active' && choice !== 'disabled') {
-        return;
-      }
-      const keep: ConflictResolution = choice;
-      const workspaceRoots = getRoots();
-      const result = await service.resolveConflict(skill.name, keep, {
-        scopeFilter: skill.scopeId,
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      });
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-      } else {
-        host.showInformationMessage(
-          `SkillBase: Resolved conflict for "${skill.name}" (kept ${keep}).`,
-        );
-      }
-      await refresh();
     }),
 
     host.registerCommand('skillbase.deleteSkill', async (arg: unknown) => {
       const skill = await resolveSkillFromArgOrPick(arg);
-      if (skill === undefined) {
-        return;
+      if (skill !== undefined) {
+        await deleteSingleSkill(skill);
       }
-
-      const detailLines = [`Scope: ${skill.scopeLabel}`];
-      if (skill.status === 'conflict') {
-        detailLines.push(
-          `Conflict: both copies will be moved to Trash:\n• ${skill.activePath}\n• ${skill.disabledPath}`,
-        );
-      } else if (skill.isSymlink) {
-        detailLines.push('Symlink: only the symlink entry will be removed; target stays intact.');
-      }
-      detailLines.push('Matching entries in skillbase.json and skills-lock.json will be cleaned.');
-
-      const confirmed = await host.showWarningModal(
-        `Move skill "${skill.name}" to Trash?`,
-        detailLines.join('\n'),
-        ['Move to Trash'],
-      );
-      if (confirmed !== 'Move to Trash') {
-        return;
-      }
-
-      const workspaceRoots = getRoots();
-      const result = await service.deleteSkill(skill.name, {
-        scopeFilter: skill.scopeId,
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      });
-      if (!result.ok) {
-        host.showErrorMessage(`SkillBase: ${result.error.message}`);
-      } else {
-        host.showInformationMessage(`SkillBase: Moved "${skill.name}" to Trash.`);
-      }
-      await refresh();
     }),
 
     host.registerCommand('skillbase.deleteSet', async (arg: unknown) => {
-      if (!isGroupNode(arg) || arg.groupType !== 'set' || arg.groupKey === '(no set)') {
+      const setName = isSetRootNode(arg)
+        ? arg.set.name
+        : isGroupNode(arg) && arg.groupType === 'set' && arg.groupKey !== '(no set)'
+          ? arg.groupKey
+          : undefined;
+      if (setName === undefined) {
         return;
       }
       const confirmed = await host.showWarningModal(
-        `Delete skill set "${arg.label}"?`,
+        `Delete skill set "${setName}"?`,
         'Removes only the set definition from skillbase.json. Skill files on disk are kept.',
         ['Delete Skill Set'],
       );
       if (confirmed !== 'Delete Skill Set') {
         return;
       }
-      const workspaceRoots = getRoots();
-      const result = await service.deleteSet(arg.groupKey, {
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
-      });
+      const result = await service.deleteSet(setName, getWorkspaceOpts());
       if (!result.ok) {
         host.showErrorMessage(`SkillBase: ${result.error.message}`);
       } else {
         host.showInformationMessage(
-          `SkillBase: Deleted skill set "${arg.label}" (skill files kept).`,
+          `SkillBase: Deleted skill set "${setName}" (skill files kept).`,
         );
       }
       await refresh();
     }),
 
     host.registerCommand('skillbase.deleteGroup', async (arg: unknown) => {
-      if (!isGroupNode(arg)) {
+      const groupNode: GroupTreeNode | undefined = isSetRootNode(arg)
+        ? {
+            kind: 'group',
+            groupType: 'set',
+            groupKey: arg.set.name,
+            label: arg.set.name,
+            skills: arg.visibleSkills,
+          }
+        : isGroupNode(arg)
+          ? arg
+          : undefined;
+
+      if (groupNode === undefined) {
         return;
       }
-      if (arg.groupType === 'set' && arg.groupKey === '(no set)') {
+      if (groupNode.groupType === 'set' && groupNode.groupKey === '(no set)') {
         return;
       }
 
-      const workspaceRoots = getRoots();
+      const workspaceOpts = getWorkspaceOpts();
       const allSkills = treeProvider.getSnapshot().skills;
       const invocationFilter = treeProvider.getInvocationFilter();
-      const filteredCount = arg.skills.length;
+      const filteredCount = groupNode.skills.length;
       const totalCount =
-        arg.groupType === 'namespace'
-          ? allSkills.filter((s) => (s.namespace ?? 'unassigned') === arg.groupKey).length
-          : arg.groupType === 'set'
-            ? allSkills.filter((s) => s.sets.includes(arg.groupKey)).length
-            : allSkills.filter((s) => s.scopeLabel === arg.groupKey).length;
+        groupNode.groupType === 'namespace'
+          ? allSkills.filter((s) => (s.namespace ?? 'unassigned') === groupNode.groupKey).length
+          : groupNode.groupType === 'set'
+            ? allSkills.filter((s) => s.sets.includes(groupNode.groupKey)).length
+            : allSkills.filter((s) => s.scopeLabel === groupNode.groupKey).length;
 
       const isFilteredSubset = invocationFilter !== 'all' && filteredCount < totalCount;
       const scopeWarning =
-        arg.groupType === 'scope'
-          ? `WARNING: You are deleting skills from the "${arg.label}" scope.`
+        groupNode.groupType === 'scope'
+          ? `WARNING: You are deleting skills from the "${groupNode.label}" scope.`
           : undefined;
       const detailParts = [
         ...(scopeWarning !== undefined ? [scopeWarning] : []),
@@ -505,7 +1031,7 @@ export function activateSkillBaseExtension(
         const filteredLabel = `Delete ${filteredCount} filtered`;
         const allLabel = `Delete all ${totalCount}`;
         const choice = await host.showWarningModal(
-          `Delete skills in "${arg.label}"?`,
+          `Delete skills in "${groupNode.label}"?`,
           `Filter "${formatInvocationFilterLabel(invocationFilter)}" is active (${filteredCount} of ${totalCount} skills visible).\n${detailParts.join('\n')}`,
           [filteredLabel, allLabel],
         );
@@ -515,9 +1041,9 @@ export function activateSkillBaseExtension(
         applyInvocationFilter = choice === filteredLabel;
       } else {
         const heading =
-          arg.groupType === 'scope'
-            ? `Move all ${totalCount} skill(s) in scope "${arg.label}" to Trash?`
-            : `Move ${totalCount} skill(s) in "${arg.label}" to Trash?`;
+          groupNode.groupType === 'scope'
+            ? `Move all ${totalCount} skill(s) in scope "${groupNode.label}" to Trash?`
+            : `Move ${totalCount} skill(s) in "${groupNode.label}" to Trash?`;
         const choice = await host.showWarningModal(heading, detailParts.join('\n'), [
           'Move to Trash',
         ]);
@@ -527,17 +1053,17 @@ export function activateSkillBaseExtension(
       }
 
       const deleteOpts: BatchDeleteOptions = {
-        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+        ...workspaceOpts,
         ...(applyInvocationFilter ? { invocationFilter } : {}),
       };
 
       const result =
-        arg.groupType === 'namespace'
-          ? await service.deleteNamespace(arg.groupKey, deleteOpts)
-          : arg.groupType === 'set'
-            ? await service.deleteSetSkills(arg.groupKey, deleteOpts)
-            : await service.deleteScopeSkills(arg.groupKey, {
-                ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+        groupNode.groupType === 'namespace'
+          ? await service.deleteNamespace(groupNode.groupKey, deleteOpts)
+          : groupNode.groupType === 'set'
+            ? await service.deleteSetSkills(groupNode.groupKey, deleteOpts)
+            : await service.deleteScopeSkills(groupNode.groupKey, {
+                ...workspaceOpts,
                 ...(applyInvocationFilter ? { invocationFilter } : {}),
               });
 
@@ -545,7 +1071,7 @@ export function activateSkillBaseExtension(
         host.showErrorMessage(`SkillBase: ${result.error.message}`);
       } else {
         host.showInformationMessage(
-          `SkillBase: Moved ${result.value.deleted.length} skill(s) in "${arg.label}" to Trash.`,
+          `SkillBase: Moved ${result.value.deleted.length} skill(s) in "${groupNode.label}" to Trash.`,
         );
       }
       await refresh();
@@ -577,10 +1103,16 @@ export function activateSkillBaseExtension(
 
   return {
     treeProvider,
+    setsTreeProvider,
+    decorationProvider,
     statusBar,
     refresh,
     dispose: () => {
       isDisposed = true;
+      for (const entry of openPanels.values()) {
+        entry.panel.dispose();
+      }
+      openPanels.clear();
       while (disposables.length > 0) {
         const item = disposables.pop()!;
         item.dispose();

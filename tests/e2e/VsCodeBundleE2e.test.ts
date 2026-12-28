@@ -26,10 +26,22 @@ describe('Compiled VS Code extension bundle E2E', () => {
         configuration?: {
           properties?: Record<string, { default?: unknown }>;
         };
+        views?: {
+          skillbase?: Array<{ id: string }>;
+        };
+        viewsWelcome?: Array<{ view: string }>;
       };
     };
     expect(
       pkg.contributes?.configuration?.properties?.['skillbase.autoInstallCompanionSkill']?.default,
     ).toBe(true);
+    expect(pkg.contributes?.views?.skillbase?.map((v) => v.id)).toEqual([
+      'skillbase.skillsView',
+      'skillbase.setsView',
+    ]);
+    expect(pkg.contributes?.viewsWelcome?.map((w) => w.view)).toEqual([
+      'skillbase.skillsView',
+      'skillbase.setsView',
+    ]);
   });
 });

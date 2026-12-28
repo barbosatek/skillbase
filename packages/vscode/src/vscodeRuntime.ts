@@ -2,12 +2,17 @@ import fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import type {
   Disposable,
+  FileDecorationProviderLike,
   FileSystemWatcherHandle,
+  MultiQuickPickItem,
   StatusBarHandle,
+  TreeCheckboxChange,
   TreeDataProviderLike,
   TreeItemDescriptor,
   TreeViewHandle,
+  TreeViewOptions,
   VsCodeHost,
+  WebviewPanelHandle,
 } from './vscodeApi.js';
 
 function toVsCodeTreeItem(descriptor: TreeItemDescriptor): vscode.TreeItem {
@@ -21,9 +26,27 @@ function toVsCodeTreeItem(descriptor: TreeItemDescriptor): vscode.TreeItem {
   const item = new vscode.TreeItem(descriptor.label, collapsible);
   item.id = descriptor.id;
   item.description = descriptor.description;
-  item.tooltip = descriptor.tooltip;
+  if (descriptor.tooltipMarkdown !== undefined) {
+    const md = new vscode.MarkdownString(descriptor.tooltipMarkdown);
+    md.isTrusted = true;
+    item.tooltip = md;
+  } else {
+    item.tooltip = descriptor.tooltip;
+  }
   item.contextValue = descriptor.contextValue;
   item.iconPath = new vscode.ThemeIcon(descriptor.iconId);
+  if (descriptor.checkboxState !== undefined) {
+    item.checkboxState = {
+      state:
+        descriptor.checkboxState === 'checked'
+          ? vscode.TreeItemCheckboxState.Checked
+          : vscode.TreeItemCheckboxState.Unchecked,
+      tooltip: descriptor.checkboxTooltip,
+    };
+  }
+  if (descriptor.resourceUri !== undefined) {
+    item.resourceUri = vscode.Uri.parse(descriptor.resourceUri);
+  }
   if (descriptor.command !== undefined) {
     item.command = {
       command: descriptor.command.command,
@@ -56,7 +79,8 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
     registerTreeDataProvider<TNode>(
       viewId: string,
       provider: TreeDataProviderLike<TNode>,
-    ): TreeViewHandle {
+      options?: TreeViewOptions<TNode>,
+    ): TreeViewHandle<TNode> {
       const emitter = new vscode.EventEmitter<TNode | undefined | void>();
       const sub = provider.onDidChangeTreeData(() => {
         emitter.fire();
@@ -68,14 +92,97 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
         getChildren: async (element) => [...(await provider.getChildren(element))],
       };
 
-      const treeView = vscode.window.createTreeView(viewId, { treeDataProvider: adapted });
+      const dnd = options?.dragAndDrop;
+      const dragAndDropController: vscode.TreeDragAndDropController<TNode> | undefined =
+        dnd !== undefined
+          ? {
+              dragMimeTypes: [...dnd.dragMimeTypes],
+              dropMimeTypes: [...dnd.dropMimeTypes],
+              handleDrag: (source, dataTransfer) => {
+                const payload = dnd.handleDrag?.(source);
+                const mime = dnd.dragMimeTypes[0];
+                if (payload !== undefined && mime !== undefined) {
+                  dataTransfer.set(mime, new vscode.DataTransferItem(payload));
+                }
+              },
+              handleDrop: async (target, dataTransfer) => {
+                const mime = dnd.dropMimeTypes[0];
+                if (mime === undefined) {
+                  return;
+                }
+                const item = dataTransfer.get(mime);
+                if (item === undefined) {
+                  return;
+                }
+                const payload = await item.asString();
+                await dnd.handleDrop?.(target, payload);
+              },
+            }
+          : undefined;
+
+      const treeView = vscode.window.createTreeView(viewId, {
+        treeDataProvider: adapted,
+        manageCheckboxStateManually: options?.manageCheckboxStateManually,
+        dragAndDropController,
+      });
+
       return {
         setDescription: (description) => {
           treeView.description = description;
         },
+        setBadge: (badge) => {
+          treeView.badge = badge;
+        },
+        onDidChangeCheckboxState: (listener) =>
+          treeView.onDidChangeCheckboxState((event) => {
+            const changes: TreeCheckboxChange<TNode>[] = event.items.map(([node, state]) => ({
+              node,
+              checked: state === vscode.TreeItemCheckboxState.Checked,
+            }));
+            listener(changes);
+          }),
+        reveal: async (node) => {
+          try {
+            await treeView.reveal(node, { select: true, focus: false, expand: true });
+          } catch {
+            // TreeView may not be visible or node may not have a parent resolver
+          }
+        },
         dispose: () => {
           sub.dispose();
           treeView.dispose();
+          emitter.dispose();
+        },
+      };
+    },
+
+    registerFileDecorationProvider(provider: FileDecorationProviderLike): Disposable {
+      const emitter = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
+      const sub = provider.onDidChangeFileDecorations(() => {
+        emitter.fire(undefined);
+      });
+      const registration = vscode.window.registerFileDecorationProvider({
+        onDidChangeFileDecorations: emitter.event,
+        provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
+          const dec = provider.provideFileDecoration(uri.toString());
+          if (dec === undefined) {
+            return undefined;
+          }
+          const color =
+            dec.colorId === 'error'
+              ? new vscode.ThemeColor('list.errorForeground')
+              : dec.colorId === 'warning'
+                ? new vscode.ThemeColor('list.warningForeground')
+                : dec.colorId === 'muted'
+                  ? new vscode.ThemeColor('disabledForeground')
+                  : undefined;
+          return new vscode.FileDecoration(dec.badge, dec.tooltip, color);
+        },
+      });
+      return {
+        dispose: () => {
+          sub.dispose();
+          registration.dispose();
           emitter.dispose();
         },
       };
@@ -152,6 +259,53 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
       await vscode.commands.executeCommand('markdown.showPreview', uri);
     },
 
+    openWebviewPanel(
+      panelId: string,
+      title: string,
+      html: string,
+      onMessage: (message: unknown) => Promise<void> | void,
+    ): WebviewPanelHandle {
+      const panel = vscode.window.createWebviewPanel(
+        `skillbase.${panelId}`,
+        title,
+        vscode.ViewColumn.Active,
+        { enableScripts: true },
+      );
+      panel.webview.html = html;
+      const msgSub = panel.webview.onDidReceiveMessage((msg) => {
+        void onMessage(msg);
+      });
+      return {
+        update: (nextTitle, nextHtml) => {
+          panel.title = nextTitle;
+          panel.webview.html = nextHtml;
+        },
+        reveal: () => {
+          panel.reveal(vscode.ViewColumn.Active, false);
+        },
+        postMessage: async (message) => {
+          await panel.webview.postMessage(message);
+        },
+        onDidDispose: (listener) => panel.onDidDispose(listener),
+        dispose: () => {
+          msgSub.dispose();
+          panel.dispose();
+        },
+      };
+    },
+
+    async readTextFile(filePath: string): Promise<string | undefined> {
+      try {
+        return await fs.readFile(filePath, 'utf8');
+      } catch {
+        return undefined;
+      }
+    },
+
+    async writeClipboard(text: string): Promise<void> {
+      await vscode.env.clipboard.writeText(text);
+    },
+
     async showInputBox(options): Promise<string | undefined> {
       return vscode.window.showInputBox({
         prompt: options.prompt,
@@ -164,6 +318,24 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
       return vscode.window.showQuickPick([...items], {
         placeHolder: options.placeHolder,
       });
+    },
+
+    async showMultiQuickPick(
+      items: readonly MultiQuickPickItem[],
+      options: { readonly placeHolder: string },
+    ): Promise<readonly string[] | undefined> {
+      const picked = await vscode.window.showQuickPick(
+        items.map((item) => ({
+          label: item.label,
+          description: item.description,
+          picked: item.picked,
+        })),
+        {
+          canPickMany: true,
+          placeHolder: options.placeHolder,
+        },
+      );
+      return picked?.map((item) => item.label);
     },
 
     async showWarningModal(
@@ -179,7 +351,6 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
       info: { readonly isSymbolicLink: boolean },
     ): Promise<void> {
       if (info.isSymbolicLink) {
-        // Remove only the symlink entry; never dereference or delete its target directory.
         await fs.unlink(targetPath);
         return;
       }

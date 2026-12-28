@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkillBase VS Code UX Proposals — Proposal A &amp; Proposal D</title>
+  <style>
+    :root {
+      --bg: #1e1e1e;
+      --surface: #252526;
+      --surface-hover: #2a2d2e;
+      --border: #3c3c3c;
+      --fg: #cccccc;
+      --fg-strong: #ffffff;
+      --fg-muted: #969696;
+      --accent: #007acc;
+      --accent-hover: #118ad8;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .shell { display: flex; flex-direction: column; height: 100vh; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 16px; background: #323233; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--fg-strong); font-size: 14px; }
+    .brand-badge {
+      font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px;
+      background: rgba(0, 122, 204, 0.25); border: 1px solid rgba(0, 122, 204, 0.55); color: #75beff;
+    }
+    .tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      background: transparent; color: var(--fg); border: 1px solid var(--border);
+      border-radius: 4px; padding: 5px 11px; font-size: 12px; font-family: inherit; cursor: pointer;
+    }
+    .tab-btn:hover { background: var(--surface-hover); color: var(--fg-strong); }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
+    .open-link {
+      color: #75beff; text-decoration: none; font-size: 12px; padding: 5px 10px;
+      border: 1px solid rgba(117, 190, 255, 0.35); border-radius: 4px;
+    }
+    .open-link:hover { background: rgba(117, 190, 255, 0.12); }
+    .open-link.hidden { display: none; }
+    .main { flex: 1; min-height: 0; position: relative; }
+    .overview { height: 100%; overflow: auto; padding: 24px; max-width: 1120px; margin: 0 auto; }
+    .overview.hidden { display: none; }
+    .hero h1 { margin: 0 0 6px; color: var(--fg-strong); font-size: 22px; }
+    .hero p { margin: 0 0 20px; color: var(--fg-muted); max-width: 820px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card.featured { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0, 122, 204, 0.35); }
+    .card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card h2 { margin: 0; font-size: 15px; color: var(--fg-strong); }
+    .pill {
+      font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #333336;
+      color: var(--fg); font-family: var(--mono);
+    }
+    .pill.current {
+      background: rgba(0, 122, 204, 0.25); border: 1px solid rgba(0, 122, 204, 0.6); color: #75beff;
+    }
+    .card p { margin: 0; color: var(--fg); font-size: 12.5px; }
+    .card ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--fg-muted); display: flex; flex-direction: column; gap: 4px; }
+    .card-actions { margin-top: auto; padding-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-primary {
+      background: var(--accent); color: #fff; border: none; border-radius: 4px;
+      padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: transparent; color: var(--fg); border: 1px solid var(--border);
+      border-radius: 4px; padding: 6px 12px; font-size: 12px; cursor: pointer; text-decoration: none;
+    }
+    .btn-secondary:hover { background: var(--surface-hover); color: var(--fg-strong); }
+    code { font-family: var(--mono); font-size: 11px; background: #1a1a1c; padding: 1px 4px; border-radius: 3px; color: #9cdcfe; }
+    .stage-frame { width: 100%; height: 100%; border: none; display: block; background: var(--bg); }
+    .stage-frame.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span>SkillBase — VS Code UX Roadmap</span>
+        <span class="brand-badge">Proposal A (Current Build) &amp; Proposal D (Long-Term Studio)</span>
+      </div>
+      <nav class="tabs" aria-label="Proposal Switcher">
+        <button class="tab-btn active" data-view="overview">Overview</button>
+        <button class="tab-btn" data-view="a">★ Proposal A: Enhanced Native Workbench</button>
+        <button class="tab-btn" data-view="d">Proposal D: Hybrid Studio (Long-Term)</button>
+        <a id="open-standalone" class="open-link hidden" href="#" target="_blank" rel="noopener">Open Standalone ↗</a>
+      </nav>
+    </header>
+
+    <main class="main">
+      <section id="overview" class="overview">
+        <div class="hero">
+          <h1>SkillBase VS Code UX Architecture</h1>
+          <p>
+            Proposal A is the active implementation target for daily native VS Code workflows. Proposal D preserves the same native sidebar foundation and charts the long-term evolution toward an on-demand <strong>SkillBase Studio</strong> dashboard.
+          </p>
+        </div>
+
+        <div class="cards">
+          <article class="card featured">
+            <div class="card-header">
+              <h2>★ Proposal A: Enhanced Native Workbench</h2>
+              <span class="pill current">Implementing Now</span>
+            </div>
+            <p>100% native VS Code Sidebar APIs paired with interactive Editor <code>WebviewPanel</code> Inspector &amp; Namespace Guide tabs.</p>
+            <ul>
+              <li>Native <code>TreeItemCheckboxState</code> for 1-click toggles + <code>FileDecorationProvider</code> badges (<code>!</code>, <code>~</code>, <code>S</code>)</li>
+              <li>Secondary <strong>Skill Sets</strong> TreeView with <code>TreeDragAndDropController</code> drag-to-assign</li>
+              <li>Interactive Editor <code>WebviewPanel</code> for Explanations, Raw <code>SKILL.md</code>, Conflict Resolver &amp; clickable Namespace Workflows</li>
+              <li>Native <code>Cmd/Ctrl+F</code> tree find, multi-select <code>QuickPick</code>, and zero sidebar webview overhead</li>
+            </ul>
+            <div class="card-actions">
+              <button class="btn-primary" data-launch="a">Preview Proposal A</button>
+              <a class="btn-secondary" href="./proposal-a-native-inspector/index.html" target="_blank">Open Tab ↗</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>Proposal D: Native Workbench + SkillBase Studio</h2>
+              <span class="pill">Long-Term Shift</span>
+            </div>
+            <p>Keeps Proposal A's native Sidebar foundation and adds one reusable full-editor <strong>SkillBase Studio</strong> tab (<code>Catalog</code>, <code>Workflows &amp; Guides</code>, <code>Health &amp; Conflicts</code>) for 100+ skill management.</p>
+            <ul>
+              <li>Zero startup focus theft: starts on normal code tabs with Proposal A's native sidebar</li>
+              <li>5-facet Catalog filtering, Task Group grouping, and Floating Bulk Action Bar</li>
+              <li>Dedicated Health &amp; Conflicts remediation hub + visual Namespace Workflow cards</li>
+              <li>Full live two-way sync between native Sidebar and Studio</li>
+            </ul>
+            <div class="card-actions">
+              <button class="btn-primary" data-launch="d">Preview Proposal D</button>
+              <a class="btn-secondary" href="./proposal-d-hybrid-studio/index.html" target="_blank">Open Tab ↗</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <iframe id="stage-frame" class="stage-frame hidden" title="UX Proposal Interactive Preview"></iframe>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const SOURCES = {
+        a: "./proposal-a-native-inspector/index.html",
+        d: "./proposal-d-hybrid-studio/index.html",
+      };
+      const overviewEl = document.getElementById("overview");
+      const frameEl = document.getElementById("stage-frame");
+      const openLink = document.getElementById("open-standalone");
+      const tabButtons = document.querySelectorAll(".tab-btn");
+
+      function selectView(view) {
+        tabButtons.forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-view") === view);
+        });
+        if (view === "overview") {
+          overviewEl.classList.remove("hidden");
+          frameEl.classList.add("hidden");
+          openLink.classList.add("hidden");
+          return;
+        }
+        const src = SOURCES[view];
+        if (!src) return;
+        overviewEl.classList.add("hidden");
+        frameEl.classList.remove("hidden");
+        if (frameEl.getAttribute("src") !== src) {
+          frameEl.setAttribute("src", src);
+        }
+        openLink.setAttribute("href", src);
+        openLink.classList.remove("hidden");
+      }
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener("click", () => selectView(btn.getAttribute("data-view")));
+      });
+      document.querySelectorAll("[data-launch]").forEach((btn) => {
+        btn.addEventListener("click", () => selectView(btn.getAttribute("data-launch")));
+      });
+    })();
+  </script>
+</body>
+</html>
