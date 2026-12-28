@@ -170,6 +170,9 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     if (skill.shadowedBy !== null) {
       descParts.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
     }
+    if (skill.explanationStatus === 'stale') {
+      descParts.push('stale');
+    }
     if (skill.status === 'conflict') {
       descParts.push('CONFLICT');
     }
@@ -181,8 +184,20 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     if (skill.invocationMode !== 'both') {
       tooltipLines.push(`Invocation: ${skill.invocationMode}`);
     }
-    if (skill.description !== null) {
-      tooltipLines.push(skill.description);
+    if (skill.explanation !== null) {
+      tooltipLines.push(skill.explanation.summary);
+      if (skill.explanationStatus === 'stale') {
+        tooltipLines.push(
+          `Stale explanation — run /skillbase-explain ${skill.name} to refresh.`,
+        );
+      }
+    } else {
+      if (skill.description !== null) {
+        tooltipLines.push(skill.description);
+      }
+      tooltipLines.push(
+        `No SkillBase explanation yet — run /skillbase-explain ${skill.name}.`,
+      );
     }
     if (skill.shadowedBy !== null) {
       tooltipLines.push(`Shadowed by: ${skill.shadowedBy.shadowedByScopeLabel}`);
@@ -201,8 +216,8 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       iconId,
       command: {
         command: 'skillbase.openSkillFile',
-        title: 'Open SKILL.md',
-        arguments: [skill.skillFilePath],
+        title: 'Open Skill Explanation / SKILL.md',
+        arguments: [element],
       },
     };
   }

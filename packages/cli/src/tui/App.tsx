@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import type { SkillBaseService } from '@skillbase/core';
+import { DetailPane } from './DetailPane.js';
 import { FilterBar } from './FilterBar.js';
 import { Header } from './Header.js';
 import { SkillRow } from './SkillRow.js';
@@ -114,6 +115,11 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (key.return || input === 'i') {
+      tui.toggleDetails();
+      return;
+    }
+
     if (input === 'f') {
       tui.cycleInvocationFilter();
       return;
@@ -141,6 +147,7 @@ export function App(props: AppProps): React.ReactElement {
     ),
   );
   const visibleRows = tui.rows.slice(start, start + maxVisibleRows);
+  const selectedRow = tui.rows[tui.selectedIndex];
 
   return (
     <Box flexDirection="column">
@@ -171,6 +178,9 @@ export function App(props: AppProps): React.ReactElement {
           ))
         )}
       </Box>
+      {tui.showDetails && selectedRow !== undefined ? (
+        <DetailPane row={selectedRow} namespaceGuides={tui.namespaceGuides} />
+      ) : null}
       <StatusFooter
         statusMessage={tui.statusMessage}
         isError={tui.isError}

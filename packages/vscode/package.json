@@ -76,7 +76,22 @@
       },
       {
         "command": "skillbase.openSkillFile",
-        "title": "SkillBase: Open SKILL.md"
+        "title": "SkillBase: Open Skill Explanation / SKILL.md"
+      },
+      {
+        "command": "skillbase.openRawSkillFile",
+        "title": "SkillBase: Open Raw SKILL.md",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "skillbase.viewNamespaceGuide",
+        "title": "SkillBase: View Namespace Guide",
+        "icon": "$(book)"
+      },
+      {
+        "command": "skillbase.setupCompanionSkill",
+        "title": "SkillBase: Install / Update Companion Skill",
+        "icon": "$(sparkle)"
       },
       {
         "command": "skillbase.assignNamespace",
@@ -133,9 +148,19 @@
           "command": "skillbase.refresh",
           "when": "view == skillbase.skillsView",
           "group": "navigation@4"
+        },
+        {
+          "command": "skillbase.setupCompanionSkill",
+          "when": "view == skillbase.skillsView",
+          "group": "skillbase_setup@1"
         }
       ],
       "view/item/context": [
+        {
+          "command": "skillbase.viewNamespaceGuide",
+          "when": "view == skillbase.skillsView && viewItem == group:namespace",
+          "group": "inline@0"
+        },
         {
           "command": "skillbase.toggleSkill",
           "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
@@ -155,6 +180,11 @@
           "command": "skillbase.disableGroup",
           "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)",
           "group": "inline@2"
+        },
+        {
+          "command": "skillbase.openRawSkillFile",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled || viewItem == skill:conflict)",
+          "group": "skillbase@0"
         },
         {
           "command": "skillbase.assignNamespace",

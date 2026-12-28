@@ -1,0 +1,351 @@
+import crypto from 'node:crypto';
+import type {
+  ExplanationsDocument,
+  NamespaceGuide,
+  SkillExplanation,
+} from '../domain/types.js';
+import type { FileSystem } from '../fs/FileSystem.js';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toStringArray(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+function toOptionalString(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function createEmptyExplanationsDocument(): ExplanationsDocument {
+  return {
+    schemaVersion: 1,
+    skills: {},
+    namespaces: {},
+  };
+}
+
+export function computeSkillContentHash(
+  skillMarkdown: string,
+  openaiYaml?: string | null,
+): string {
+  const normalizedSkill = skillMarkdown.replace(/\r\n/g, '\n');
+  const normalizedYaml =
+    openaiYaml !== undefined && openaiYaml !== null ? openaiYaml.replace(/\r\n/g, '\n') : '';
+  return crypto
+    .createHash('sha256')
+    .update(normalizedSkill)
+    .update('\0')
+    .update(normalizedYaml)
+    .digest('hex');
+}
+
+export function parseOpenAiYamlAllowImplicitInvocation(yaml: string): boolean | null {
+  const lines = yaml.replace(/\r\n/g, '\n').split('\n');
+  for (const rawLine of lines) {
+    const withoutComment = (rawLine.split('#')[0] ?? '').trim();
+    if (withoutComment.length === 0) {
+      continue;
+    }
+    const colonIdx = withoutComment.indexOf(':');
+    if (colonIdx === -1) {
+      continue;
+    }
+    const key = withoutComment.slice(0, colonIdx).trim().toLowerCase();
+    if (key !== 'allow_implicit_invocation') {
+      continue;
+    }
+    const val = withoutComment.slice(colonIdx + 1).trim().toLowerCase();
+    if (val === 'false') {
+      return false;
+    }
+    if (val === 'true') {
+      return true;
+    }
+  }
+  return null;
+}
+
+function normalizeSkillExplanation(raw: unknown): SkillExplanation | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const summary = toOptionalString(raw.summary);
+  const contentHash = toOptionalString(raw.contentHash);
+  if (summary === null || contentHash === null) {
+    return null;
+  }
+  return {
+    summary,
+    produces: toOptionalString(raw.produces),
+    taskGroup: toOptionalString(raw.taskGroup),
+    externalWrites: toStringArray(raw.externalWrites),
+    platformLimits: toStringArray(raw.platformLimits),
+    differences: toStringArray(raw.differences),
+    examples: toStringArray(raw.examples),
+    contentHash,
+    updatedAt: toOptionalString(raw.updatedAt) ?? new Date(0).toISOString(),
+  };
+}
+
+function normalizeNamespaceGuide(raw: unknown): NamespaceGuide | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  return {
+    authorDisplayName: toOptionalString(raw.authorDisplayName),
+    aliases: toStringArray(raw.aliases),
+    suggestedWorkflow: toStringArray(raw.suggestedWorkflow),
+    updatedAt: toOptionalString(raw.updatedAt) ?? new Date(0).toISOString(),
+  };
+}
+
+export function serializeExplanations(doc: ExplanationsDocument): string {
+  const sortedSkills: Record<string, SkillExplanation> = {};
+  for (const key of Object.keys(doc.skills).sort((a, b) => a.localeCompare(b))) {
+    const entry = doc.skills[key];
+    if (entry !== undefined) {
+      sortedSkills[key] = entry;
+    }
+  }
+
+  const sortedNamespaces: Record<string, NamespaceGuide> = {};
+  for (const key of Object.keys(doc.namespaces).sort((a, b) => a.localeCompare(b))) {
+    const entry = doc.namespaces[key];
+    if (entry !== undefined) {
+      sortedNamespaces[key] = entry;
+    }
+  }
+
+  return `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      skills: sortedSkills,
+      namespaces: sortedNamespaces,
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+export class ExplanationStore {
+  constructor(private readonly fs: FileSystem) {}
+
+  async readResilient(explanationsPath: string): Promise<{
+    readonly document: ExplanationsDocument;
+    readonly warning: string | null;
+  }> {
+    if (!(await this.fs.exists(explanationsPath))) {
+      return { document: createEmptyExplanationsDocument(), warning: null };
+    }
+
+    let raw: string;
+    try {
+      raw = await this.fs.readFile(explanationsPath);
+    } catch {
+      return {
+        document: createEmptyExplanationsDocument(),
+        warning: `Could not read explanations file at ${explanationsPath}.`,
+      };
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return {
+        document: createEmptyExplanationsDocument(),
+        warning: `Invalid JSON in ${explanationsPath}. Run "skillbase explain --validate" for details.`,
+      };
+    }
+
+    if (!isRecord(parsed)) {
+      return {
+        document: createEmptyExplanationsDocument(),
+        warning: `Explanations file at ${explanationsPath} must be a JSON object.`,
+      };
+    }
+
+    const skills: Record<string, SkillExplanation> = {};
+    if (isRecord(parsed.skills)) {
+      for (const [name, rawEntry] of Object.entries(parsed.skills)) {
+        const normalized = normalizeSkillExplanation(rawEntry);
+        if (normalized !== null) {
+          skills[name] = normalized;
+        }
+      }
+    }
+
+    const namespaces: Record<string, NamespaceGuide> = {};
+    if (isRecord(parsed.namespaces)) {
+      for (const [ns, rawGuide] of Object.entries(parsed.namespaces)) {
+        const normalized = normalizeNamespaceGuide(rawGuide);
+        if (normalized !== null) {
+          namespaces[ns] = normalized;
+        }
+      }
+    }
+
+    return {
+      document: {
+        schemaVersion: 1,
+        skills,
+        namespaces,
+      },
+      warning: null,
+    };
+  }
+
+  async validateAndFormat(explanationsPath: string): Promise<{
+    readonly exists: boolean;
+    readonly valid: boolean;
+    readonly errors: readonly string[];
+    readonly formatted: boolean;
+  }> {
+    if (!(await this.fs.exists(explanationsPath))) {
+      return { exists: false, valid: true, errors: [], formatted: false };
+    }
+
+    let raw: string;
+    try {
+      raw = await this.fs.readFile(explanationsPath);
+    } catch {
+      return {
+        exists: true,
+        valid: false,
+        errors: [`Failed to read ${explanationsPath}.`],
+        formatted: false,
+      };
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return {
+        exists: true,
+        valid: false,
+        errors: [`Invalid JSON in ${explanationsPath}.`],
+        formatted: false,
+      };
+    }
+
+    const errors: string[] = [];
+    if (!isRecord(parsed)) {
+      errors.push('Root document must be a JSON object.');
+      return { exists: true, valid: false, errors, formatted: false };
+    }
+
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
+      errors.push(`Unsupported schemaVersion "${String(parsed.schemaVersion)}"; expected 1.`);
+    }
+
+    const normalizedSkills: Record<string, SkillExplanation> = {};
+    if (parsed.skills !== undefined) {
+      if (!isRecord(parsed.skills)) {
+        errors.push('Field "skills" must be an object.');
+      } else {
+        for (const [name, rawEntry] of Object.entries(parsed.skills)) {
+          if (!isRecord(rawEntry)) {
+            errors.push(`skills["${name}"] must be an object.`);
+            continue;
+          }
+          if (toOptionalString(rawEntry.summary) === null) {
+            errors.push(`skills["${name}"].summary must be a non-empty string.`);
+          }
+          if (toOptionalString(rawEntry.contentHash) === null) {
+            errors.push(`skills["${name}"].contentHash must be a non-empty string.`);
+          }
+          const normalized = normalizeSkillExplanation(rawEntry);
+          if (normalized !== null) {
+            normalizedSkills[name] = normalized;
+          }
+        }
+      }
+    }
+
+    const normalizedNamespaces: Record<string, NamespaceGuide> = {};
+    if (parsed.namespaces !== undefined) {
+      if (!isRecord(parsed.namespaces)) {
+        errors.push('Field "namespaces" must be an object.');
+      } else {
+        for (const [ns, rawGuide] of Object.entries(parsed.namespaces)) {
+          if (!isRecord(rawGuide)) {
+            errors.push(`namespaces["${ns}"] must be an object.`);
+            continue;
+          }
+          const normalized = normalizeNamespaceGuide(rawGuide);
+          if (normalized !== null) {
+            normalizedNamespaces[ns] = normalized;
+          }
+        }
+      }
+    }
+
+    if (errors.length > 0) {
+      return { exists: true, valid: false, errors, formatted: false };
+    }
+
+    const serialized = serializeExplanations({
+      schemaVersion: 1,
+      skills: normalizedSkills,
+      namespaces: normalizedNamespaces,
+    });
+    const formatted = serialized !== raw;
+    if (formatted) {
+      await this.fs.writeFile(explanationsPath, serialized);
+    }
+
+    return { exists: true, valid: true, errors: [], formatted };
+  }
+
+  async pruneSkills(
+    explanationsPath: string,
+    deletedNames: ReadonlySet<string>,
+    warnings: string[],
+  ): Promise<boolean> {
+    if (!(await this.fs.exists(explanationsPath))) {
+      return false;
+    }
+    const { document, warning } = await this.readResilient(explanationsPath);
+    if (warning !== null) {
+      warnings.push(warning);
+      return false;
+    }
+
+    let changed = false;
+    const nextSkills: Record<string, SkillExplanation> = {};
+    for (const [name, entry] of Object.entries(document.skills)) {
+      if (deletedNames.has(name)) {
+        changed = true;
+      } else {
+        nextSkills[name] = entry;
+      }
+    }
+
+    if (!changed) {
+      return false;
+    }
+
+    await this.fs.writeFile(
+      explanationsPath,
+      serializeExplanations({
+        schemaVersion: 1,
+        skills: nextSkills,
+        namespaces: document.namespaces,
+      }),
+    );
+    return true;
+  }
+}

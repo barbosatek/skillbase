@@ -1,5 +1,7 @@
 import {
   formatInvocationFilterLabel,
+  formatNamespaceGuideMarkdown,
+  formatSkillExplanationMarkdown,
   INVOCATION_FILTERS,
   isInvocationFilter,
   type BatchDeleteOptions,
@@ -30,6 +32,7 @@ export interface ActivateExtensionOptions {
 }
 
 const INVOCATION_FILTER_STATE_KEY = 'skillbase.invocationFilter';
+const COMPANION_PROMPT_DISMISSED_KEY = 'skillbase.companionPromptDismissedVersion';
 
 const INVOCATION_PICK_BY_FILTER: Readonly<Record<InvocationFilter, string>> = {
   all: 'All skills',
@@ -60,6 +63,7 @@ export function activateSkillBaseExtension(
   options: ActivateExtensionOptions = {},
 ): SkillBaseExtensionHandle {
   const disposables: Disposable[] = [];
+  let isDisposed = false;
   const getRoots = () => host.getWorkspaceRoots();
 
   const savedFilterRaw = host.getWorkspaceState<string>(INVOCATION_FILTER_STATE_KEY);
@@ -178,10 +182,84 @@ export function activateSkillBaseExtension(
     }),
 
     host.registerCommand('skillbase.openSkillFile', async (arg: unknown) => {
-      const filePath = typeof arg === 'string' ? arg : isSkillNode(arg) ? arg.skill.skillFilePath : undefined;
-      if (filePath !== undefined) {
-        await host.openMarkdownPreview(filePath);
+      if (typeof arg === 'string') {
+        await host.openMarkdownPreview(arg);
+        return;
       }
+      if (isSkillNode(arg)) {
+        const { skill } = arg;
+        if (skill.explanation !== null) {
+          await host.openVirtualMarkdownPreview(
+            `skill-${skill.scopeId}-${skill.name}`,
+            formatSkillExplanationMarkdown(skill),
+          );
+        } else {
+          await host.openMarkdownPreview(skill.skillFilePath);
+        }
+      }
+    }),
+
+    host.registerCommand('skillbase.openRawSkillFile', async (arg: unknown) => {
+      const skill = await resolveSkillFromArgOrPick(arg);
+      if (skill !== undefined) {
+        await host.openMarkdownPreview(skill.skillFilePath);
+      }
+    }),
+
+    host.registerCommand('skillbase.viewNamespaceGuide', async (arg: unknown) => {
+      let namespaceKey: string | undefined;
+      if (isGroupNode(arg) && arg.groupType === 'namespace') {
+        namespaceKey = arg.groupKey;
+      } else {
+        const namespaces = [
+          ...new Set(
+            treeProvider
+              .getSnapshot()
+              .skills.map((s) => s.namespace)
+              .filter((ns): ns is string => ns !== null),
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+        if (namespaces.length === 0) {
+          host.showInformationMessage('SkillBase: No namespaced skills found.');
+          return;
+        }
+        namespaceKey = await host.showQuickPick(namespaces, {
+          placeHolder: 'Select a namespace to view its guide',
+        });
+      }
+      if (namespaceKey === undefined) {
+        return;
+      }
+      const workspaceRoots = getRoots();
+      const result = await service.getNamespaceGuide(namespaceKey, {
+        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+      });
+      if (!result.ok) {
+        host.showErrorMessage(`SkillBase: ${result.error.message}`);
+        return;
+      }
+      await host.openVirtualMarkdownPreview(
+        `namespace-${result.value.namespace}`,
+        formatNamespaceGuideMarkdown(result.value),
+      );
+    }),
+
+    host.registerCommand('skillbase.setupCompanionSkill', async () => {
+      const result = await service.installCompanionSkill();
+      if (result.action === 'installed') {
+        host.showInformationMessage(
+          `SkillBase: Installed companion skill v${result.status.bundledVersion} to ${result.status.installPath}.`,
+        );
+      } else if (result.action === 'updated') {
+        host.showInformationMessage(
+          `SkillBase: Updated companion skill to v${result.status.bundledVersion}.`,
+        );
+      } else {
+        host.showInformationMessage(
+          `SkillBase: Companion skill v${result.status.bundledVersion} is already up-to-date.`,
+        );
+      }
+      await refresh();
     }),
 
     host.registerCommand('skillbase.toggleSkill', async (arg: unknown) => {
@@ -480,13 +558,42 @@ export function activateSkillBaseExtension(
   });
   disposables.push(watcher);
 
+  const checkCompanionSkillPrompt = async (): Promise<void> => {
+    const status = await service.getCompanionSkillStatus();
+    if (isDisposed || (status.installed && status.upToDate)) {
+      return;
+    }
+    const dismissedVersion = host.getWorkspaceState<string>(COMPANION_PROMPT_DISMISSED_KEY);
+    if (dismissedVersion === status.bundledVersion) {
+      return;
+    }
+    const message = status.installed
+      ? `SkillBase: Companion skill "skillbase-explain" can be updated to v${status.bundledVersion}.`
+      : `SkillBase: Install companion skill "skillbase-explain" v${status.bundledVersion} globally to generate structured skill explanations.`;
+    const choice = await host.showInformationPrompt(message, ['Install / Update', 'Dismiss']);
+    if (isDisposed) {
+      return;
+    }
+    if (choice === 'Install / Update') {
+      const installed = await service.installCompanionSkill();
+      host.showInformationMessage(
+        `SkillBase: Companion skill v${installed.status.bundledVersion} ready at ${installed.status.installPath}.`,
+      );
+      await refresh();
+    } else if (choice === 'Dismiss') {
+      await host.updateWorkspaceState(COMPANION_PROMPT_DISMISSED_KEY, status.bundledVersion);
+    }
+  };
+
   void refresh();
+  void checkCompanionSkillPrompt();
 
   return {
     treeProvider,
     statusBar,
     refresh,
     dispose: () => {
+      isDisposed = true;
       while (disposables.length > 0) {
         const item = disposables.pop()!;
         item.dispose();

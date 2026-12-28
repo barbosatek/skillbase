@@ -56,7 +56,7 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
           ? 'Confirm deletion or press n/Esc to cancel'
           : isSearching
             ? 'Type to filter • Enter/Esc done • Backspace delete'
-            : '↑/↓ move • Space toggle • d delete • / search • f filter • Tab/1-3 group • r refresh • q quit'}
+            : '↑/↓ move • Enter/i details • Space toggle • d delete • / search • f filter • Tab/1-3 group • r refresh • q quit'}
       </Text>
     </Box>
   );

@@ -165,6 +165,9 @@ describe('SkillBaseService toggling and conflict resolution', () => {
       skillFilePath: '/repo/.agents/skills-disabled/ghost/SKILL.md',
       isSymlink: false,
       shadowedBy: null,
+      contentHash: 'ghost-hash',
+      explanation: null,
+      explanationStatus: 'missing' as const,
     };
 
     // Act

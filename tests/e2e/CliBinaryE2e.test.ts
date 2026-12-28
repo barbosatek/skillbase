@@ -293,4 +293,84 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(res.stdout.length).toBeGreaterThan(65536);
     expect(parsed.skills).toHaveLength(skillCount);
   });
+
+  it('Given an isolated workspace, when running setup-skill and explain commands across missing, fresh, and stale states, then compiled CLI handles the full workflow', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-explain-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({ skills: { 'grill-me': { source: 'mattpocock/skills' } } }),
+    );
+    const skillPath = path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md');
+    await fs.writeFile(skillPath, '---\nname: grill-me\ndisable-model-invocation: true\n---\n');
+    const envOpts = { cwd: repoDir, homeDir };
+
+    // Act — 1. setup-skill installs globally
+    const setupRes = execSkillbase(['setup-skill', '--json'], envOpts);
+    expect(setupRes.exitCode).toBe(0);
+    expect((JSON.parse(setupRes.stdout) as { action: string }).action).toBe('installed');
+
+    // Act — 2. explain --status reports missing and returns exact contentHash
+    const statusMissing = execSkillbase(['explain', '--status', '--scope', 'workspace', '--json'], envOpts);
+    expect(statusMissing.exitCode).toBe(0);
+    const entry = (
+      JSON.parse(statusMissing.stdout) as {
+        entries: Array<{ skillName: string; status: string; contentHash: string }>;
+      }
+    ).entries[0]!;
+    expect(entry.status).toBe('missing');
+
+    // Act — 3. Write explanation store and validate + read skill & namespace guide
+    const storePath = path.join(repoDir, '.agents', 'skillbase-explanations.json');
+    await fs.writeFile(
+      storePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Runs a structured design interview.',
+            produces: 'Design decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            platformLimits: [],
+            differences: [],
+            examples: ['/grill-me design a CLI'],
+            contentHash: entry.contentHash,
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['1. /grill-me'],
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+      }),
+    );
+
+    const validateRes = execSkillbase(['explain', '--validate', '--scope', 'workspace'], envOpts);
+    const explainSkill = execSkillbase(['explain', 'grill-me', '--scope', 'workspace'], envOpts);
+    const explainNs = execSkillbase(['explain', 'mattpocock', '--scope', 'workspace'], envOpts);
+
+    // Act — 4. Mutate SKILL.md to verify staleness detection
+    await fs.writeFile(skillPath, '---\nname: grill-me\ndisable-model-invocation: true\n---\nUpdated body\n');
+    const statusStale = execSkillbase(['explain', '--status', '--scope', 'workspace', '--json'], envOpts);
+
+    // Assert
+    expect(validateRes.exitCode).toBe(0);
+    expect(explainSkill.exitCode).toBe(0);
+    expect(explainSkill.stdout).toContain('Runs a structured design interview.');
+    expect(explainNs.exitCode).toBe(0);
+    expect(explainNs.stdout).toContain('# Matt Pocock');
+    expect(statusStale.exitCode).toBe(0);
+    const staleEntry = (
+      JSON.parse(statusStale.stdout) as { entries: Array<{ status: string }> }
+    ).entries[0]!;
+    expect(staleEntry.status).toBe('stale');
+  });
 });

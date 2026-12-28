@@ -2,7 +2,7 @@ import React from 'react';
 import { render } from 'ink-testing-library';
 import { describe, expect, it, vi } from 'vitest';
 import { App, buildTuiRows, fuzzyMatch, runCli } from '@skillbase/cli';
-import { SkillBaseService } from '@skillbase/core';
+import { computeSkillContentHash, SkillBaseService } from '@skillbase/core';
 import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
 
 async function flushUi(ms = 35): Promise<void> {
@@ -339,5 +339,109 @@ describe('Interactive Ink TUI', () => {
     expect(tddKeptAfterSetDefDelete).toBe(true);
     expect(singlePromptFrame).toContain('Delete "react"');
     expect(reactGone).toBe(true);
+  });
+
+  it('Given skills with fresh, stale, and missing explanations plus a namespace guide, when toggling the detail pane with i and Enter, then explanations and stale badges render accurately', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n';
+    const grillHash = computeSkillContentHash(grillMd, null);
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          'stale-skill': { source: 'mattpocock/skills' },
+          'missing-skill': { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skills/stale-skill/SKILL.md': '---\nname: stale-skill\n---\nNew body\n',
+      '/repo/.agents/skills/missing-skill/SKILL.md':
+        '---\nname: missing-skill\ndescription: Missing skill frontmatter\n---\n',
+      '/repo/.agents/skills/unexplained-ns/SKILL.md': '---\nname: unexplained-ns\n---\n',
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Runs a structured design interview.',
+            produces: 'Resolved design decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            platformLimits: ['Manual slash command'],
+            differences: [],
+            examples: ['/grill-me design a CLI'],
+            contentHash: grillHash,
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+          'stale-skill': {
+            summary: 'Older summary text.',
+            produces: null,
+            taskGroup: 'Planning',
+            externalWrites: [],
+            platformLimits: [],
+            differences: [],
+            examples: [],
+            contentHash: '0'.repeat(64),
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['1. /grill-me', '2. /to-spec'],
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const instance = render(<App service={service} />);
+    await flushUi();
+    const initialFrame = instance.lastFrame() ?? '';
+
+    // Act — open details on row 0 (mattpocock/skills namespace group) with 'i'
+    instance.stdin.write('i');
+    await flushUi();
+    const nsDetailFrame = instance.lastFrame() ?? '';
+
+    // Move to grill-me (row 1)
+    instance.stdin.write('j');
+    await flushUi();
+    const freshDetailFrame = instance.lastFrame() ?? '';
+
+    // Move to missing-skill (row 2)
+    instance.stdin.write('j');
+    await flushUi();
+    const missingDetailFrame = instance.lastFrame() ?? '';
+
+    // Move to stale-skill (row 3)
+    instance.stdin.write('j');
+    await flushUi();
+    const staleDetailFrame = instance.lastFrame() ?? '';
+
+    // Switch to Scope view ('3') while details are open -> non-namespace group detail pane
+    instance.stdin.write('3');
+    await flushUi();
+    const scopeDetailFrame = instance.lastFrame() ?? '';
+
+    // Close details with Enter
+    instance.stdin.write('\r');
+    await flushUi();
+    const closedFrame = instance.lastFrame() ?? '';
+
+    instance.unmount();
+
+    // Assert
+    expect(initialFrame).toContain('workspace | stale');
+    expect(nsDetailFrame).toContain('Matt Pocock');
+    expect(nsDetailFrame).toContain('1. /grill-me');
+    expect(freshDetailFrame).toContain('Runs a structured design interview.');
+    expect(freshDetailFrame).toContain('Resolved design decisions');
+    expect(freshDetailFrame).toContain('/grill-me design a CLI');
+    expect(missingDetailFrame).toContain('/skillbase-explain missing-skill');
+    expect(missingDetailFrame).toContain('Missing skill frontmatter');
+    expect(staleDetailFrame).toContain('Stale explanation');
+    expect(scopeDetailFrame).toContain('Select an individual skill');
+    expect(closedFrame).not.toContain('Select an individual skill');
   });
 });

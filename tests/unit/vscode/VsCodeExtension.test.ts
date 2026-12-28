@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SkillBaseService } from '@skillbase/core';
+import { computeSkillContentHash, SkillBaseService } from '@skillbase/core';
 import {
   activateSkillBaseExtension,
   WorkspaceWatcher,
@@ -28,6 +28,9 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
   const warningMessages: string[] = [];
   const errorMessages: string[] = [];
   const openedPreviews: string[] = [];
+  const openedVirtualPreviews: Array<{ id: string; content: string }> = [];
+  const infoPromptQueue: Array<string | undefined> = [];
+  const infoPrompts: Array<{ message: string; items: readonly string[] }> = [];
   const inputQueue: Array<string | undefined> = [];
   const quickPickQueue: Array<string | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
@@ -150,6 +153,13 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     openMarkdownPreview: async (filePath) => {
       openedPreviews.push(filePath);
     },
+    openVirtualMarkdownPreview: async (id, content) => {
+      openedVirtualPreviews.push({ id, content });
+    },
+    showInformationPrompt: async (message, items) => {
+      infoPrompts.push({ message, items });
+      return infoPromptQueue.shift();
+    },
     showInputBox: async () => inputQueue.shift(),
     showQuickPick: async () => quickPickQueue.shift(),
     showWarningModal: async (message, detail, items) => {
@@ -179,6 +189,9 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     warningMessages,
     errorMessages,
     openedPreviews,
+    openedVirtualPreviews,
+    infoPromptQueue,
+    infoPrompts,
     inputQueue,
     quickPickQueue,
     modalQueue,
@@ -649,5 +662,160 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(await fs.exists('/home/dev/.agents/skills/global-one')).toBe(false);
     expect(fake.modalPrompts[3]?.message).toContain('global');
     expect(fake.trashedPaths).toHaveLength(3);
+  });
+
+  it('Given skills with fresh, stale, and missing explanations plus a namespace guide, when clicking skills, opening raw files, viewing namespace guides, and installing the companion skill, then previews, tooltips, and one-time prompt work cleanly', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n';
+    const grillHash = computeSkillContentHash(grillMd, null);
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          'stale-one': { source: 'mattpocock/skills' },
+          'plain-one': { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skills/stale-one/SKILL.md': '---\nname: stale-one\n---\nChanged\n',
+      '/repo/.agents/skills/plain-one/SKILL.md': '---\nname: plain-one\ndescription: Plain frontmatter\n---\n',
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Runs a structured design interview.',
+            produces: 'Design decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            platformLimits: [],
+            differences: [],
+            examples: ['/grill-me design a CLI'],
+            contentHash: grillHash,
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+          'stale-one': {
+            summary: 'Stale summary text.',
+            produces: null,
+            taskGroup: 'Planning',
+            externalWrites: [],
+            platformLimits: [],
+            differences: [],
+            examples: [],
+            contentHash: '0'.repeat(64),
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['1. /grill-me'],
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    // Dismiss the one-time activation prompt
+    fake.infoPromptQueue.push('Dismiss');
+
+    // Act
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const children = await ext.treeProvider.getChildren(mpGroup);
+    const grillNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
+    const staleNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'stale-one')!;
+    const plainNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'plain-one')!;
+
+    const grillItem = ext.treeProvider.getTreeItem(grillNode);
+    const staleItem = ext.treeProvider.getTreeItem(staleNode);
+    const plainItem = ext.treeProvider.getTreeItem(plainNode);
+
+    // Smart click on fresh explanation -> virtual preview
+    await fake.runCommand('skillbase.openSkillFile', grillNode);
+    // Smart click on missing explanation -> fallback to raw SKILL.md
+    await fake.runCommand('skillbase.openSkillFile', plainNode);
+    // Explicit open raw SKILL.md on explained skill
+    await fake.runCommand('skillbase.openRawSkillFile', grillNode);
+    // View Namespace Guide on namespace group
+    await fake.runCommand('skillbase.viewNamespaceGuide', mpGroup);
+    // Install companion skill explicitly
+    await fake.runCommand('skillbase.setupCompanionSkill');
+
+    ext.dispose();
+
+    // Reactivate with same dismissed workspaceState -> should NOT prompt again
+    const ext2 = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    ext2.dispose();
+
+    // Assert
+    expect(fake.watchers.some((w) => w.pattern.includes('skillbase-explanations.json'))).toBe(true);
+    expect(grillItem.tooltip).toContain('Runs a structured design interview.');
+    expect(staleItem.description).toContain('stale');
+    expect(staleItem.tooltip).toContain('Stale explanation');
+    expect(plainItem.tooltip).toContain('/skillbase-explain plain-one');
+
+    expect(fake.openedVirtualPreviews).toHaveLength(2);
+    expect(fake.openedVirtualPreviews[0]?.content).toContain('Runs a structured design interview.');
+    expect(fake.openedVirtualPreviews[1]?.content).toContain('# Matt Pocock');
+
+    expect(fake.openedPreviews).toHaveLength(2);
+    expect(fake.openedPreviews[0]).toContain('plain-one/SKILL.md');
+    expect(fake.openedPreviews[1]).toContain('grill-me/SKILL.md');
+
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
+    expect(fake.infoPrompts).toHaveLength(1);
+    expect(fake.workspaceState.get('skillbase.companionPromptDismissedVersion')).toBe('1.0.0');
+  });
+
+  it('Given a clean home directory, when accepting Install/Update on the activation prompt and using Command Palette viewNamespaceGuide and setupCompanionSkill, then companion skill installs and updates cleanly', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { tdd: { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    fake.infoPromptQueue.push('Install / Update');
+
+    // Act
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+
+    // Command Palette viewNamespaceGuide via QuickPick
+    fake.quickPickQueue.push('mattpocock/skills');
+    await fake.runCommand('skillbase.viewNamespaceGuide');
+
+    // Already up-to-date setupCompanionSkill
+    await fake.runCommand('skillbase.setupCompanionSkill');
+
+    // Downgrade companion version -> setupCompanionSkill updates
+    await fs.writeFile(
+      '/home/dev/.agents/skills/skillbase-explain/SKILL.md',
+      '---\nname: skillbase-explain\nskillbase-companion-version: 0.5.0\n---\n',
+    );
+    await fake.runCommand('skillbase.setupCompanionSkill');
+
+    // Open raw skill file by string arg via openSkillFile
+    await fake.runCommand('skillbase.openSkillFile', '/repo/.agents/skills/tdd/SKILL.md');
+
+    ext.dispose();
+
+    // Assert
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
+    expect(fake.openedVirtualPreviews).toHaveLength(1);
+    expect(fake.openedVirtualPreviews[0]?.content).toContain('# mattpocock/skills');
+    expect(fake.infoMessages.some((m) => m.includes('already up-to-date'))).toBe(true);
+    expect(fake.infoMessages.some((m) => m.includes('Updated companion skill'))).toBe(true);
+    expect(fake.openedPreviews).toContain('/repo/.agents/skills/tdd/SKILL.md');
   });
 });

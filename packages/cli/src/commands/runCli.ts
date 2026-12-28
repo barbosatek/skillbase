@@ -1,13 +1,17 @@
 import {
+  formatNamespaceGuideMarkdown,
+  formatSkillExplanationMarkdown,
   INVOCATION_FILTERS,
   isInvocationFilter,
   SkillBaseService,
   type ConflictResolution,
   type DeleteBatchResult,
+  type ExplanationStatusEntry,
   type InvocationFilter,
   type Skill,
   type SkillSetSummary,
   type ToggleBatchResult,
+  type ValidateExplanationsResult,
 } from '@skillbase/core';
 
 export const CLI_VERSION = '0.1.0';
@@ -40,6 +44,10 @@ Commands:
   set create|add|remove|delete|list        Manage custom skill sets
   scope list|add|remove                    List or manage custom scopes
   gitignore [--local]                      Ignore disabled directory in .gitignore or .git/info/exclude
+  setup-skill                              Install or update the bundled skillbase-explain companion skill
+  explain <skill|namespace>                Show stored skill explanation or namespace guide
+  explain --status                         List fresh, stale, and missing explanations
+  explain --validate                       Validate and sort skillbase-explanations.json files
 
 Options:
   --scope <scope>                          Filter or target a specific scope
@@ -48,6 +56,8 @@ Options:
   --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
   --keep <active|disabled>                 Conflict resolution strategy
   --local                                  Write gitignore entry to .git/info/exclude
+  --status                                 Report explanation freshness status for explain
+  --validate                               Validate and format explanation stores for explain
   --all                                    Target all skills in --scope for delete
   --dry-run                                Preview deletions without modifying disk
   -y, --yes                                Confirm permanent deletion without prompting
@@ -75,7 +85,9 @@ function parseFlags(args: readonly string[]): {
       token === '--dry-run' ||
       token === '--yes' ||
       token === '-y' ||
-      token === '--all'
+      token === '--all' ||
+      token === '--status' ||
+      token === '--validate'
     ) {
       flags[token.replace(/^-+/, '')] = true;
     } else if (token.startsWith('--')) {
@@ -177,6 +189,48 @@ function formatSetList(sets: readonly SkillSetSummary[]): string {
         `[${set.status}] ${set.name} (${set.scopeLabel}) — ${set.enabledCount}/${set.skills.length} enabled`,
     )
     .join('\n')}\n`;
+}
+
+function formatExplanationStatusList(entries: readonly ExplanationStatusEntry[]): string {
+  if (entries.length === 0) {
+    return 'No skills discovered.\n';
+  }
+  return `${entries
+    .map(
+      (entry) =>
+        `[${entry.status}] ${entry.namespace ?? 'unassigned'}/${entry.skillName} (${entry.scopeLabel})`,
+    )
+    .join('\n')}\n`;
+}
+
+function formatValidationResults(results: readonly ValidateExplanationsResult[]): {
+  stdout: string;
+  stderr: string;
+  hasErrors: boolean;
+} {
+  const outLines: string[] = [];
+  const errLines: string[] = [];
+  let hasErrors = false;
+
+  for (const item of results) {
+    if (!item.exists) {
+      outLines.push(`[missing] ${item.scopeLabel}: ${item.explanationsPath} (not created yet)`);
+    } else if (item.valid) {
+      const suffix = item.formatted ? ' (formatted)' : '';
+      outLines.push(`[valid] ${item.scopeLabel}: ${item.explanationsPath}${suffix}`);
+    } else {
+      hasErrors = true;
+      errLines.push(
+        `[invalid] ${item.scopeLabel}: ${item.explanationsPath}\n${item.errors.map((e) => `  - ${e}`).join('\n')}`,
+      );
+    }
+  }
+
+  return {
+    stdout: outLines.length > 0 ? `${outLines.join('\n')}\n` : '',
+    stderr: errLines.length > 0 ? `${errLines.join('\n')}\n` : '',
+    hasErrors,
+  };
 }
 
 export async function runCli(
@@ -640,6 +694,100 @@ export async function runCli(
       io.stdout(`"${result.value.pattern}" is already present in ${result.value.targetPath}.\n`);
     }
     return 0;
+  }
+
+  if (command === 'setup-skill') {
+    const result = await service.installCompanionSkill();
+    if (asJson) {
+      io.stdout(`${JSON.stringify(result, null, 2)}\n`);
+    } else if (result.action === 'installed') {
+      io.stdout(
+        `Installed companion skill v${result.status.bundledVersion} to ${result.status.installPath}.\n`,
+      );
+    } else if (result.action === 'updated') {
+      io.stdout(
+        `Updated companion skill to v${result.status.bundledVersion} at ${result.status.installPath}.\n`,
+      );
+    } else {
+      io.stdout(
+        `Companion skill v${result.status.bundledVersion} is already up-to-date at ${result.status.installPath}.\n`,
+      );
+    }
+    return 0;
+  }
+
+  if (command === 'explain') {
+    if (flags.status === true) {
+      const result = await service.getExplanationStatus({
+        ...batchTargetOptions,
+        ...(namespaceFilter !== undefined ? { namespaceFilter } : {}),
+        ...(setFilter !== undefined ? { setFilter } : {}),
+      });
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ entries: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(formatExplanationStatusList(result.value));
+      }
+      return 0;
+    }
+
+    if (flags.validate === true) {
+      const result = await service.validateExplanations(targetOptions);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      const hasErrors = result.value.some((item) => item.exists && !item.valid);
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ results: result.value }, null, 2)}\n`);
+        return hasErrors ? 1 : 0;
+      }
+      const formatted = formatValidationResults(result.value);
+      if (formatted.stdout.length > 0) {
+        io.stdout(formatted.stdout);
+      }
+      if (formatted.stderr.length > 0) {
+        io.stderr(formatted.stderr);
+      }
+      return formatted.hasErrors ? 1 : 0;
+    }
+
+    const target = positionals[1];
+    if (target === undefined) {
+      io.stderr(
+        'Usage: skillbase explain <skill|namespace> | --status | --validate [--scope <scope>] [--json]\n',
+      );
+      return 1;
+    }
+
+    const skillResult = await service.getSkillExplanation(target, targetOptions);
+    if (skillResult.ok) {
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ kind: 'skill', skill: skillResult.value }, null, 2)}\n`);
+      } else {
+        io.stdout(formatSkillExplanationMarkdown(skillResult.value));
+      }
+      return 0;
+    }
+
+    if (skillResult.error.code === 'SkillNotFound') {
+      const nsResult = await service.getNamespaceGuide(target, targetOptions);
+      if (nsResult.ok) {
+        if (asJson) {
+          io.stdout(`${JSON.stringify({ kind: 'namespace', ...nsResult.value }, null, 2)}\n`);
+        } else {
+          io.stdout(formatNamespaceGuideMarkdown(nsResult.value));
+        }
+        return 0;
+      }
+    }
+
+    io.stderr(`Error [${skillResult.error.code}]: ${skillResult.error.message}\n`);
+    return 1;
   }
 
   io.stderr(`Unknown command: ${command}\nRun "skillbase --help" for usage.\n`);

@@ -53,6 +53,8 @@ export interface VsCodeHost {
   createFileSystemWatcher(globPattern: string): FileSystemWatcherHandle;
   onDidChangeWorkspaceFolders(listener: () => void): Disposable;
   openMarkdownPreview(filePath: string): Promise<void>;
+  openVirtualMarkdownPreview(id: string, content: string): Promise<void>;
+  showInformationPrompt(message: string, items: readonly string[]): Promise<string | undefined>;
   showInputBox(options: {
     readonly prompt: string;
     readonly value?: string;

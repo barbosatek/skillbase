@@ -12,6 +12,7 @@ export interface HarnessAdapter {
   readonly activeDirName: string;
   readonly disabledDirName: string;
   readonly manifestFileName: string;
+  readonly explanationsFileName: string;
   readonly skillFileName: string;
 
   createScope(params: {

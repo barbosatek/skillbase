@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   INVOCATION_FILTERS,
   type InvocationFilter,
+  type NamespaceGuide,
   type Skill,
   type SkillBaseService,
   type SkillSetSummary,
@@ -46,12 +47,14 @@ export interface TuiState {
   readonly loading: boolean;
   readonly skills: readonly Skill[];
   readonly sets: readonly SkillSetSummary[];
+  readonly namespaceGuides: Readonly<Record<string, NamespaceGuide>>;
   readonly rows: readonly TuiRow[];
   readonly groupMode: TuiGroupMode;
   readonly invocationFilter: InvocationFilter;
   readonly selectedIndex: number;
   readonly searchQuery: string;
   readonly isSearching: boolean;
+  readonly showDetails: boolean;
   readonly pendingDelete: PendingDelete | null;
   readonly statusMessage: string | null;
   readonly isError: boolean;
@@ -62,6 +65,7 @@ export interface TuiState {
   readonly enterSearch: () => void;
   readonly exitSearch: () => void;
   readonly updateSearchQuery: (updater: (prev: string) => string) => void;
+  readonly toggleDetails: () => void;
   readonly toggleSelected: () => Promise<void>;
   readonly requestDeleteSelected: () => void;
   readonly cancelDelete: () => void;
@@ -75,11 +79,15 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const [loading, setLoading] = useState(true);
   const [skills, setSkills] = useState<readonly Skill[]>([]);
   const [sets, setSets] = useState<readonly SkillSetSummary[]>([]);
+  const [namespaceGuides, setNamespaceGuides] = useState<Readonly<Record<string, NamespaceGuide>>>(
+    {},
+  );
   const [groupMode, setGroupModeState] = useState<TuiGroupMode>('namespace');
   const [invocationFilter, setInvocationFilter] = useState<InvocationFilter>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
@@ -88,9 +96,10 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
 
   const loadData = useCallback(
     async (signal?: AbortSignal) => {
-      const [skillsResult, setsResult] = await Promise.all([
+      const [skillsResult, setsResult, guidesResult] = await Promise.all([
         service.discoverSkills({ signal }),
         service.listSets(),
+        service.getNamespaceGuides(),
       ]);
 
       if (!mountedRef.current || signal?.aborted) {
@@ -107,6 +116,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       setSkills(skillsResult.value);
       if (setsResult.ok) {
         setSets(setsResult.value);
+      }
+      if (guidesResult.ok) {
+        setNamespaceGuides(guidesResult.value);
       }
       setLoading(false);
     },
@@ -186,6 +198,10 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const updateSearchQuery = useCallback((updater: (prev: string) => string) => {
     setSearchQuery((prev) => updater(prev));
     setSelectedIndex(0);
+  }, []);
+
+  const toggleDetails = useCallback(() => {
+    setShowDetails((prev) => !prev);
   }, []);
 
   const toggleSelected = useCallback(async () => {
@@ -425,12 +441,14 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     loading,
     skills,
     sets,
+    namespaceGuides,
     rows,
     groupMode,
     invocationFilter,
     selectedIndex: clampedIndex,
     searchQuery,
     isSearching,
+    showDetails,
     pendingDelete,
     statusMessage,
     isError,
@@ -441,6 +459,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     enterSearch,
     exitSearch,
     updateSearchQuery,
+    toggleDetails,
     toggleSelected,
     requestDeleteSelected,
     cancelDelete,

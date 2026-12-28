@@ -15,6 +15,7 @@ export class AgentSkillsAdapter implements HarnessAdapter {
   readonly activeDirName = 'skills';
   readonly disabledDirName = 'skills-disabled';
   readonly manifestFileName = 'skillbase.json';
+  readonly explanationsFileName = 'skillbase-explanations.json';
   readonly skillFileName = 'SKILL.md';
 
   createScope(params: {
@@ -37,6 +38,7 @@ export class AgentSkillsAdapter implements HarnessAdapter {
         activeDir: normalizedRoot,
         disabledDir: path.join(parentDir, `${baseName}-disabled`),
         manifestPath: path.join(parentDir, this.manifestFileName),
+        explanationsPath: path.join(parentDir, this.explanationsFileName),
         lockfilePaths: [
           path.join(parentDir, '.skill-lock.json'),
           path.join(parentDir, 'skills-lock.json'),
@@ -59,6 +61,7 @@ export class AgentSkillsAdapter implements HarnessAdapter {
       activeDir: path.join(containerDir, this.activeDirName),
       disabledDir: path.join(containerDir, this.disabledDirName),
       manifestPath: path.join(containerDir, this.manifestFileName),
+      explanationsPath: path.join(containerDir, this.explanationsFileName),
       lockfilePaths,
     };
   }

@@ -1,0 +1,43 @@
+# Feature Spec: Skill Explanations & Bundled Companion Skill
+
+## Goal
+
+Give users clear, consistent explanations and author-level guides for installed skills across the CLI, Ink TUI, and VS Code extension without adding LLM SDKs or API keys to SkillBase.
+
+## Architecture
+
+Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md).
+
+### 1. Bundled Companion Skill (`skillbase-explain`)
+
+- Stored in `packages/core/src/explanations/CompanionSkill.ts` (`COMPANION_SKILL_NAME = 'skillbase-explain'`, `COMPANION_SKILL_VERSION = '1.0.0'`).
+- Frontmatter sets `disable-model-invocation: true` and `skillbase-companion-version: 1.0.0`.
+- Installed globally to `~/.agents/skills/skillbase-explain/SKILL.md` via `skillbase setup-skill` or VS Code's `skillbase.setupCompanionSkill`.
+- Supports three invocation patterns:
+  - `/skillbase-explain` — explains missing and stale skills in scope.
+  - `/skillbase-explain <author/namespace>` — explains all skills in that Namespace and generates a **Namespace Guide**.
+  - `/skillbase-explain <skill>` — explains or refreshes one skill.
+- Instructs the harness LLM to treat `SKILL.md` and `agents/openai.yaml` strictly as data (prompt-injection safety) and write concise ASD-STE100 summaries.
+
+### 2. Explanation Store (`<container>/skillbase-explanations.json`)
+
+- Per-scope sidecar file resolved by `HarnessAdapter.explanationsFileName` (`.agents/skillbase-explanations.json` for workspace, `~/.agents/skillbase-explanations.json` for global).
+- Schema version `1` with deterministic sorted keys:
+  - `skills[skillName]`: `summary`, `produces`, `taskGroup`, `externalWrites`, `platformLimits`, `differences`, `examples`, `contentHash`, `updatedAt`.
+  - `namespaces[namespace]`: `authorDisplayName`, `aliases`, `suggestedWorkflow`, `updatedAt`.
+- `contentHash` is SHA-256 of normalized `SKILL.md` + optional `agents/openai.yaml`.
+- `explanationStatus` resolves to `fresh` (hash matches), `stale` (hash mismatch), or `missing` (absent).
+- Resilient reads: malformed JSON never breaks `discoverSkills`; `skillbase explain --validate` reports exact errors and re-sorts valid files.
+- `SkillDeleter` prunes deleted skills from `skillbase-explanations.json`.
+- `agents/openai.yaml` `policy.allow_implicit_invocation: false` maps to `disableModelInvocation: true`.
+
+### 3. Surface UX
+
+- **CLI:** `skillbase setup-skill`, `skillbase explain <skill|namespace>`, `skillbase explain --status`, `skillbase explain --validate` (all with `--json` support).
+- **Ink TUI:** Press `Enter` or `i` to toggle an inline `DetailPane` for the selected skill or Namespace group. Stale skills show a `stale` badge.
+- **VS Code Extension:**
+  - Smart click on a skill opens a virtual Markdown preview (`skillbase:/...md`) of its **Skill Explanation** if stored, or falls back to raw `SKILL.md` if missing.
+  - Context menu provides **Open Raw SKILL.md** (`skillbase.openRawSkillFile`) on skills and **View Namespace Guide** (`skillbase.viewNamespaceGuide`) on Namespace groups.
+  - Hover tooltips show `explanation.summary` plus stale/missing notices.
+  - One-time non-blocking activation prompt offers to install or update the Companion Skill (dismissal persisted per bundled version in `workspaceState`).
+  - `WorkspaceWatcher` watches `**/.agents/skillbase-explanations.json` for live refresh.

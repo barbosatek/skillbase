@@ -68,6 +68,73 @@ export type ConflictResolution = 'active' | 'disabled';
 
 export type GitIgnoreMode = 'gitignore' | 'local';
 
+export type ExplanationStatus = 'fresh' | 'stale' | 'missing';
+
+export interface SkillExplanation {
+  readonly summary: string;
+  readonly produces: string | null;
+  readonly taskGroup: string | null;
+  readonly externalWrites: readonly string[];
+  readonly platformLimits: readonly string[];
+  readonly differences: readonly string[];
+  readonly examples: readonly string[];
+  readonly contentHash: string;
+  readonly updatedAt: string;
+}
+
+export interface NamespaceGuide {
+  readonly authorDisplayName: string | null;
+  readonly aliases: readonly string[];
+  readonly suggestedWorkflow: readonly string[];
+  readonly updatedAt: string;
+}
+
+export interface ExplanationsDocument {
+  readonly schemaVersion: 1;
+  readonly skills: Readonly<Record<string, SkillExplanation>>;
+  readonly namespaces: Readonly<Record<string, NamespaceGuide>>;
+}
+
+export interface CompanionSkillStatus {
+  readonly installed: boolean;
+  readonly upToDate: boolean;
+  readonly installedVersion: string | null;
+  readonly bundledVersion: string;
+  readonly installPath: string;
+}
+
+export interface CompanionSkillInstallResult {
+  readonly action: 'installed' | 'updated' | 'up-to-date';
+  readonly status: CompanionSkillStatus;
+}
+
+export interface ExplanationStatusEntry {
+  readonly skillName: string;
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly namespace: string | null;
+  readonly status: ExplanationStatus;
+  readonly contentHash: string;
+  readonly skillFilePath: string;
+  readonly explanationsPath: string;
+}
+
+export interface NamespaceGuideResult {
+  readonly namespace: string;
+  readonly guide: NamespaceGuide | null;
+  readonly skills: readonly Skill[];
+}
+
+export interface ValidateExplanationsResult {
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly explanationsPath: string;
+  readonly exists: boolean;
+  readonly valid: boolean;
+  readonly errors: readonly string[];
+  readonly formatted: boolean;
+}
+
 export interface Scope {
   readonly id: string;
   readonly kind: ScopeKind;
@@ -77,6 +144,7 @@ export interface Scope {
   readonly activeDir: string;
   readonly disabledDir: string;
   readonly manifestPath: string;
+  readonly explanationsPath: string;
   readonly lockfilePaths: readonly string[];
 }
 
@@ -105,6 +173,9 @@ export interface Skill {
   readonly skillFilePath: string;
   readonly isSymlink: boolean;
   readonly shadowedBy: ShadowInfo | null;
+  readonly contentHash: string;
+  readonly explanation: SkillExplanation | null;
+  readonly explanationStatus: ExplanationStatus;
 }
 
 export interface SkillSetSummary {

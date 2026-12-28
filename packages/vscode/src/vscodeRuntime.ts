@@ -35,6 +35,19 @@ function toVsCodeTreeItem(descriptor: TreeItemDescriptor): vscode.TreeItem {
 }
 
 export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeHost {
+  const virtualDocuments = new Map<string, string>();
+  const virtualDocChangeEmitter = new vscode.EventEmitter<vscode.Uri>();
+  const contentProviderDisposable = vscode.workspace.registerTextDocumentContentProvider(
+    'skillbase',
+    {
+      onDidChange: virtualDocChangeEmitter.event,
+      provideTextDocumentContent(uri: vscode.Uri): string {
+        return virtualDocuments.get(uri.toString()) ?? '';
+      },
+    },
+  );
+  context?.subscriptions.push(virtualDocChangeEmitter, contentProviderDisposable);
+
   return {
     getWorkspaceRoots(): readonly string[] {
       return (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
@@ -125,6 +138,21 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
     async openMarkdownPreview(filePath: string): Promise<void> {
       const uri = vscode.Uri.file(filePath);
       await vscode.commands.executeCommand('markdown.showPreview', uri);
+    },
+
+    async openVirtualMarkdownPreview(id: string, content: string): Promise<void> {
+      const safeId = encodeURIComponent(id);
+      const uri = vscode.Uri.parse(`skillbase:/${safeId}.md`);
+      virtualDocuments.set(uri.toString(), content);
+      virtualDocChangeEmitter.fire(uri);
+      await vscode.commands.executeCommand('markdown.showPreview', uri);
+    },
+
+    async showInformationPrompt(
+      message: string,
+      items: readonly string[],
+    ): Promise<string | undefined> {
+      return vscode.window.showInformationMessage(message, ...items);
     },
 
     async showInputBox(options): Promise<string | undefined> {

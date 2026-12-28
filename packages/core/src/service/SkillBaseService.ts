@@ -4,16 +4,22 @@ import { AgentSkillsAdapter } from '../adapters/AgentSkillsAdapter.js';
 import type { HarnessAdapter, LockfileEntry } from '../adapters/HarnessAdapter.js';
 import { HarnessAdapterRegistry } from '../adapters/HarnessAdapter.js';
 import type {
+  CompanionSkillInstallResult,
+  CompanionSkillStatus,
   ConflictResolution,
   CustomScopeConfig,
   DeleteBatchResult,
   DeleteEntryFn,
   DiscoverOptions,
   DomainError,
+  ExplanationStatus,
+  ExplanationStatusEntry,
   GitIgnoreMode,
   GitIgnoreResult,
   InvocationFilter,
   Manifest,
+  NamespaceGuide,
+  NamespaceGuideResult,
   Result,
   Scope,
   Skill,
@@ -22,6 +28,7 @@ import type {
   SkillStatus,
   ToggleBatchResult,
   ToggleOutcome,
+  ValidateExplanationsResult,
 } from '../domain/types.js';
 import {
   deriveInvocationMode,
@@ -30,6 +37,17 @@ import {
   ok,
 } from '../domain/types.js';
 import { SkillDeleter } from '../delete/SkillDeleter.js';
+import {
+  COMPANION_SKILL_NAME,
+  COMPANION_SKILL_VERSION,
+  extractCompanionSkillVersion,
+  renderCompanionSkillMarkdown,
+} from '../explanations/CompanionSkill.js';
+import {
+  computeSkillContentHash,
+  ExplanationStore,
+  parseOpenAiYamlAllowImplicitInvocation,
+} from '../explanations/ExplanationStore.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
@@ -101,6 +119,7 @@ export class SkillBaseService {
   readonly registry: HarnessAdapterRegistry;
   readonly userConfigPath: string;
   protected readonly manifestStore: ManifestStore;
+  protected readonly explanationStore: ExplanationStore;
   protected readonly toggler: SkillToggler;
   protected readonly deleter: SkillDeleter;
   protected readonly scopeDiscoverer: ScopeDiscoverer;
@@ -114,8 +133,14 @@ export class SkillBaseService {
     this.registry =
       options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
     this.manifestStore = new ManifestStore(this.fs);
+    this.explanationStore = new ExplanationStore(this.fs);
     this.toggler = new SkillToggler(this.fs);
-    this.deleter = new SkillDeleter(this.fs, this.manifestStore, options.deleteEntry);
+    this.deleter = new SkillDeleter(
+      this.fs,
+      this.manifestStore,
+      this.explanationStore,
+      options.deleteEntry,
+    );
     this.scopeDiscoverer = new ScopeDiscoverer(this.fs);
     this.gitIgnoreHelper = new GitIgnoreHelper(this.fs);
   }
@@ -889,6 +914,189 @@ export class SkillBaseService {
     });
   }
 
+  async getCompanionSkillStatus(): Promise<CompanionSkillStatus> {
+    const installPath = path.join(
+      this.homeDir,
+      '.agents',
+      'skills',
+      COMPANION_SKILL_NAME,
+      'SKILL.md',
+    );
+    if (!(await this.fs.exists(installPath))) {
+      return {
+        installed: false,
+        upToDate: false,
+        installedVersion: null,
+        bundledVersion: COMPANION_SKILL_VERSION,
+        installPath,
+      };
+    }
+
+    let installedVersion: string | null = null;
+    try {
+      const content = await this.fs.readFile(installPath);
+      installedVersion = extractCompanionSkillVersion(content);
+    } catch {
+      installedVersion = null;
+    }
+
+    return {
+      installed: true,
+      upToDate: installedVersion === COMPANION_SKILL_VERSION,
+      installedVersion,
+      bundledVersion: COMPANION_SKILL_VERSION,
+      installPath,
+    };
+  }
+
+  async installCompanionSkill(): Promise<CompanionSkillInstallResult> {
+    const before = await this.getCompanionSkillStatus();
+    if (before.installed && before.upToDate) {
+      return { action: 'up-to-date', status: before };
+    }
+
+    await this.fs.writeFile(before.installPath, renderCompanionSkillMarkdown());
+    const after = await this.getCompanionSkillStatus();
+    return {
+      action: before.installed ? 'updated' : 'installed',
+      status: after,
+    };
+  }
+
+  async getExplanationStatus(
+    options: DiscoverOptions = {},
+  ): Promise<Result<readonly ExplanationStatusEntry[], DomainError>> {
+    const [scopesResult, skillsResult] = await Promise.all([
+      this.listScopes(options),
+      this.discoverSkills(options),
+    ]);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+
+    const scopeMap = new Map(scopesResult.value.map((s) => [s.id, s]));
+    const entries: ExplanationStatusEntry[] = skillsResult.value.map((skill) => ({
+      skillName: skill.name,
+      scopeId: skill.scopeId,
+      scopeLabel: skill.scopeLabel,
+      namespace: skill.namespace,
+      status: skill.explanationStatus,
+      contentHash: skill.contentHash,
+      skillFilePath: skill.skillFilePath,
+      explanationsPath: scopeMap.get(skill.scopeId)?.explanationsPath ?? '',
+    }));
+
+    return ok(entries);
+  }
+
+  async getSkillExplanation(
+    skillName: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<Skill, DomainError>> {
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+    return ok(located.value.skill);
+  }
+
+  async getNamespaceGuide(
+    namespaceQuery: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<NamespaceGuideResult, DomainError>> {
+    const [scopesResult, skillsResult] = await Promise.all([
+      this.listScopes(options),
+      this.discoverSkills({ ...options, namespaceFilter: namespaceQuery }),
+    ]);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+    if (skillsResult.value.length === 0) {
+      return err({
+        code: 'NamespaceNotFound',
+        message: `No skills found matching namespace "${namespaceQuery}".`,
+        details: { namespace: namespaceQuery },
+      });
+    }
+
+    const canonicalNamespace = skillsResult.value[0]?.namespace ?? namespaceQuery;
+    let foundGuide: NamespaceGuide | null = null;
+    for (const scope of scopesResult.value) {
+      const { document } = await this.explanationStore.readResilient(scope.explanationsPath);
+      const exact = document.namespaces[canonicalNamespace];
+      if (exact !== undefined) {
+        foundGuide = exact;
+        break;
+      }
+      for (const [nsKey, candidate] of Object.entries(document.namespaces)) {
+        if (matchesNamespace(nsKey, namespaceQuery)) {
+          foundGuide = candidate;
+          break;
+        }
+      }
+      if (foundGuide !== null) {
+        break;
+      }
+    }
+
+    return ok({
+      namespace: canonicalNamespace,
+      guide: foundGuide,
+      skills: skillsResult.value,
+    });
+  }
+
+  async getNamespaceGuides(
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<Readonly<Record<string, NamespaceGuide>>, DomainError>> {
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+
+    const guides: Record<string, NamespaceGuide> = {};
+    for (const scope of scopesResult.value) {
+      const { document } = await this.explanationStore.readResilient(scope.explanationsPath);
+      for (const [nsKey, guide] of Object.entries(document.namespaces)) {
+        if (guides[nsKey] === undefined) {
+          guides[nsKey] = guide;
+        }
+      }
+    }
+    return ok(guides);
+  }
+
+  async validateExplanations(
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<readonly ValidateExplanationsResult[], DomainError>> {
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+
+    const results: ValidateExplanationsResult[] = [];
+    for (const scope of scopesResult.value) {
+      const check = await this.explanationStore.validateAndFormat(scope.explanationsPath);
+      results.push({
+        scopeId: scope.id,
+        scopeLabel: scope.label,
+        explanationsPath: scope.explanationsPath,
+        exists: check.exists,
+        valid: check.valid,
+        errors: check.errors,
+        formatted: check.formatted,
+      });
+    }
+
+    return ok(results);
+  }
+
   private async toggleNamespace(
     namespace: string,
     mode: 'enable' | 'disable',
@@ -1060,6 +1268,9 @@ export class SkillBaseService {
       return manifestResult;
     }
     const manifest = manifestResult.value;
+    const { document: explanationsDoc } = await this.explanationStore.readResilient(
+      scope.explanationsPath,
+    );
     const lockfileEntries = await this.readLockfiles(scope, adapter);
 
     const activeEntries = await this.scanSkillDirectory(scope.activeDir, adapter.skillFileName);
@@ -1089,15 +1300,40 @@ export class SkillBaseService {
         adapter.skillFileName,
       );
 
+      let skillMarkdown = '';
       let frontmatter: SkillFrontmatter = DEFAULT_SKILL_FRONTMATTER;
       if (await this.fs.exists(skillFilePath)) {
         try {
-          const markdown = await this.fs.readFile(skillFilePath);
-          frontmatter = parseSkillFrontmatter(markdown);
+          skillMarkdown = await this.fs.readFile(skillFilePath);
+          frontmatter = parseSkillFrontmatter(skillMarkdown);
         } catch {
           // Keep empty frontmatter when file cannot be read.
         }
       }
+
+      const skillDir = status === 'disabled' ? disabledPath : activePath;
+      const openaiYamlPath = path.join(skillDir, 'agents', 'openai.yaml');
+      let openaiYaml: string | null = null;
+      let allowImplicitInvocation: boolean | null = null;
+      if (await this.fs.exists(openaiYamlPath)) {
+        try {
+          openaiYaml = await this.fs.readFile(openaiYamlPath);
+          allowImplicitInvocation = parseOpenAiYamlAllowImplicitInvocation(openaiYaml);
+        } catch {
+          openaiYaml = null;
+        }
+      }
+
+      const disableModelInvocation =
+        frontmatter.disableModelInvocation || allowImplicitInvocation === false;
+      const contentHash = computeSkillContentHash(skillMarkdown, openaiYaml);
+      const explanation = explanationsDoc.skills[name] ?? null;
+      const explanationStatus: ExplanationStatus =
+        explanation === null
+          ? 'missing'
+          : explanation.contentHash === contentHash
+            ? 'fresh'
+            : 'stale';
 
       const provenance = resolveProvenance({
         skillName: name,
@@ -1122,17 +1358,17 @@ export class SkillBaseService {
         namespace: provenance.namespace,
         namespaceSource: provenance.source,
         userInvocable: frontmatter.userInvocable,
-        disableModelInvocation: frontmatter.disableModelInvocation,
-        invocationMode: deriveInvocationMode(
-          frontmatter.userInvocable,
-          frontmatter.disableModelInvocation,
-        ),
+        disableModelInvocation,
+        invocationMode: deriveInvocationMode(frontmatter.userInvocable, disableModelInvocation),
         sets: memberSets,
         activePath,
         disabledPath,
         skillFilePath,
         isSymlink: primaryEntry.isSymlink,
         shadowedBy: null,
+        contentHash,
+        explanation,
+        explanationStatus,
       });
     }
 

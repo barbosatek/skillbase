@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NodeFileSystem, SkillBaseService } from '@skillbase/core';
+import { computeSkillContentHash, NodeFileSystem, SkillBaseService } from '@skillbase/core';
 import {
   activateSkillBaseExtension,
   type FileSystemWatcherHandle,
@@ -98,6 +98,8 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
     },
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
     openMarkdownPreview: async () => {},
+    openVirtualMarkdownPreview: async () => {},
+    showInformationPrompt: async () => undefined,
     showInputBox: async () => undefined,
     showQuickPick: async () => quickPickQueue.shift(),
     showWarningModal: async () => modalQueue.shift(),
@@ -285,5 +287,52 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(tddExists).toBe(true);
     expect(Object.keys(lockContent.skills)).toEqual(['tdd']);
     expect(watched.statusBar.text).toBe('$(extensions) Skills: 1 active');
+  });
+
+  it('Given a real workspace on disk, when skillbase-explanations.json is written externally, then the live watcher refreshes skill explanations automatically', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-exp-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const skillMd = '---\nname: grill-me\n---\n';
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), skillMd);
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+    expect(ext.treeProvider.getSnapshot().skills[0]?.explanationStatus).toBe('missing');
+
+    // Act: companion skill writes skillbase-explanations.json on disk
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-explanations.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Runs a structured interview.',
+            produces: 'Resolved plan',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            platformLimits: [],
+            differences: [],
+            examples: ['/grill-me'],
+            contentHash: computeSkillContentHash(skillMd, null),
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const refreshedSkill = ext.treeProvider.getSnapshot().skills[0];
+    ext.dispose();
+
+    // Assert
+    expect(refreshedSkill?.explanationStatus).toBe('fresh');
+    expect(refreshedSkill?.explanation?.summary).toBe('Runs a structured interview.');
   });
 });

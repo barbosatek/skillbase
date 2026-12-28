@@ -37,6 +37,9 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
   if (skill.shadowedBy !== null) {
     badges.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
   }
+  if (skill.explanationStatus === 'stale') {
+    badges.push('stale');
+  }
   if (skill.status === 'conflict') {
     badges.push('CONFLICT');
   }

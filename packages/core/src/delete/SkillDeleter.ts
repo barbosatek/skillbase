@@ -6,6 +6,7 @@ import type {
   Scope,
   Skill,
 } from '../domain/types.js';
+import type { ExplanationStore } from '../explanations/ExplanationStore.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import type { ManifestStore } from '../manifest/ManifestStore.js';
 
@@ -17,6 +18,7 @@ export class SkillDeleter {
   constructor(
     private readonly fs: FileSystem,
     private readonly manifestStore: ManifestStore,
+    private readonly explanationStore?: ExplanationStore,
     private readonly deleteEntry?: DeleteEntryFn,
   ) {}
 
@@ -81,6 +83,9 @@ export class SkillDeleter {
         const cleanedLockfile = await this.pruneLockfiles(scope, names, warnings);
         if (cleanedLockfile) {
           lockfileUpdated = true;
+        }
+        if (this.explanationStore !== undefined) {
+          await this.explanationStore.pruneSkills(scope.explanationsPath, names, warnings);
         }
       }
     }
