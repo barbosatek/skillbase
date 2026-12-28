@@ -6,9 +6,9 @@ Cross-harness AI agent skill manager CLI (`skillbase` / `skb`) and VS Code exten
 
 SkillBase is a `pnpm` TypeScript monorepo targeting Node.js 20+ on macOS and Windows:
 
-- `packages/core` — Harness Adapter registry, multi-scope discovery, lockfile and `SKILL.md` frontmatter provenance parsers, deterministic `skillbase.json` manifest I/O, safe in-place toggle engine, and conflict detection.
-- `packages/cli` — Hybrid Claude Code–style CLI (`skillbase` / `skb`) with an interactive Ink (React) TUI and scriptable subcommands (`list`, `enable`, `disable`, `set`, `namespace`, `--json`).
-- `packages/vscode` — Native VS Code Sidebar Tree View (grouped by Namespace, Skill Set, or Scope), Status Bar active counter, `SKILL.md` preview, Command Palette actions, and live `FileSystemWatcher` sync.
+- `packages/core` — Harness Adapter registry, multi-scope discovery, lockfile and `SKILL.md` frontmatter provenance and invocation parsers, deterministic `skillbase.json` manifest I/O, safe in-place toggle engine, and conflict detection.
+- `packages/cli` — Hybrid Claude Code–style CLI (`skillbase` / `skb`) with an interactive Ink (React) TUI (`f` invocation filter, `/` search, `Space` toggle) and scriptable subcommands (`list`, `enable`, `disable`, `resolve`, `namespace`, `set`, `scope`, `gitignore`, `--invocation`, `--json`).
+- `packages/vscode` — Native VS Code Sidebar Tree View (grouped by Namespace, Skill Set, or Scope, with persisted Invocation Filter), Status Bar active counter, `SKILL.md` preview, Command Palette actions, and live `FileSystemWatcher` sync.
 
 ## Prerequisites
 
@@ -48,6 +48,21 @@ skillbase disable --set frontend
 skillbase scope add team ~/team-skills
 skillbase gitignore --local
 ```
+
+## Invocation Filter
+
+SkillBase parses two optional boolean fields from each skill's `SKILL.md` frontmatter: `user-invocable` (defaults to `true`) and `disable-model-invocation` (defaults to `false`). Each skill resolves an **Invocation Mode** (`both`, `user-only`, `model-only`, or `none`) and supports four **Invocation Filters**:
+
+| Filter | Matches | Typical Use |
+| --- | --- | --- |
+| `all` | Every skill | Default full view |
+| `user-only` | `user-invocable: true` and `disable-model-invocation: true` | Show only manual slash commands (for example, `/grill-me`, `/to-spec`) |
+| `user-invocable` | `user-invocable: true` | Exclude background `model-only` skills |
+| `model-invocable` | `disable-model-invocation: false` | Show skills the agent can auto-invoke |
+
+- **CLI:** Pass `--invocation <filter>` to `list`, `enable`, or `disable` (batch namespace and skill set toggles affect only matching skills).
+- **Interactive TUI:** Press `f` to cycle filters; empty groups hide while filtered, and `Space` on a group header toggles only visible skills.
+- **VS Code Extension:** Click the filter icon (`SkillBase: Filter by Invocation`) in the Skills sidebar toolbar. The active filter persists per workspace via `workspaceState`, appears in the Skills view description, scopes inline group toggles to visible skills, and keeps the Status Bar showing total active skills.
 
 ## Documentation
 
