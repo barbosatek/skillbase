@@ -148,8 +148,8 @@
     "@skillbase/core": "workspace:*"
   },
   "scripts": {
-    "build": "tsup src/extension.ts --format cjs --external vscode --clean --sourcemap --no-splitting",
-    "dev": "tsup src/extension.ts --format cjs --external vscode --watch --no-splitting",
+    "build": "tsup",
+    "dev": "tsup --watch",
     "typecheck": "tsc --noEmit"
   }
 }
