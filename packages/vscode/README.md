@@ -8,6 +8,6 @@ Manage already-installed AI agent skills across harnesses and scopes directly in
 - Confirmed **Delete** to OS Trash (`useTrash: true`, removing only the link for symlinks, cleaning `skillbase.json` and `skills-lock.json`), with explicit filtered-vs-all confirmation when filtered and separate **Delete Skill Set (Keep Files)** vs **Delete All Skills in Group** actions for sets
 - Click any explained skill to open a formatted **Skill Explanation** preview (automatically falling back to raw `SKILL.md` when no explanation exists), or use **Open Raw SKILL.md** in the context menu
 - Click the book icon on any **Namespace** group to open its formatted **Namespace Guide** and suggested workflow
-- Install or update the bundled `skillbase-explain` **Companion Skill** via the one-time activation prompt or `SkillBase: Install / Update Companion Skill`
+- Automatically installs and updates the bundled `skillbase-explain` **Companion Skill** globally on activation (`skillbase.autoInstallCompanionSkill`, default `true`), or on demand via `SkillBase: Install / Update Companion Skill`
 - Status Bar total active skill count with conflict warnings
 - Live `FileSystemWatcher` sync with `skillbase` CLI, `npx skills`, and `skillbase-explanations.json`

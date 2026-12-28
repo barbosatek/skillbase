@@ -32,7 +32,6 @@ export interface ActivateExtensionOptions {
 }
 
 const INVOCATION_FILTER_STATE_KEY = 'skillbase.invocationFilter';
-const COMPANION_PROMPT_DISMISSED_KEY = 'skillbase.companionPromptDismissedVersion';
 
 const INVOCATION_PICK_BY_FILTER: Readonly<Record<InvocationFilter, string>> = {
   all: 'All skills',
@@ -558,35 +557,23 @@ export function activateSkillBaseExtension(
   });
   disposables.push(watcher);
 
-  const checkCompanionSkillPrompt = async (): Promise<void> => {
-    const status = await service.getCompanionSkillStatus();
-    if (isDisposed || (status.installed && status.upToDate)) {
+  const syncCompanionSkillOnActivation = async (): Promise<void> => {
+    if (!host.getConfiguration('autoInstallCompanionSkill', true)) {
       return;
     }
-    const dismissedVersion = host.getWorkspaceState<string>(COMPANION_PROMPT_DISMISSED_KEY);
-    if (dismissedVersion === status.bundledVersion) {
+    const result = await service.installCompanionSkill();
+    if (isDisposed || result.action === 'up-to-date') {
       return;
     }
-    const message = status.installed
-      ? `SkillBase: Companion skill "skillbase-explain" can be updated to v${status.bundledVersion}.`
-      : `SkillBase: Install companion skill "skillbase-explain" v${status.bundledVersion} globally to generate structured skill explanations.`;
-    const choice = await host.showInformationPrompt(message, ['Install / Update', 'Dismiss']);
-    if (isDisposed) {
-      return;
-    }
-    if (choice === 'Install / Update') {
-      const installed = await service.installCompanionSkill();
-      host.showInformationMessage(
-        `SkillBase: Companion skill v${installed.status.bundledVersion} ready at ${installed.status.installPath}.`,
-      );
-      await refresh();
-    } else if (choice === 'Dismiss') {
-      await host.updateWorkspaceState(COMPANION_PROMPT_DISMISSED_KEY, status.bundledVersion);
-    }
+    const verb = result.action === 'installed' ? 'Installed' : 'Updated';
+    host.showInformationMessage(
+      `SkillBase: ${verb} companion skill v${result.status.bundledVersion} at ${result.status.installPath}.`,
+    );
+    await refresh();
   };
 
   void refresh();
-  void checkCompanionSkillPrompt();
+  void syncCompanionSkillOnActivation();
 
   return {
     treeProvider,

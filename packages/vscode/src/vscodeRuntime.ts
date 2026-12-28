@@ -89,6 +89,10 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
       await context?.workspaceState.update(key, value);
     },
 
+    getConfiguration<T>(key: string, defaultValue: T): T {
+      return vscode.workspace.getConfiguration('skillbase').get<T>(key, defaultValue);
+    },
+
     registerCommand(commandId: string, handler: (...args: unknown[]) => unknown): Disposable {
       return vscode.commands.registerCommand(commandId, handler);
     },
@@ -146,13 +150,6 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
       virtualDocuments.set(uri.toString(), content);
       virtualDocChangeEmitter.fire(uri);
       await vscode.commands.executeCommand('markdown.showPreview', uri);
-    },
-
-    async showInformationPrompt(
-      message: string,
-      items: readonly string[],
-    ): Promise<string | undefined> {
-      return vscode.window.showInformationMessage(message, ...items);
     },
 
     async showInputBox(options): Promise<string | undefined> {

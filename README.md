@@ -66,7 +66,7 @@ skillbase explain mattpocock
 
 SkillBase stays 100% deterministic with zero LLM API keys or SDKs. Instead, it ships a bundled **Companion Skill** (`skillbase-explain`, `disable-model-invocation: true`) that you install globally once and invoke in your agent harness whenever you install or update skills:
 
-1. Run `skillbase setup-skill` (or `SkillBase: Install / Update Companion Skill` in VS Code) to install `~/.agents/skills/skillbase-explain/SKILL.md`.
+1. The VS Code extension automatically installs and updates `~/.agents/skills/skillbase-explain/SKILL.md` on activation (`skillbase.autoInstallCompanionSkill`, default `true`). CLI-only users can run `skillbase setup-skill` at any time.
 2. Run `/skillbase-explain` (or `/skillbase-explain <namespace>` or `/skillbase-explain <skill>`) in your agent harness. Your harness LLM reads `SKILL.md` and `agents/openai.yaml` as data and writes structured ASD-STE100 explanations to `<container>/skillbase-explanations.json`.
 3. Browse explanations everywhere:
    - **CLI:** `skillbase explain <skill|namespace>`, `skillbase explain --status`, and `skillbase explain --validate`.

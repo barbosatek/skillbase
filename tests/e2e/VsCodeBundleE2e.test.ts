@@ -18,5 +18,18 @@ describe('Compiled VS Code extension bundle E2E', () => {
     expect(hasUnresolvedCore).toBe(false);
     expect(hasVsCodeRequire).toBe(true);
     expect(exportsActivate).toBe(true);
+
+    const pkg = JSON.parse(
+      await fs.readFile(path.resolve('packages/vscode/package.json'), 'utf8'),
+    ) as {
+      contributes?: {
+        configuration?: {
+          properties?: Record<string, { default?: unknown }>;
+        };
+      };
+    };
+    expect(
+      pkg.contributes?.configuration?.properties?.['skillbase.autoInstallCompanionSkill']?.default,
+    ).toBe(true);
   });
 });

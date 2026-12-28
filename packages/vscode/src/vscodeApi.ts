@@ -48,13 +48,13 @@ export interface VsCodeHost {
   ): TreeViewHandle;
   getWorkspaceState<T>(key: string): T | undefined;
   updateWorkspaceState<T>(key: string, value: T): Promise<void>;
+  getConfiguration<T>(key: string, defaultValue: T): T;
   registerCommand(commandId: string, handler: (...args: unknown[]) => unknown): Disposable;
   createStatusBarItem(commandId: string): StatusBarHandle;
   createFileSystemWatcher(globPattern: string): FileSystemWatcherHandle;
   onDidChangeWorkspaceFolders(listener: () => void): Disposable;
   openMarkdownPreview(filePath: string): Promise<void>;
   openVirtualMarkdownPreview(id: string, content: string): Promise<void>;
-  showInformationPrompt(message: string, items: readonly string[]): Promise<string | undefined>;
   showInputBox(options: {
     readonly prompt: string;
     readonly value?: string;

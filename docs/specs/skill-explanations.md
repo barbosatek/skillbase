@@ -12,7 +12,7 @@ Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md).
 
 - Stored in `packages/core/src/explanations/CompanionSkill.ts` (`COMPANION_SKILL_NAME = 'skillbase-explain'`, `COMPANION_SKILL_VERSION = '1.0.0'`).
 - Frontmatter sets `disable-model-invocation: true` and `skillbase-companion-version: 1.0.0`.
-- Installed globally to `~/.agents/skills/skillbase-explain/SKILL.md` via `skillbase setup-skill` or VS Code's `skillbase.setupCompanionSkill`.
+- Installed and updated globally at `~/.agents/skills/skillbase-explain/SKILL.md` automatically on VS Code activation when `skillbase.autoInstallCompanionSkill` is `true` (default), or manually via `skillbase setup-skill` / `skillbase.setupCompanionSkill`. If the user disabled `skillbase-explain` (`~/.agents/skills-disabled/skillbase-explain/SKILL.md`), updates happen in place without creating an active conflict copy.
 - Supports three invocation patterns:
   - `/skillbase-explain` — explains missing and stale skills in scope.
   - `/skillbase-explain <author/namespace>` — explains all skills in that Namespace and generates a **Namespace Guide**.
@@ -39,5 +39,5 @@ Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md).
   - Smart click on a skill opens a virtual Markdown preview (`skillbase:/...md`) of its **Skill Explanation** if stored, or falls back to raw `SKILL.md` if missing.
   - Context menu provides **Open Raw SKILL.md** (`skillbase.openRawSkillFile`) on skills and **View Namespace Guide** (`skillbase.viewNamespaceGuide`) on Namespace groups.
   - Hover tooltips show `explanation.summary` plus stale/missing notices.
-  - One-time non-blocking activation prompt offers to install or update the Companion Skill (dismissal persisted per bundled version in `workspaceState`).
+  - Automatically installs or updates the Companion Skill on activation when `skillbase.autoInstallCompanionSkill` is `true` (default), showing a brief notification only when installed or updated.
   - `WorkspaceWatcher` watches `**/.agents/skillbase-explanations.json` for live refresh.

@@ -182,6 +182,29 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     expect(updated.status.upToDate).toBe(true);
   });
 
+  it('Given a disabled companion skill copy, when installCompanionSkill runs, then it updates in place without creating an active conflict copy', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      [`/home/dev/.agents/skills-disabled/${COMPANION_SKILL_NAME}/SKILL.md`]:
+        '---\nname: skillbase-explain\nskillbase-companion-version: 0.1.0\n---\nold',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const updated = await service.installCompanionSkill();
+    const activeExists = await fs.exists(
+      `/home/dev/.agents/skills/${COMPANION_SKILL_NAME}/SKILL.md`,
+    );
+    const disabledContent = await fs.readFile(
+      `/home/dev/.agents/skills-disabled/${COMPANION_SKILL_NAME}/SKILL.md`,
+    );
+
+    // Assert
+    expect(updated.action).toBe('updated');
+    expect(activeExists).toBe(false);
+    expect(disabledContent).toContain(`skillbase-companion-version: ${COMPANION_SKILL_VERSION}`);
+  });
+
   it('Given a skill with an explanation entry, when deleteSkill runs, then skillbase-explanations.json is also pruned', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({

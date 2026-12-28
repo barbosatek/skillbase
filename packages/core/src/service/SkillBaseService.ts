@@ -915,14 +915,25 @@ export class SkillBaseService {
   }
 
   async getCompanionSkillStatus(): Promise<CompanionSkillStatus> {
-    const installPath = path.join(
+    const activePath = path.join(
       this.homeDir,
       '.agents',
       'skills',
       COMPANION_SKILL_NAME,
       'SKILL.md',
     );
-    if (!(await this.fs.exists(installPath))) {
+    const disabledPath = path.join(
+      this.homeDir,
+      '.agents',
+      'skills-disabled',
+      COMPANION_SKILL_NAME,
+      'SKILL.md',
+    );
+    const activeExists = await this.fs.exists(activePath);
+    const disabledExists = !activeExists && (await this.fs.exists(disabledPath));
+    const installPath = disabledExists ? disabledPath : activePath;
+
+    if (!activeExists && !disabledExists) {
       return {
         installed: false,
         upToDate: false,

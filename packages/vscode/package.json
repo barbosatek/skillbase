@@ -16,6 +16,16 @@
   "activationEvents": ["onStartupFinished"],
   "main": "./dist/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "SkillBase",
+      "properties": {
+        "skillbase.autoInstallCompanionSkill": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically install and update the bundled skillbase-explain companion skill globally (~/.agents/skills/skillbase-explain/SKILL.md) when the extension activates."
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {

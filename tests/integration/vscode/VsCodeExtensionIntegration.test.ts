@@ -26,7 +26,13 @@ afterEach(async () => {
   }
 });
 
-function createRealWatchedVsCodeHost(workspaceRoot: string) {
+function createRealWatchedVsCodeHost(
+  workspaceRoot: string,
+  options: { readonly config?: Record<string, unknown> } = {},
+) {
+  const config = new Map<string, unknown>(
+    Object.entries(options.config ?? { autoInstallCompanionSkill: false }),
+  );
   const commands = new Map<string, (...args: unknown[]) => unknown>();
   const statusBar = { text: '', tooltip: '', warning: false };
   const activeFsWatchers: FSWatcher[] = [];
@@ -47,6 +53,8 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
     updateWorkspaceState: async <T,>(key: string, value: T) => {
       workspaceState.set(key, value);
     },
+    getConfiguration: <T,>(key: string, defaultValue: T) =>
+      config.has(key) ? (config.get(key) as T) : defaultValue,
     registerCommand: (id, handler) => {
       commands.set(id, handler);
       return { dispose: () => commands.delete(id) };
@@ -99,7 +107,6 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
-    showInformationPrompt: async () => undefined,
     showInputBox: async () => undefined,
     showQuickPick: async () => quickPickQueue.shift(),
     showWarningModal: async () => modalQueue.shift(),
@@ -334,5 +341,32 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     // Assert
     expect(refreshedSkill?.explanationStatus).toBe('fresh');
     expect(refreshedSkill?.explanation?.summary).toBe('Runs a structured interview.');
+  });
+
+  it('Given a clean home directory on disk and default autoInstallCompanionSkill enabled, when VS Code extension activates, then companion skill is installed automatically on disk', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-auto-install-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills'), { recursive: true });
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir, { config: {} });
+
+    // Act
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const companionPath = path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md');
+    const companionExists = await fs
+      .access(companionPath)
+      .then(() => true)
+      .catch(() => false);
+    const discoveredNames = ext.treeProvider.getSnapshot().skills.map((s) => s.name);
+    ext.dispose();
+
+    // Assert
+    expect(companionExists).toBe(true);
+    expect(discoveredNames).toContain('skillbase-explain');
   });
 });

@@ -19,8 +19,14 @@ interface FakeWatcher extends FileSystemWatcherHandle {
   emitDelete(): void;
 }
 
-function createFakeVsCodeHost(initialRoots: readonly string[]) {
+function createFakeVsCodeHost(
+  initialRoots: readonly string[],
+  options: { readonly config?: Record<string, unknown> } = {},
+) {
   let workspaceRoots = [...initialRoots];
+  const config = new Map<string, unknown>(
+    Object.entries(options.config ?? { autoInstallCompanionSkill: false }),
+  );
   const commands = new Map<string, (...args: unknown[]) => unknown>();
   const watchers: FakeWatcher[] = [];
   const folderListeners = new Set<() => void>();
@@ -29,8 +35,6 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
   const errorMessages: string[] = [];
   const openedPreviews: string[] = [];
   const openedVirtualPreviews: Array<{ id: string; content: string }> = [];
-  const infoPromptQueue: Array<string | undefined> = [];
-  const infoPrompts: Array<{ message: string; items: readonly string[] }> = [];
   const inputQueue: Array<string | undefined> = [];
   const quickPickQueue: Array<string | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
@@ -63,6 +67,8 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     updateWorkspaceState: async <T,>(key: string, value: T) => {
       workspaceState.set(key, value);
     },
+    getConfiguration: <T,>(key: string, defaultValue: T) =>
+      config.has(key) ? (config.get(key) as T) : defaultValue,
     registerCommand: (id, handler) => {
       commands.set(id, handler);
       return {
@@ -156,10 +162,6 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     openVirtualMarkdownPreview: async (id, content) => {
       openedVirtualPreviews.push({ id, content });
     },
-    showInformationPrompt: async (message, items) => {
-      infoPrompts.push({ message, items });
-      return infoPromptQueue.shift();
-    },
     showInputBox: async () => inputQueue.shift(),
     showQuickPick: async () => quickPickQueue.shift(),
     showWarningModal: async (message, detail, items) => {
@@ -190,8 +192,7 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     errorMessages,
     openedPreviews,
     openedVirtualPreviews,
-    infoPromptQueue,
-    infoPrompts,
+    config,
     inputQueue,
     quickPickQueue,
     modalQueue,
@@ -716,14 +717,16 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
       }),
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
-    const fake = createFakeVsCodeHost(['/repo']);
-    // Dismiss the one-time activation prompt
-    fake.infoPromptQueue.push('Dismiss');
+    const fake = createFakeVsCodeHost(['/repo'], { config: { autoInstallCompanionSkill: false } });
 
     // Act
     const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
     await ext.refresh();
     await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const notAutoInstalled = !(await fs.exists(
+      '/home/dev/.agents/skills/skillbase-explain/SKILL.md',
+    ));
 
     const groups = await ext.treeProvider.getChildren();
     const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
@@ -744,17 +747,13 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await fake.runCommand('skillbase.openRawSkillFile', grillNode);
     // View Namespace Guide on namespace group
     await fake.runCommand('skillbase.viewNamespaceGuide', mpGroup);
-    // Install companion skill explicitly
+    // Install companion skill explicitly even when auto-install is off
     await fake.runCommand('skillbase.setupCompanionSkill');
 
     ext.dispose();
 
-    // Reactivate with same dismissed workspaceState -> should NOT prompt again
-    const ext2 = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    ext2.dispose();
-
     // Assert
+    expect(notAutoInstalled).toBe(true);
     expect(fake.watchers.some((w) => w.pattern.includes('skillbase-explanations.json'))).toBe(true);
     expect(grillItem.tooltip).toContain('Runs a structured design interview.');
     expect(staleItem.description).toContain('stale');
@@ -770,11 +769,9 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(fake.openedPreviews[1]).toContain('grill-me/SKILL.md');
 
     expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
-    expect(fake.infoPrompts).toHaveLength(1);
-    expect(fake.workspaceState.get('skillbase.companionPromptDismissedVersion')).toBe('1.0.0');
   });
 
-  it('Given a clean home directory, when accepting Install/Update on the activation prompt and using Command Palette viewNamespaceGuide and setupCompanionSkill, then companion skill installs and updates cleanly', async () => {
+  it('Given default autoInstallCompanionSkill enabled, when extension activates, then companion skill installs automatically once, stays silent when up-to-date, and updates when outdated', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -783,39 +780,51 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
-    const fake = createFakeVsCodeHost(['/repo']);
-    fake.infoPromptQueue.push('Install / Update');
+    // Empty config map -> uses defaultValue (true) for autoInstallCompanionSkill
+    const fake = createFakeVsCodeHost(['/repo'], { config: {} });
 
-    // Act
+    // Act — 1. First activation installs companion skill automatically
     const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
-    await ext.refresh();
-    await new Promise((resolve) => setTimeout(resolve, 15));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const installedCountAfterFirst = fake.infoMessages.filter((m) =>
+      m.includes('Installed companion skill'),
+    ).length;
 
     // Command Palette viewNamespaceGuide via QuickPick
     fake.quickPickQueue.push('mattpocock/skills');
     await fake.runCommand('skillbase.viewNamespaceGuide');
 
-    // Already up-to-date setupCompanionSkill
-    await fake.runCommand('skillbase.setupCompanionSkill');
-
-    // Downgrade companion version -> setupCompanionSkill updates
-    await fs.writeFile(
-      '/home/dev/.agents/skills/skillbase-explain/SKILL.md',
-      '---\nname: skillbase-explain\nskillbase-companion-version: 0.5.0\n---\n',
-    );
+    // Already up-to-date manual setupCompanionSkill
     await fake.runCommand('skillbase.setupCompanionSkill');
 
     // Open raw skill file by string arg via openSkillFile
     await fake.runCommand('skillbase.openSkillFile', '/repo/.agents/skills/tdd/SKILL.md');
-
     ext.dispose();
+
+    // Act — 2. Second activation when already up-to-date emits zero new notifications
+    const msgCountBeforeSecond = fake.infoMessages.length;
+    const ext2 = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const msgCountAfterSecond = fake.infoMessages.length;
+    ext2.dispose();
+
+    // Act — 3. Outdated companion skill auto-updates on activation
+    await fs.writeFile(
+      '/home/dev/.agents/skills/skillbase-explain/SKILL.md',
+      '---\nname: skillbase-explain\nskillbase-companion-version: 0.5.0\n---\n',
+    );
+    const ext3 = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    ext3.dispose();
 
     // Assert
     expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
+    expect(installedCountAfterFirst).toBe(1);
+    expect(msgCountAfterSecond).toBe(msgCountBeforeSecond);
+    expect(fake.infoMessages.some((m) => m.includes('Updated companion skill'))).toBe(true);
     expect(fake.openedVirtualPreviews).toHaveLength(1);
     expect(fake.openedVirtualPreviews[0]?.content).toContain('# mattpocock/skills');
     expect(fake.infoMessages.some((m) => m.includes('already up-to-date'))).toBe(true);
-    expect(fake.infoMessages.some((m) => m.includes('Updated companion skill'))).toBe(true);
     expect(fake.openedPreviews).toContain('/repo/.agents/skills/tdd/SKILL.md');
   });
 });
