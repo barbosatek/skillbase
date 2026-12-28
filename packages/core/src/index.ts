@@ -59,3 +59,4 @@ export {
   type ScopeTargetOptions,
   type SkillBaseServiceOptions,
 } from './service/SkillBaseService.js';
+export { SkillToggler } from './toggle/SkillToggler.js';

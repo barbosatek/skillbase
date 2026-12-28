@@ -1,4 +1,9 @@
-import { SkillBaseService, type Skill } from '@skillbase/core';
+import {
+  SkillBaseService,
+  type ConflictResolution,
+  type Skill,
+  type ToggleBatchResult,
+} from '@skillbase/core';
 
 export const CLI_VERSION = '0.1.0';
 
@@ -17,16 +22,20 @@ const HELP_TEXT = `Usage: skillbase [command] [options]
 Alias: skb
 
 Commands:
-  list                                 List discovered skills across scopes
-  namespace set <skill> <namespace>    Set a manual namespace override
-  namespace clear <skill>              Clear a manual namespace override
+  list                                     List discovered skills across scopes
+  enable <skill|namespace/*>               Enable a skill or all skills in a namespace
+  disable <skill|namespace/*>              Disable a skill or all skills in a namespace
+  resolve <skill> --keep active|disabled   Resolve an active/disabled conflict
+  namespace set <skill> <namespace>        Set a manual namespace override
+  namespace clear <skill>                  Clear a manual namespace override
 
 Options:
-  --scope <scope>                      Filter or target a specific scope
-  --namespace <namespace>              Filter skills by namespace
-  --json                               Output machine-readable JSON
-  -h, --help                           Show help
-  -v, --version                        Show version
+  --scope <scope>                          Filter or target a specific scope
+  --namespace <namespace>                  Filter or target skills by namespace
+  --keep <active|disabled>                 Conflict resolution strategy
+  --json                                   Output machine-readable JSON
+  -h, --help                               Show help
+  -v, --version                            Show version
 `;
 
 function parseFlags(args: readonly string[]): {
@@ -88,6 +97,19 @@ function formatSkillList(skills: readonly Skill[]): string {
   return `${lines.join('\n')}\n`;
 }
 
+function formatBatchSummary(batch: ToggleBatchResult, verb: string): string {
+  const lines: string[] = [
+    `${verb}: ${batch.succeeded.length} changed, ${batch.skipped.length} skipped, ${batch.conflicts.length} conflicts.`,
+  ];
+  for (const item of batch.succeeded) {
+    lines.push(`  [${item.action}] ${item.skillName}`);
+  }
+  for (const conflict of batch.conflicts) {
+    lines.push(`  [CONFLICT] ${conflict.skillName}: ${conflict.reason ?? 'conflict'}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 export async function runCli(
   argv: readonly string[],
   options: RunCliOptions = {},
@@ -138,6 +160,82 @@ export async function runCli(
       io.stdout(`${JSON.stringify({ skills: result.value }, null, 2)}\n`);
     } else {
       io.stdout(formatSkillList(result.value));
+    }
+    return 0;
+  }
+
+  if (command === 'enable' || command === 'disable') {
+    const target = positionals[1];
+    const targetOptions = scopeFilter !== undefined ? { scopeFilter } : {};
+    const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
+    const batchNamespace =
+      namespaceFilter ?? (isNamespaceWildcard ? target.slice(0, -2) : undefined);
+
+    if (batchNamespace !== undefined) {
+      const batchResult =
+        command === 'enable'
+          ? await service.enableNamespace(batchNamespace, targetOptions)
+          : await service.disableNamespace(batchNamespace, targetOptions);
+
+      if (!batchResult.ok) {
+        io.stderr(`Error [${batchResult.error.code}]: ${batchResult.error.message}\n`);
+        return 1;
+      }
+
+      if (asJson) {
+        io.stdout(`${JSON.stringify(batchResult.value, null, 2)}\n`);
+      } else {
+        io.stdout(formatBatchSummary(batchResult.value, command === 'enable' ? 'Enable' : 'Disable'));
+      }
+      return batchResult.value.conflicts.length > 0 ? 1 : 0;
+    }
+
+    if (target === undefined) {
+      io.stderr(`Usage: skillbase ${command} <skill|namespace/*> [--namespace <ns>] [--scope <scope>]\n`);
+      return 1;
+    }
+
+    const singleResult =
+      command === 'enable'
+        ? await service.enableSkill(target, targetOptions)
+        : await service.disableSkill(target, targetOptions);
+
+    if (!singleResult.ok) {
+      io.stderr(`Error [${singleResult.error.code}]: ${singleResult.error.message}\n`);
+      return 1;
+    }
+
+    if (asJson) {
+      io.stdout(`${JSON.stringify({ outcome: singleResult.value }, null, 2)}\n`);
+    } else if (singleResult.value.action === 'skipped') {
+      io.stdout(`Skipped ${singleResult.value.skillName}: ${singleResult.value.reason}.\n`);
+    } else {
+      io.stdout(`${singleResult.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${singleResult.value.skillName}.\n`);
+    }
+    return 0;
+  }
+
+  if (command === 'resolve') {
+    const skillName = positionals[1];
+    const keepRaw = typeof flags.keep === 'string' ? flags.keep : undefined;
+    if (skillName === undefined || (keepRaw !== 'active' && keepRaw !== 'disabled')) {
+      io.stderr('Usage: skillbase resolve <skill> --keep active|disabled [--scope <scope>]\n');
+      return 1;
+    }
+    const keep: ConflictResolution = keepRaw;
+    const result = await service.resolveConflict(skillName, keep, {
+      ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+    });
+    if (!result.ok) {
+      io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+      return 1;
+    }
+    if (asJson) {
+      io.stdout(`${JSON.stringify({ skill: result.value }, null, 2)}\n`);
+    } else {
+      io.stdout(
+        `Resolved conflict for ${result.value.name} (kept ${keep}; status: ${result.value.status}).\n`,
+      );
     }
     return 0;
   }

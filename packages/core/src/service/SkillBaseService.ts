@@ -4,6 +4,7 @@ import { AgentSkillsAdapter } from '../adapters/AgentSkillsAdapter.js';
 import type { HarnessAdapter, LockfileEntry } from '../adapters/HarnessAdapter.js';
 import { HarnessAdapterRegistry } from '../adapters/HarnessAdapter.js';
 import type {
+  ConflictResolution,
   DiscoverOptions,
   DomainError,
   Manifest,
@@ -11,6 +12,8 @@ import type {
   Scope,
   Skill,
   SkillStatus,
+  ToggleBatchResult,
+  ToggleOutcome,
 } from '../domain/types.js';
 import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
@@ -22,6 +25,7 @@ import {
   normalizeNamespace,
   resolveProvenance,
 } from '../provenance/ProvenanceResolver.js';
+import { SkillToggler } from '../toggle/SkillToggler.js';
 
 export interface SkillBaseServiceOptions {
   readonly fs?: FileSystem;
@@ -41,6 +45,7 @@ export class SkillBaseService {
   readonly cwd: string;
   readonly registry: HarnessAdapterRegistry;
   protected readonly manifestStore: ManifestStore;
+  protected readonly toggler: SkillToggler;
 
   constructor(options: SkillBaseServiceOptions = {}) {
     this.fs = options.fs ?? new NodeFileSystem();
@@ -49,6 +54,7 @@ export class SkillBaseService {
     this.registry =
       options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
     this.manifestStore = new ManifestStore(this.fs);
+    this.toggler = new SkillToggler(this.fs);
   }
 
   async listScopes(
@@ -220,6 +226,90 @@ export class SkillBaseService {
       return refreshed;
     }
     return ok(refreshed.value.skill);
+  }
+
+  async enableSkill(
+    skillName: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<ToggleOutcome, DomainError>> {
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+    return this.toggler.enableSkill(located.value.skill);
+  }
+
+  async disableSkill(
+    skillName: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<ToggleOutcome, DomainError>> {
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+    return this.toggler.disableSkill(located.value.skill);
+  }
+
+  async enableNamespace(
+    namespace: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<ToggleBatchResult, DomainError>> {
+    return this.toggleNamespace(namespace, 'enable', options);
+  }
+
+  async disableNamespace(
+    namespace: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<ToggleBatchResult, DomainError>> {
+    return this.toggleNamespace(namespace, 'disable', options);
+  }
+
+  async resolveConflict(
+    skillName: string,
+    keep: ConflictResolution,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<Skill, DomainError>> {
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+
+    const resolveResult = await this.toggler.resolveConflict(located.value.skill, keep);
+    if (!resolveResult.ok) {
+      return resolveResult;
+    }
+
+    const refreshed = await this.locateSkillAndScope(skillName, {
+      ...options,
+      scopeFilter: located.value.scope.id,
+    });
+    if (!refreshed.ok) {
+      return refreshed;
+    }
+    return ok(refreshed.value.skill);
+  }
+
+  private async toggleNamespace(
+    namespace: string,
+    mode: 'enable' | 'disable',
+    options: ScopeTargetOptions,
+  ): Promise<Result<ToggleBatchResult, DomainError>> {
+    const discovered = await this.discoverSkills({
+      ...options,
+      namespaceFilter: namespace,
+    });
+    if (!discovered.ok) {
+      return discovered;
+    }
+    if (discovered.value.length === 0) {
+      return err({
+        code: 'NamespaceNotFound',
+        message: `No skills found matching namespace "${namespace}".`,
+        details: { namespace },
+      });
+    }
+    const batch = await this.toggler.toggleBatch(discovered.value, mode);
+    return ok(batch);
   }
 
   protected async locateSkillAndScope(
