@@ -261,4 +261,36 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     // 8. Remove custom scope cleanly
     expect(execSkillbase(['scope', 'remove', 'team'], envOpts).exitCode).toBe(0);
   });
+
+  it('Given more than 120 skills producing >64 KB of JSON stdout over a pipe, when compiled CLI runs list --json, then output is never truncated before exit', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-large-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    const skillCount = 130;
+
+    await Promise.all(
+      Array.from({ length: skillCount }, async (_, idx) => {
+        const name = `skill-${String(idx).padStart(3, '0')}`;
+        const dir = path.join(repoDir, '.agents', 'skills', name);
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(
+          path.join(dir, 'SKILL.md'),
+          `---\nname: ${name}\ndescription: Large output pipe flush test skill number ${idx}\n---\n`,
+        );
+      }),
+    );
+
+    // Act
+    const res = execSkillbase(['list', '--scope', 'workspace', '--json'], {
+      cwd: repoDir,
+      homeDir,
+    });
+    const parsed = JSON.parse(res.stdout) as { skills: Array<{ name: string }> };
+
+    // Assert
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout.length).toBeGreaterThan(65536);
+    expect(parsed.skills).toHaveLength(skillCount);
+  });
 });

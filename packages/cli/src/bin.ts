@@ -22,4 +22,5 @@ const exitCode = await runCli(process.argv.slice(2), {
   launchTui,
   confirm: confirmInTerminal,
 });
-process.exit(exitCode);
+// Set exitCode instead of calling process.exit() so large piped stdout (>64 KB) flushes completely.
+process.exitCode = exitCode;

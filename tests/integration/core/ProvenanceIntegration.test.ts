@@ -20,30 +20,53 @@ afterEach(async () => {
 });
 
 describe('Provenance integration (real lockfile & manifest)', () => {
-  it('Given the repository skills-lock.json structure on disk, when discoverSkills and setNamespace run, then lockfile provenance and manifest overrides work end to end', async () => {
+  it('Given a real multi-author skills-lock.json on disk, when discoverSkills and setNamespace run, then lockfile provenance and manifest overrides work end to end', async () => {
     // Arrange
     const root = await createTempDir('skillbase-prov-int-');
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
 
-    const realLockfile = await fs.readFile(path.resolve('skills-lock.json'), 'utf8');
-    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
-    await fs.writeFile(path.join(repoDir, 'skills-lock.json'), realLockfile);
+    const lockfileFixture = JSON.stringify(
+      {
+        skills: {
+          'grill-me': {
+            source: 'mattpocock/skills',
+            sourceType: 'github',
+            skillPath: 'skills/productivity/grill-me/SKILL.md',
+          },
+          tdd: {
+            source: 'cursor/plugins',
+            sourceType: 'github',
+            skillPath: 'pstack/skills/tdd/SKILL.md',
+          },
+          'spec-driven-development': {
+            source: 'addyosmani/agent-skills',
+            sourceType: 'github',
+            skillPath: 'skills/spec-driven-development/SKILL.md',
+          },
+        },
+      },
+      null,
+      2,
+    );
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, 'skills-lock.json'), lockfileFixture);
     await fs.writeFile(
-      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
-      '---\nname: tdd\ndescription: Test-driven development\n---\n',
+      path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      '---\nname: grill-me\ndescription: Relentless interview\ndisable-model-invocation: true\n---\n',
     );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
 
     // Act
     const before = await service.discoverSkills({ scopeFilter: 'workspace' });
-    const overridden = await service.setNamespace('tdd', 'custom-team');
+    const overridden = await service.setNamespace('grill-me', 'custom-team');
     const manifestOnDisk = await fs.readFile(
       path.join(repoDir, '.agents', 'skillbase.json'),
       'utf8',
     );
-    const cleared = await service.clearNamespace('tdd');
+    const cleared = await service.clearNamespace('grill-me');
 
     // Assert
     expect(before.ok).toBe(true);
@@ -52,7 +75,7 @@ describe('Provenance integration (real lockfile & manifest)', () => {
       expect(before.value[0]?.namespaceSource).toBe('lockfile');
     }
     expect(overridden.ok).toBe(true);
-    expect(manifestOnDisk).toContain('"tdd": "custom-team"');
+    expect(manifestOnDisk).toContain('"grill-me": "custom-team"');
     expect(cleared.ok).toBe(true);
     if (cleared.ok) {
       expect(cleared.value.namespace).toBe('mattpocock/skills');
