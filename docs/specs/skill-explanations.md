@@ -36,8 +36,8 @@ Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md).
 - **CLI:** `skillbase setup-skill`, `skillbase explain <skill|namespace>`, `skillbase explain --status`, `skillbase explain --validate` (all with `--json` support).
 - **Ink TUI:** Press `Enter` or `i` to toggle an inline `DetailPane` for the selected skill or Namespace group. Stale skills show a `stale` badge.
 - **VS Code Extension:**
-  - Smart click on a skill opens a virtual Markdown preview (`skillbase:/...md`) of its **Skill Explanation** if stored, or falls back to raw `SKILL.md` if missing.
-  - Context menu provides **Open Raw SKILL.md** (`skillbase.openRawSkillFile`) on skills and **View Namespace Guide** (`skillbase.viewNamespaceGuide`) on Namespace groups.
-  - Hover tooltips show `explanation.summary` plus stale/missing notices.
-  - Automatically installs or updates the Companion Skill on activation when `skillbase.autoInstallCompanionSkill` is `true` (default), showing a brief notification only when installed or updated.
+  - Clicking a skill opens the interactive **Skill Inspector** `WebviewPanel` showing `summary`, `When to Use` (or `When the Agent Triggers This` for `model-only` skills), `How It Works`, `Produces`, `Task Group`, `External Writes`, `Platform Limits`, `Differences from Similar Skills`, and copyable `Examples`—or auto-defaults to `Raw SKILL.md` with a copyable `/skillbase-explain <skill>` banner when missing.
+  - Context menu provides **Open Raw SKILL.md** (`skillbase.openRawSkillFile`) on skills and **View Namespace Guide** (`skillbase.viewNamespaceGuide`) on Namespace groups (opening the interactive **Namespace Guide** with both **Skill Graph** and **Guide & Table** tabs).
+  - Hover tooltips show `explanation.summary` plus clickable command links and stale/missing notices.
+  - Automatically installs or updates bundled Companion Skills (`skillbase-explain` and `skillbase-graph`) on activation when `skillbase.autoInstallCompanionSkill` is `true` (default), showing a brief notification only when installed or updated.
   - `WorkspaceWatcher` watches `**/.agents/skillbase-explanations.json` for live refresh.

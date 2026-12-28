@@ -26,11 +26,13 @@ links to domain-specific GLOSSARY.md files (e.g., src/billing/GLOSSARY.md).
 | **Delete** | Explicit, confirmed removal of a skill's disk entry (OS Trash in VS Code; permanent removal in CLI; symlink entry only, never its target), its `skillbase.json` metadata, and its matching lockfile entry. Distinct from **Disable**, which moves files reversibly. |
 | **Invocation Mode** | How a skill can be triggered, derived from `SKILL.md` frontmatter booleans (`user-invocable` and `disable-model-invocation`): `both`, `user-only` (manual slash command), `model-only` (hidden from user), or `none`. |
 | **Invocation Filter** | A view or batch-action filter over **Invocation Mode**: `all`, `user-only`, `user-invocable`, or `model-invocable`. |
-| **Companion Skill** | The bundled user-invoked skill (`skillbase-explain`) installed globally at `~/.agents/skills/skillbase-explain/` that directs an agent harness to extract explanations into the **Explanation Store**. |
+| **Companion Skill** | A bundled user-invoked skill (`skillbase-explain` or `skillbase-graph`) installed globally at `~/.agents/skills/<name>/` that directs an agent harness to extract metadata into SkillBase's sidecar stores. |
 | **Explanation Store** | The deterministic sidecar file (`skillbase-explanations.json`) stored beside a scope's skills directory holding LLM-extracted **Skill Explanations** and **Namespace Guides**. |
-| **Skill Explanation** | Structured metadata for one skill in the **Explanation Store** (summary, produces, task group, external writes, platform limits, differences, examples, content hash, and timestamp). |
+| **Skill Explanation** | Structured metadata for one skill in the **Explanation Store** (summary, when to use, how it works, produces, task group, external writes, platform limits, differences, examples, content hash, and timestamp). |
 | **Namespace Guide** | Structured collection-level metadata for a **Namespace** in the **Explanation Store** (author display name, aliases, and suggested workflow). |
 | **Stale Explanation** | A **Skill Explanation** whose recorded `contentHash` no longer matches the current hash of the skill's `SKILL.md` (and `agents/openai.yaml` when present). |
+| **Skill Graph Store** | The deterministic sidecar file (`skillbase-graphs.json`) stored beside a scope's skills directory holding LLM-extracted **Skill Graphs** per **Namespace**. |
+| **Skill Graph** | A namespace-level mental-model graph defining semantic layout layers, skill nodes, evidence-backed typed edges (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`), playable walkthrough journeys, and a SHA-256 `sourceHash`. |
 
 ## Terms to Avoid
 
