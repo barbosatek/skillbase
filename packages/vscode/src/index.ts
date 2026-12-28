@@ -17,6 +17,7 @@ export type {
   StatusBarHandle,
   TreeDataProviderLike,
   TreeItemDescriptor,
+  TreeViewHandle,
   VsCodeHost,
 } from './vscodeApi.js';
 export { WorkspaceWatcher, type WorkspaceWatcherOptions } from './WorkspaceWatcher.js';

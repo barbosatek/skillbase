@@ -35,6 +35,11 @@
     },
     "commands": [
       {
+        "command": "skillbase.filterInvocation",
+        "title": "SkillBase: Filter by Invocation",
+        "icon": "$(filter)"
+      },
+      {
         "command": "skillbase.refresh",
         "title": "SkillBase: Refresh Skills",
         "icon": "$(refresh)"
@@ -89,6 +94,11 @@
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "skillbase.filterInvocation",
+          "when": "view == skillbase.skillsView",
+          "group": "navigation@0"
+        },
         {
           "command": "skillbase.groupByNamespace",
           "when": "view == skillbase.skillsView",

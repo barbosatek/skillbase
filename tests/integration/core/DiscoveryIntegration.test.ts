@@ -77,4 +77,49 @@ describe('Core discovery integration (real filesystem)', () => {
     expect(byName.get('linked-skill')?.isSymlink).toBe(true);
     expect(byName.get('linked-skill')?.description).toBe('Real relative symlink');
   });
+
+  it('Given real SKILL.md files with disable-model-invocation and user-invocable frontmatter, when filtering by invocationFilter, then only matching skills are returned', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-inv-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'slash-only'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'slash-only', 'SKILL.md'),
+      '---\nname: slash-only\ndisable-model-invocation: true\n---\n',
+    );
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'model-only'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'model-only', 'SKILL.md'),
+      '---\nname: model-only\nuser-invocable: false\n---\n',
+    );
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'both'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'both', 'SKILL.md'),
+      '---\nname: both\n---\n',
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+
+    // Act
+    const userOnly = await service.discoverSkills({
+      scopeFilter: 'workspace',
+      invocationFilter: 'user-only',
+    });
+    const userInvocable = await service.discoverSkills({
+      scopeFilter: 'workspace',
+      invocationFilter: 'user-invocable',
+    });
+
+    // Assert
+    expect(userOnly.ok).toBe(true);
+    if (userOnly.ok) {
+      expect(userOnly.value.map((s) => s.name)).toEqual(['slash-only']);
+    }
+    expect(userInvocable.ok).toBe(true);
+    if (userInvocable.ok) {
+      expect(userInvocable.value.map((s) => s.name)).toEqual(['both', 'slash-only']);
+    }
+  });
 });

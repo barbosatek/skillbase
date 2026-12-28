@@ -30,6 +30,8 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
   const openedPreviews: string[] = [];
   const inputQueue: Array<string | undefined> = [];
   const quickPickQueue: Array<string | undefined> = [];
+  const workspaceState = new Map<string, unknown>();
+  let treeViewDescription: string | undefined;
 
   let treeProvider: TreeDataProviderLike<SkillBaseTreeNode> | null = null;
   const statusBarState = {
@@ -44,7 +46,16 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     getWorkspaceRoots: () => workspaceRoots,
     registerTreeDataProvider: (_viewId, provider) => {
       treeProvider = provider as unknown as TreeDataProviderLike<SkillBaseTreeNode>;
-      return { dispose: () => {} };
+      return {
+        setDescription: (desc: string | undefined) => {
+          treeViewDescription = desc;
+        },
+        dispose: () => {},
+      };
+    },
+    getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
+    updateWorkspaceState: async <T,>(key: string, value: T) => {
+      workspaceState.set(key, value);
     },
     registerCommand: (id, handler) => {
       commands.set(id, handler);
@@ -160,6 +171,8 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     openedPreviews,
     inputQueue,
     quickPickQueue,
+    workspaceState,
+    getTreeViewDescription: () => treeViewDescription,
     getTreeProvider: () => treeProvider,
     setWorkspaceRoots: (next: readonly string[]) => {
       workspaceRoots = [...next];
@@ -435,5 +448,76 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
 
     sub.dispose();
     ext.dispose();
+  });
+
+  it('Given skills with mixed invocation modes, when filtering via skillbase.filterInvocation, then view description updates, workspaceState persists, Status Bar keeps total count, badges display, and group actions affect only filtered skills', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          internal: { source: 'poteto' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md':
+        '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/internal/SKILL.md':
+        '---\nname: internal\nuser-invocable: false\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    // Check inline invocation badges when filter is All
+    const allGroups = await ext.treeProvider.getChildren();
+    const potetoGroup = allGroups.find((g) => g.kind === 'group' && g.label === 'poteto')!;
+    const potetoChildren = await ext.treeProvider.getChildren(potetoGroup);
+    const internalItem = ext.treeProvider.getTreeItem(potetoChildren[0]!);
+    expect(internalItem.description).toContain('model-only');
+    expect(fake.getTreeViewDescription()).toBeUndefined();
+
+    // Act: select "User-only (manual slash commands)"
+    fake.quickPickQueue.push('User-only (manual slash commands)');
+    await fake.runCommand('skillbase.filterInvocation');
+
+    const filteredGroups = await ext.treeProvider.getChildren();
+    const mpGroup = filteredGroups.find(
+      (g) => g.kind === 'group' && g.label === 'mattpocock/skills',
+    )!;
+    const mpChildren = await ext.treeProvider.getChildren(mpGroup);
+    const grillItem = ext.treeProvider.getTreeItem(mpChildren[0]!);
+
+    // Disable visible group -> disables ONLY grill-me, leaves tdd active!
+    await fake.runCommand('skillbase.disableGroup', mpGroup);
+
+    // Assert
+    expect(fake.getTreeViewDescription()).toBe('Filter: User-only');
+    expect(fake.workspaceState.get('skillbase.invocationFilter')).toBe('user-only');
+    // Status bar still shows total active skills (tdd + internal = 2 active)
+    expect(fake.statusBarState.text).toBe('$(extensions) Skills: 2 active');
+    expect(filteredGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
+      'mattpocock/skills',
+    ]);
+    expect(mpChildren).toHaveLength(1);
+    expect(grillItem.label).toBe('grill-me');
+    expect(grillItem.description).toContain('user-only');
+    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+
+    // Reload extension -> restores persisted filter from workspaceState
+    ext.dispose();
+    const reloaded = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await reloaded.refresh();
+    expect(reloaded.treeProvider.getInvocationFilter()).toBe('user-only');
+    expect(fake.getTreeViewDescription()).toBe('Filter: User-only');
+
+    // Reset filter back to All
+    fake.quickPickQueue.push('All skills');
+    await fake.runCommand('skillbase.filterInvocation');
+    expect(fake.getTreeViewDescription()).toBeUndefined();
+    reloaded.dispose();
   });
 });

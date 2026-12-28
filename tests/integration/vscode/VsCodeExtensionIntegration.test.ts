@@ -33,7 +33,9 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
 
   const host: VsCodeHost = {
     getWorkspaceRoots: () => [workspaceRoot],
-    registerTreeDataProvider: () => ({ dispose: () => {} }),
+    registerTreeDataProvider: () => ({ setDescription: () => {}, dispose: () => {} }),
+    getWorkspaceState: () => undefined,
+    updateWorkspaceState: async () => {},
     registerCommand: (id, handler) => {
       commands.set(id, handler);
       return { dispose: () => commands.delete(id) };

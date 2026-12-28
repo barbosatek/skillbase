@@ -1,4 +1,10 @@
-import type { ConflictResolution, Skill, SkillBaseService } from '@skillbase/core';
+import {
+  isInvocationFilter,
+  type ConflictResolution,
+  type InvocationFilter,
+  type Skill,
+  type SkillBaseService,
+} from '@skillbase/core';
 import {
   SkillTreeDataProvider,
   type GroupTreeNode,
@@ -19,6 +25,28 @@ export interface ActivateExtensionOptions {
   readonly debounceMs?: number;
 }
 
+const INVOCATION_FILTER_STATE_KEY = 'skillbase.invocationFilter';
+
+const INVOCATION_PICK_LABELS: Readonly<Record<string, InvocationFilter>> = {
+  'All skills': 'all',
+  'User-only (manual slash commands)': 'user-only',
+  'User-invocable (exclude model-only)': 'user-invocable',
+  'Model-invocable (auto-triggered)': 'model-invocable',
+};
+
+function formatViewFilterDescription(filter: InvocationFilter): string | undefined {
+  switch (filter) {
+    case 'all':
+      return undefined;
+    case 'user-only':
+      return 'Filter: User-only';
+    case 'user-invocable':
+      return 'Filter: User-invocable';
+    case 'model-invocable':
+      return 'Filter: Model-invocable';
+  }
+}
+
 function isSkillNode(arg: unknown): arg is SkillTreeNode {
   return typeof arg === 'object' && arg !== null && (arg as { kind?: unknown }).kind === 'skill';
 }
@@ -35,7 +63,11 @@ export function activateSkillBaseExtension(
   const disposables: Disposable[] = [];
   const getRoots = () => host.getWorkspaceRoots();
 
-  const treeProvider = new SkillTreeDataProvider(service, getRoots);
+  const savedFilterRaw = host.getWorkspaceState<string>(INVOCATION_FILTER_STATE_KEY);
+  const initialFilter: InvocationFilter =
+    savedFilterRaw !== undefined && isInvocationFilter(savedFilterRaw) ? savedFilterRaw : 'all';
+
+  const treeProvider = new SkillTreeDataProvider(service, getRoots, initialFilter);
   const statusBar = new StatusBarController(host.createStatusBarItem('skillbase.refresh'));
 
   const refresh = async (): Promise<void> => {
@@ -69,14 +101,32 @@ export function activateSkillBaseExtension(
     return chosen !== undefined ? labelMap.get(chosen) : undefined;
   };
 
-  disposables.push(
-    host.registerTreeDataProvider<SkillBaseTreeNode>('skillbase.skillsView', treeProvider),
-    statusBar,
+  const treeView = host.registerTreeDataProvider<SkillBaseTreeNode>(
+    'skillbase.skillsView',
+    treeProvider,
   );
+  treeView.setDescription(formatViewFilterDescription(initialFilter));
+  disposables.push(treeView, statusBar);
 
   disposables.push(
     host.registerCommand('skillbase.refresh', async () => {
       await refresh();
+    }),
+
+    host.registerCommand('skillbase.filterInvocation', async () => {
+      const choice = await host.showQuickPick(Object.keys(INVOCATION_PICK_LABELS), {
+        placeHolder: 'Filter skills by invocation mode',
+      });
+      if (choice === undefined) {
+        return;
+      }
+      const nextFilter = INVOCATION_PICK_LABELS[choice];
+      if (nextFilter === undefined) {
+        return;
+      }
+      treeProvider.setInvocationFilter(nextFilter);
+      treeView.setDescription(formatViewFilterDescription(nextFilter));
+      await host.updateWorkspaceState(INVOCATION_FILTER_STATE_KEY, nextFilter);
     }),
 
     host.registerCommand('skillbase.groupByNamespace', () => {
@@ -135,7 +185,11 @@ export function activateSkillBaseExtension(
         return;
       }
       const workspaceRoots = getRoots();
-      const targetOpts = workspaceRoots.length > 0 ? { workspaceRoots } : {};
+      const invocationFilter = treeProvider.getInvocationFilter();
+      const targetOpts = {
+        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+        ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
+      };
       const result =
         arg.groupType === 'namespace'
           ? await service.enableNamespace(arg.groupKey, targetOpts)
@@ -160,7 +214,11 @@ export function activateSkillBaseExtension(
         return;
       }
       const workspaceRoots = getRoots();
-      const targetOpts = workspaceRoots.length > 0 ? { workspaceRoots } : {};
+      const invocationFilter = treeProvider.getInvocationFilter();
+      const targetOpts = {
+        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+        ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
+      };
       const result =
         arg.groupType === 'namespace'
           ? await service.disableNamespace(arg.groupKey, targetOpts)

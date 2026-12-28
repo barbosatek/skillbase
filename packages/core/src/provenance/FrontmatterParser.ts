@@ -3,6 +3,8 @@ export interface SkillFrontmatter {
   readonly description: string | null;
   readonly author: string | null;
   readonly source: string | null;
+  readonly userInvocable: boolean;
+  readonly disableModelInvocation: boolean;
 }
 
 function unquote(value: string): string {
@@ -17,15 +19,35 @@ function unquote(value: string): string {
   return trimmed;
 }
 
+function parseBoolean(value: string): boolean | null {
+  const lower = value.trim().toLowerCase();
+  if (lower === 'true') {
+    return true;
+  }
+  if (lower === 'false') {
+    return false;
+  }
+  return null;
+}
+
 export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
+  const defaults: SkillFrontmatter = {
+    name: null,
+    description: null,
+    author: null,
+    source: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+  };
+
   const normalized = markdown.replace(/\r\n/g, '\n');
   if (!normalized.startsWith('---\n')) {
-    return { name: null, description: null, author: null, source: null };
+    return defaults;
   }
 
   const endIdx = normalized.indexOf('\n---', 4);
   if (endIdx === -1) {
-    return { name: null, description: null, author: null, source: null };
+    return defaults;
   }
 
   const block = normalized.slice(4, endIdx);
@@ -35,6 +57,8 @@ export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
   let description: string | null = null;
   let author: string | null = null;
   let source: string | null = null;
+  let userInvocable = true;
+  let disableModelInvocation = false;
   let inMetadata = false;
 
   for (const rawLine of lines) {
@@ -70,6 +94,16 @@ export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
         author = value;
       } else if (key === 'source') {
         source = value;
+      } else if (key === 'user-invocable') {
+        const parsed = parseBoolean(value);
+        if (parsed !== null) {
+          userInvocable = parsed;
+        }
+      } else if (key === 'disable-model-invocation') {
+        const parsed = parseBoolean(value);
+        if (parsed !== null) {
+          disableModelInvocation = parsed;
+        }
       }
     } else if (inMetadata) {
       const colonIdx = rawLine.indexOf(':');
@@ -89,5 +123,12 @@ export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
     }
   }
 
-  return { name, description, author, source };
+  return {
+    name,
+    description,
+    author,
+    source,
+    userInvocable,
+    disableModelInvocation,
+  };
 }

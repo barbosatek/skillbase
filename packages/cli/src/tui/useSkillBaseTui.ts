@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Skill, SkillBaseService, SkillSetSummary } from '@skillbase/core';
-import { buildTuiRows, type TuiGroupMode, type TuiRow } from './tuiModel.js';
+import {
+  INVOCATION_FILTERS,
+  type InvocationFilter,
+  type Skill,
+  type SkillBaseService,
+  type SkillSetSummary,
+} from '@skillbase/core';
+import {
+  buildTuiRows,
+  formatInvocationFilterLabel,
+  type TuiGroupMode,
+  type TuiRow,
+} from './tuiModel.js';
 
 export interface TuiState {
   readonly loading: boolean;
@@ -8,6 +19,7 @@ export interface TuiState {
   readonly sets: readonly SkillSetSummary[];
   readonly rows: readonly TuiRow[];
   readonly groupMode: TuiGroupMode;
+  readonly invocationFilter: InvocationFilter;
   readonly selectedIndex: number;
   readonly searchQuery: string;
   readonly isSearching: boolean;
@@ -16,6 +28,7 @@ export interface TuiState {
   readonly moveSelection: (delta: number) => void;
   readonly setGroupMode: (mode: TuiGroupMode) => void;
   readonly cycleGroupMode: () => void;
+  readonly cycleInvocationFilter: () => void;
   readonly enterSearch: () => void;
   readonly exitSearch: () => void;
   readonly updateSearchQuery: (updater: (prev: string) => string) => void;
@@ -30,6 +43,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const [skills, setSkills] = useState<readonly Skill[]>([]);
   const [sets, setSets] = useState<readonly SkillSetSummary[]>([]);
   const [groupMode, setGroupModeState] = useState<TuiGroupMode>('namespace');
+  const [invocationFilter, setInvocationFilter] = useState<InvocationFilter>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -76,8 +90,8 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   }, [loadData]);
 
   const rows = useMemo(
-    () => buildTuiRows(skills, sets, groupMode, searchQuery),
-    [skills, sets, groupMode, searchQuery],
+    () => buildTuiRows(skills, sets, groupMode, searchQuery, invocationFilter),
+    [skills, sets, groupMode, searchQuery, invocationFilter],
   );
 
   const clampedIndex =
@@ -114,6 +128,17 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       const idx = GROUP_ORDER.indexOf(prev);
       const next = GROUP_ORDER[(idx + 1) % GROUP_ORDER.length]!;
       setStatusMessage(`Grouped by ${next}.`);
+      setIsError(false);
+      return next;
+    });
+    setSelectedIndex(0);
+  }, []);
+
+  const cycleInvocationFilter = useCallback(() => {
+    setInvocationFilter((prev) => {
+      const idx = INVOCATION_FILTERS.indexOf(prev);
+      const next = INVOCATION_FILTERS[(idx + 1) % INVOCATION_FILTERS.length]!;
+      setStatusMessage(`Filter: ${formatInvocationFilterLabel(next)}.`);
       setIsError(false);
       return next;
     });
@@ -174,9 +199,10 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     // Group row toggle
     if (row.groupType === 'namespace') {
       const shouldDisable = row.enabledCount > 0;
+      const filterOpts = invocationFilter !== 'all' ? { invocationFilter } : {};
       const result = shouldDisable
-        ? await service.disableNamespace(row.groupKey)
-        : await service.enableNamespace(row.groupKey);
+        ? await service.disableNamespace(row.groupKey, filterOpts)
+        : await service.enableNamespace(row.groupKey, filterOpts);
       if (!mountedRef.current) {
         return;
       }
@@ -195,9 +221,10 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
 
     if (row.groupType === 'set' && row.groupKey !== '(no set)') {
       const shouldDisable = row.enabledCount > 0;
+      const filterOpts = invocationFilter !== 'all' ? { invocationFilter } : {};
       const result = shouldDisable
-        ? await service.disableSet(row.groupKey)
-        : await service.enableSet(row.groupKey);
+        ? await service.disableSet(row.groupKey, filterOpts)
+        : await service.enableSet(row.groupKey, filterOpts);
       if (!mountedRef.current) {
         return;
       }
@@ -216,7 +243,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
 
     setStatusMessage('Select an individual skill to toggle within a scope.');
     setIsError(false);
-  }, [clampedIndex, loadData, rows, service]);
+  }, [clampedIndex, invocationFilter, loadData, rows, service]);
 
   const refresh = useCallback(async () => {
     setStatusMessage('Refreshed skills.');
@@ -230,6 +257,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     sets,
     rows,
     groupMode,
+    invocationFilter,
     selectedIndex: clampedIndex,
     searchQuery,
     isSearching,
@@ -238,6 +266,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     moveSelection,
     setGroupMode,
     cycleGroupMode,
+    cycleInvocationFilter,
     enterSearch,
     exitSearch,
     updateSearchQuery,

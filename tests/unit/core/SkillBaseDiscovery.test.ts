@@ -35,6 +35,8 @@ describe('FrontmatterParser', () => {
       description: 'Test-driven development',
       author: 'mattpocock',
       source: 'mattpocock/skills',
+      userInvocable: true,
+      disableModelInvocation: false,
     });
   });
 
@@ -51,6 +53,8 @@ describe('FrontmatterParser', () => {
       description: null,
       author: null,
       source: null,
+      userInvocable: true,
+      disableModelInvocation: false,
     });
   });
 
@@ -67,6 +71,8 @@ describe('FrontmatterParser', () => {
       description: null,
       author: null,
       source: null,
+      userInvocable: true,
+      disableModelInvocation: false,
     });
   });
 

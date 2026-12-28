@@ -185,4 +185,61 @@ describe('Interactive Ink TUI', () => {
     expect(nonTtyCode).toBe(0);
     expect(nonTtyOut).toContain('Usage: skillbase');
   });
+
+  it('Given skills with mixed invocation modes, when pressing f in the TUI, then filter cycles, badges display, empty groups hide, and group Space toggles only visible filtered skills', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          internal: { source: 'poteto' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md':
+        '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/internal/SKILL.md':
+        '---\nname: internal\nuser-invocable: false\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const instance = render(<App service={service} />);
+    await flushUi();
+
+    // Initial frame shows concise badges for non-default modes and Filter: All
+    const initialFrame = instance.lastFrame() ?? '';
+    expect(initialFrame).toContain('user-only');
+    expect(initialFrame).toContain('model-only');
+    expect(initialFrame).toContain('poteto');
+
+    // Act: press 'f' -> User-only (hides 'poteto' group and 'tdd')
+    instance.stdin.write('f');
+    await flushUi();
+    const userOnlyFrame = instance.lastFrame() ?? '';
+    expect(userOnlyFrame).toContain('Filter: User-only');
+    expect(userOnlyFrame).toContain('grill-me');
+    expect(userOnlyFrame).not.toContain('poteto');
+    expect(userOnlyFrame).not.toContain('tdd');
+
+    // Row 0 is mattpocock/skills group header -> press Space -> disables ONLY grill-me, leaves tdd active!
+    instance.stdin.write(' ');
+    await flushUi();
+    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+
+    // Cycle through remaining modes: User-invocable -> Model-invocable -> All
+    instance.stdin.write('f');
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Filter: User-invocable');
+
+    instance.stdin.write('f');
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Filter: Model-invocable');
+
+    instance.stdin.write('f');
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Filter: All');
+
+    instance.unmount();
+  });
 });

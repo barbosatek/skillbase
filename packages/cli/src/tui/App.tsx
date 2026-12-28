@@ -83,6 +83,11 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (input === 'f') {
+      tui.cycleInvocationFilter();
+      return;
+    }
+
     if (input === 'r') {
       void tui.refresh();
     }
@@ -108,6 +113,7 @@ export function App(props: AppProps): React.ReactElement {
         disabledCount={disabledCount}
         conflictCount={conflictCount}
         groupMode={tui.groupMode}
+        invocationFilter={tui.invocationFilter}
       />
       <FilterBar query={tui.searchQuery} isSearching={tui.isSearching} />
       <Box flexDirection="column" marginTop={1}>

@@ -80,7 +80,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     await fs.mkdir(path.join(repoDir, 'vendor', 'grill-me-src'), { recursive: true });
     await fs.writeFile(
       path.join(repoDir, 'vendor', 'grill-me-src', 'SKILL.md'),
-      '---\nname: grill-me\ndescription: Symlinked grill-me\n---\n',
+      '---\nname: grill-me\ndescription: Symlinked grill-me\ndisable-model-invocation: true\n---\n',
     );
     await fs.symlink(
       path.join('..', '..', 'vendor', 'grill-me-src'),
@@ -135,6 +135,16 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(potetoSkill?.namespaceSource).toBe('frontmatter');
     expect(listed.some((s) => s.scopeKind === 'nested' && s.name === 'ui-lint')).toBe(true);
     expect(listed.some((s) => s.scopeKind === 'custom' && s.name === 'shared-review')).toBe(true);
+
+    // 1b. Filter by --invocation user-only returns only grill-me
+    const userOnlyList = execSkillbase(['list', '--invocation', 'user-only', '--json'], envOpts);
+    expect(userOnlyList.exitCode).toBe(0);
+    const userOnlySkills = (
+      JSON.parse(userOnlyList.stdout) as { skills: Array<{ name: string; invocationMode: string }> }
+    ).skills;
+    expect(userOnlySkills).toEqual([
+      expect.objectContaining({ name: 'grill-me', invocationMode: 'user-only' }),
+    ]);
 
     // 2. Disable entire mattpocock/* namespace and verify relative symlink still reads cleanly in disabled dir
     const disNs = execSkillbase(['disable', 'mattpocock/*', '--scope', 'workspace'], envOpts);

@@ -10,6 +10,7 @@ import type {
   DomainError,
   GitIgnoreMode,
   GitIgnoreResult,
+  InvocationFilter,
   Manifest,
   Result,
   Scope,
@@ -20,7 +21,12 @@ import type {
   ToggleBatchResult,
   ToggleOutcome,
 } from '../domain/types.js';
-import { err, ok } from '../domain/types.js';
+import {
+  deriveInvocationMode,
+  err,
+  matchesInvocationFilter,
+  ok,
+} from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
@@ -45,6 +51,7 @@ export interface ScopeTargetOptions {
   readonly scopeFilter?: string;
   readonly workspaceRoots?: readonly string[];
   readonly includeNested?: boolean;
+  readonly invocationFilter?: InvocationFilter;
 }
 
 function computeSetStatus(
@@ -170,6 +177,12 @@ export class SkillBaseService {
         return false;
       }
       if (options.setFilter !== undefined && !skill.sets.includes(options.setFilter)) {
+        return false;
+      }
+      if (
+        options.invocationFilter !== undefined &&
+        !matchesInvocationFilter(skill, options.invocationFilter)
+      ) {
         return false;
       }
       return true;
@@ -885,6 +898,8 @@ export class SkillBaseService {
         description: null,
         author: null,
         source: null,
+        userInvocable: true,
+        disableModelInvocation: false,
       };
       if (await this.fs.exists(skillFilePath)) {
         try {
@@ -917,6 +932,12 @@ export class SkillBaseService {
         harnessId: scope.harnessId,
         namespace: provenance.namespace,
         namespaceSource: provenance.source,
+        userInvocable: frontmatter.userInvocable,
+        disableModelInvocation: frontmatter.disableModelInvocation,
+        invocationMode: deriveInvocationMode(
+          frontmatter.userInvocable,
+          frontmatter.disableModelInvocation,
+        ),
         sets: memberSets,
         activePath,
         disabledPath,

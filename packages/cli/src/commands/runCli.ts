@@ -1,6 +1,9 @@
 import {
+  INVOCATION_FILTERS,
+  isInvocationFilter,
   SkillBaseService,
   type ConflictResolution,
+  type InvocationFilter,
   type Skill,
   type SkillSetSummary,
   type ToggleBatchResult,
@@ -39,6 +42,7 @@ Options:
   --scope <scope>                          Filter or target a specific scope
   --namespace <namespace>                  Filter or target skills by namespace
   --set <name>                             Filter or target skills by skill set
+  --invocation <mode>                      Filter by invocation (all|user-only|user-invocable|model-invocable)
   --keep <active|disabled>                 Conflict resolution strategy
   --local                                  Write gitignore entry to .git/info/exclude
   --json                                   Output machine-readable JSON
@@ -101,6 +105,9 @@ function formatSkillList(skills: readonly Skill[]): string {
     const ns = skill.namespace ?? 'unassigned';
     const badge = formatStatusBadge(skill.status);
     const extras: string[] = [];
+    if (skill.invocationMode !== 'both') {
+      extras.push(skill.invocationMode);
+    }
     if (skill.sets.length > 0) {
       extras.push(`sets: ${skill.sets.join(', ')}`);
     }
@@ -177,7 +184,21 @@ export async function runCli(
   const scopeFilter = typeof flags.scope === 'string' ? flags.scope : undefined;
   const namespaceFilter = typeof flags.namespace === 'string' ? flags.namespace : undefined;
   const setFilter = typeof flags.set === 'string' ? flags.set : undefined;
-  const targetOptions = scopeFilter !== undefined ? { scopeFilter } : {};
+  let invocationFilter: InvocationFilter | undefined;
+  if (flags.invocation !== undefined) {
+    if (typeof flags.invocation !== 'string' || !isInvocationFilter(flags.invocation)) {
+      io.stderr(
+        `Error [InvalidArgument]: Invalid --invocation value "${String(flags.invocation)}". Expected one of: ${INVOCATION_FILTERS.join(', ')}.\n`,
+      );
+      return 1;
+    }
+    invocationFilter = flags.invocation;
+  }
+
+  const targetOptions = {
+    ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+    ...(invocationFilter !== undefined ? { invocationFilter } : {}),
+  };
 
   if (command === 'list' || command === 'ls') {
     const result = await service.discoverSkills({

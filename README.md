@@ -31,12 +31,12 @@ pnpm test:e2e     # Runs isolated E2E tests against compiled CLI binary
 # Launch the interactive Ink TUI (in a TTY)
 skillbase
 
-# List skills across all scopes with resolved namespaces and shadowing
+# List skills across all scopes with resolved namespaces, invocation modes, and shadowing
 skillbase list
-skillbase list --namespace mattpocock --json
+skillbase list --namespace mattpocock --invocation user-only --json
 
 # Toggle individual skills, whole namespaces, or custom skill sets
-skillbase disable mattpocock/*
+skillbase disable mattpocock/* --invocation user-only
 skillbase enable tdd --scope workspace
 skillbase resolve tdd --keep active
 

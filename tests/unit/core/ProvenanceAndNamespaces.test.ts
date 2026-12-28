@@ -39,7 +39,14 @@ describe('ProvenanceResolver', () => {
       namespaces: { a: 'custom-owner' },
       sets: {},
     };
-    const frontmatter = { name: null, description: null, author: 'poteto', source: null };
+    const frontmatter = {
+      name: null,
+      description: null,
+      author: 'poteto',
+      source: null,
+      userInvocable: true,
+      disableModelInvocation: false,
+    };
 
     // Act
     const fromManifest = resolveProvenance({
@@ -64,7 +71,14 @@ describe('ProvenanceResolver', () => {
       skillName: 'd',
       manifest,
       lockfileEntries,
-      frontmatter: { name: null, description: null, author: null, source: null },
+      frontmatter: {
+        name: null,
+        description: null,
+        author: null,
+        source: null,
+        userInvocable: true,
+        disableModelInvocation: false,
+      },
     });
 
     // Assert

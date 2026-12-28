@@ -1,4 +1,10 @@
-import type { Skill, SkillBaseService, SkillSetSummary } from '@skillbase/core';
+import {
+  matchesInvocationFilter,
+  type InvocationFilter,
+  type Skill,
+  type SkillBaseService,
+  type SkillSetSummary,
+} from '@skillbase/core';
 import type {
   Disposable,
   TreeDataProviderLike,
@@ -28,6 +34,7 @@ function isSentinelGroup(key: string): boolean {
 
 export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTreeNode> {
   private groupMode: TreeGroupMode = 'namespace';
+  private invocationFilter: InvocationFilter;
   private skills: readonly Skill[] = [];
   private sets: readonly SkillSetSummary[] = [];
   private readonly listeners = new Set<() => void>();
@@ -35,7 +42,10 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
   constructor(
     private readonly service: SkillBaseService,
     private readonly getWorkspaceRoots: () => readonly string[],
-  ) {}
+    initialInvocationFilter: InvocationFilter = 'all',
+  ) {
+    this.invocationFilter = initialInvocationFilter;
+  }
 
   getGroupMode(): TreeGroupMode {
     return this.groupMode;
@@ -46,6 +56,18 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       return;
     }
     this.groupMode = mode;
+    this.notify();
+  }
+
+  getInvocationFilter(): InvocationFilter {
+    return this.invocationFilter;
+  }
+
+  setInvocationFilter(filter: InvocationFilter): void {
+    if (this.invocationFilter === filter) {
+      return;
+    }
+    this.invocationFilter = filter;
     this.notify();
   }
 
@@ -139,6 +161,9 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
           : 'warning';
 
     const descParts: string[] = [skill.scopeLabel];
+    if (skill.invocationMode !== 'both') {
+      descParts.push(skill.invocationMode);
+    }
     if (skill.sets.length > 0) {
       descParts.push(`sets: ${skill.sets.join(', ')}`);
     }
@@ -153,6 +178,9 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       `${skill.namespace ?? 'unassigned'}/${skill.name} [${skill.status}]`,
       `Scope: ${skill.scopeLabel}`,
     ];
+    if (skill.invocationMode !== 'both') {
+      tooltipLines.push(`Invocation: ${skill.invocationMode}`);
+    }
     if (skill.description !== null) {
       tooltipLines.push(skill.description);
     }
@@ -181,16 +209,20 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
 
   private buildRootGroups(): readonly GroupTreeNode[] {
     const groups = new Map<string, Skill[]>();
+    const visibleSkills =
+      this.invocationFilter === 'all'
+        ? this.skills
+        : this.skills.filter((skill) => matchesInvocationFilter(skill, this.invocationFilter));
 
     if (this.groupMode === 'namespace') {
-      for (const skill of this.skills) {
+      for (const skill of visibleSkills) {
         const key = skill.namespace ?? 'unassigned';
         const list = groups.get(key) ?? [];
         list.push(skill);
         groups.set(key, list);
       }
     } else if (this.groupMode === 'scope') {
-      for (const skill of this.skills) {
+      for (const skill of visibleSkills) {
         const key = skill.scopeLabel;
         const list = groups.get(key) ?? [];
         list.push(skill);
@@ -202,7 +234,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
           groups.set(setSummary.name, []);
         }
       }
-      for (const skill of this.skills) {
+      for (const skill of visibleSkills) {
         if (skill.sets.length === 0) {
           const list = groups.get('(no set)') ?? [];
           list.push(skill);
@@ -212,6 +244,13 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
             const list = groups.get(setName) ?? [];
             list.push(skill);
             groups.set(setName, list);
+          }
+        }
+      }
+      if (this.invocationFilter !== 'all') {
+        for (const [key, list] of groups.entries()) {
+          if (list.length === 0) {
+            groups.delete(key);
           }
         }
       }

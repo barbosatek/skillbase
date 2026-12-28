@@ -23,6 +23,8 @@ links to domain-specific GLOSSARY.md files (e.g., src/billing/GLOSSARY.md).
 | **Disabled Directory** | The sibling folder (`<skills-dir>-disabled`, for example, `.agents/skills-disabled/`) where disabled skills are moved at the same directory depth as active skills. |
 | **Shadowed Skill** | A skill whose name also exists in a higher-precedence scope (for example, a workspace or nested skill shadowing a global skill). |
 | **Conflict** | A state where the same skill name exists simultaneously in both the active skills directory and the disabled directory. |
+| **Invocation Mode** | How a skill can be triggered, derived from `SKILL.md` frontmatter booleans (`user-invocable` and `disable-model-invocation`): `both`, `user-only` (manual slash command), `model-only` (hidden from user), or `none`. |
+| **Invocation Filter** | A view or batch-action filter over **Invocation Mode**: `all`, `user-only`, `user-invocable`, or `model-invocable`. |
 
 ## Terms to Avoid
 

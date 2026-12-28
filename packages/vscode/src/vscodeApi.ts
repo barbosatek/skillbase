@@ -23,6 +23,10 @@ export interface TreeDataProviderLike<TNode> {
   getTreeItem(element: TNode): TreeItemDescriptor;
 }
 
+export interface TreeViewHandle extends Disposable {
+  setDescription(description: string | undefined): void;
+}
+
 export interface StatusBarHandle extends Disposable {
   setText(text: string): void;
   setTooltip(tooltip: string): void;
@@ -41,7 +45,9 @@ export interface VsCodeHost {
   registerTreeDataProvider<TNode>(
     viewId: string,
     provider: TreeDataProviderLike<TNode>,
-  ): Disposable;
+  ): TreeViewHandle;
+  getWorkspaceState<T>(key: string): T | undefined;
+  updateWorkspaceState<T>(key: string, value: T): Promise<void>;
   registerCommand(commandId: string, handler: (...args: unknown[]) => unknown): Disposable;
   createStatusBarItem(commandId: string): StatusBarHandle;
   createFileSystemWatcher(globPattern: string): FileSystemWatcherHandle;

@@ -6,7 +6,7 @@ import { createRealVsCodeHost } from './vscodeRuntime.js';
 let activeHandle: SkillBaseExtensionHandle | null = null;
 
 export function activate(context?: vscode.ExtensionContext): void {
-  const host = createRealVsCodeHost();
+  const host = createRealVsCodeHost(context);
   const roots = host.getWorkspaceRoots();
   const service = new SkillBaseService({
     ...(roots[0] !== undefined ? { cwd: roots[0] } : {}),

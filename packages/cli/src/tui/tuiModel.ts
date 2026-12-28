@@ -1,4 +1,22 @@
-import type { Skill, SkillSetSummary } from '@skillbase/core';
+import {
+  matchesInvocationFilter,
+  type InvocationFilter,
+  type Skill,
+  type SkillSetSummary,
+} from '@skillbase/core';
+
+export function formatInvocationFilterLabel(filter: InvocationFilter): string {
+  switch (filter) {
+    case 'all':
+      return 'All';
+    case 'user-only':
+      return 'User-only';
+    case 'user-invocable':
+      return 'User-invocable';
+    case 'model-invocable':
+      return 'Model-invocable';
+  }
+}
 
 export type TuiGroupMode = 'namespace' | 'set' | 'scope';
 
@@ -106,8 +124,13 @@ export function buildTuiRows(
   sets: readonly SkillSetSummary[],
   groupMode: TuiGroupMode,
   query: string,
+  invocationFilter: InvocationFilter = 'all',
 ): readonly TuiRow[] {
-  const filtered = filterSkills(skills, query);
+  const invocationMatched =
+    invocationFilter === 'all'
+      ? skills
+      : skills.filter((skill) => matchesInvocationFilter(skill, invocationFilter));
+  const filtered = filterSkills(invocationMatched, query);
   const groups = new Map<string, { label: string; skills: Skill[] }>();
 
   if (groupMode === 'namespace') {
@@ -163,8 +186,8 @@ export function buildTuiRows(
     }
   }
 
-  // Drop empty sets if a search query is active
-  if (query.trim().length > 0) {
+  // Drop empty sets if a search query or invocation filter is active
+  if (query.trim().length > 0 || invocationFilter !== 'all') {
     for (const [key, value] of groups.entries()) {
       if (value.skills.length === 0) {
         groups.delete(key);

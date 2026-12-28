@@ -28,6 +28,9 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
     skill.status === 'enabled' ? 'green' : skill.status === 'disabled' ? 'gray' : 'yellow';
 
   const badges: string[] = [skill.scopeLabel];
+  if (skill.invocationMode !== 'both') {
+    badges.push(skill.invocationMode);
+  }
   if (skill.sets.length > 0) {
     badges.push(`sets:${skill.sets.join(',')}`);
   }

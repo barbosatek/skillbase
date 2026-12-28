@@ -2,6 +2,53 @@ export type ScopeKind = 'global' | 'workspace' | 'nested' | 'custom';
 
 export type SkillStatus = 'enabled' | 'disabled' | 'conflict';
 
+export type InvocationMode = 'both' | 'user-only' | 'model-only' | 'none';
+
+export type InvocationFilter = 'all' | 'user-only' | 'user-invocable' | 'model-invocable';
+
+export const INVOCATION_FILTERS: readonly InvocationFilter[] = [
+  'all',
+  'user-only',
+  'user-invocable',
+  'model-invocable',
+];
+
+export function isInvocationFilter(value: string): value is InvocationFilter {
+  return (INVOCATION_FILTERS as readonly string[]).includes(value);
+}
+
+export function deriveInvocationMode(
+  userInvocable: boolean,
+  disableModelInvocation: boolean,
+): InvocationMode {
+  if (userInvocable && disableModelInvocation) {
+    return 'user-only';
+  }
+  if (!userInvocable && !disableModelInvocation) {
+    return 'model-only';
+  }
+  if (userInvocable && !disableModelInvocation) {
+    return 'both';
+  }
+  return 'none';
+}
+
+export function matchesInvocationFilter(
+  skill: { readonly userInvocable: boolean; readonly disableModelInvocation: boolean },
+  filter: InvocationFilter,
+): boolean {
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'user-only':
+      return skill.userInvocable && skill.disableModelInvocation;
+    case 'user-invocable':
+      return skill.userInvocable;
+    case 'model-invocable':
+      return !skill.disableModelInvocation;
+  }
+}
+
 export type NamespaceSource = 'manifest' | 'lockfile' | 'frontmatter' | 'unassigned';
 
 export type SkillSetStatus = 'enabled' | 'partial' | 'disabled' | 'empty';
@@ -38,6 +85,9 @@ export interface Skill {
   readonly harnessId: string;
   readonly namespace: string | null;
   readonly namespaceSource: NamespaceSource;
+  readonly userInvocable: boolean;
+  readonly disableModelInvocation: boolean;
+  readonly invocationMode: InvocationMode;
   readonly sets: readonly string[];
   readonly activePath: string;
   readonly disabledPath: string;
@@ -127,6 +177,7 @@ export interface DiscoverOptions {
   readonly scopeFilter?: string;
   readonly namespaceFilter?: string;
   readonly setFilter?: string;
+  readonly invocationFilter?: InvocationFilter;
   readonly includeNested?: boolean;
   readonly signal?: AbortSignal;
 }

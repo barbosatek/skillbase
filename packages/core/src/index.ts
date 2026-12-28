@@ -8,7 +8,11 @@ export {
   type LockfileEntry,
 } from './adapters/HarnessAdapter.js';
 export {
+  deriveInvocationMode,
   err,
+  INVOCATION_FILTERS,
+  isInvocationFilter,
+  matchesInvocationFilter,
   ok,
   type ConflictResolution,
   type CustomScopeConfig,
@@ -17,6 +21,8 @@ export {
   type DomainErrorCode,
   type GitIgnoreMode,
   type GitIgnoreResult,
+  type InvocationFilter,
+  type InvocationMode,
   type Manifest,
   type NamespaceSource,
   type Result,

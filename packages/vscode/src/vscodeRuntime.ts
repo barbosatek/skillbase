@@ -5,6 +5,7 @@ import type {
   StatusBarHandle,
   TreeDataProviderLike,
   TreeItemDescriptor,
+  TreeViewHandle,
   VsCodeHost,
 } from './vscodeApi.js';
 
@@ -32,7 +33,7 @@ function toVsCodeTreeItem(descriptor: TreeItemDescriptor): vscode.TreeItem {
   return item;
 }
 
-export function createRealVsCodeHost(): VsCodeHost {
+export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeHost {
   return {
     getWorkspaceRoots(): readonly string[] {
       return (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
@@ -41,7 +42,7 @@ export function createRealVsCodeHost(): VsCodeHost {
     registerTreeDataProvider<TNode>(
       viewId: string,
       provider: TreeDataProviderLike<TNode>,
-    ): Disposable {
+    ): TreeViewHandle {
       const emitter = new vscode.EventEmitter<TNode | undefined | void>();
       const sub = provider.onDidChangeTreeData(() => {
         emitter.fire();
@@ -53,14 +54,25 @@ export function createRealVsCodeHost(): VsCodeHost {
         getChildren: async (element) => [...(await provider.getChildren(element))],
       };
 
-      const registration = vscode.window.registerTreeDataProvider(viewId, adapted);
+      const treeView = vscode.window.createTreeView(viewId, { treeDataProvider: adapted });
       return {
+        setDescription: (description) => {
+          treeView.description = description;
+        },
         dispose: () => {
           sub.dispose();
-          registration.dispose();
+          treeView.dispose();
           emitter.dispose();
         },
       };
+    },
+
+    getWorkspaceState<T>(key: string): T | undefined {
+      return context?.workspaceState.get<T>(key);
+    },
+
+    async updateWorkspaceState<T>(key: string, value: T): Promise<void> {
+      await context?.workspaceState.update(key, value);
     },
 
     registerCommand(commandId: string, handler: (...args: unknown[]) => unknown): Disposable {

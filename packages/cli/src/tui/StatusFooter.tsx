@@ -18,7 +18,7 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
       <Text color="gray">
         {isSearching
           ? 'Type to filter • Enter/Esc done • Backspace delete'
-          : '↑/↓ move • Space toggle • / search • Tab/1-3 group • r refresh • q quit'}
+          : '↑/↓ move • Space toggle • / search • f filter • Tab/1-3 group • r refresh • q quit'}
       </Text>
     </Box>
   );
