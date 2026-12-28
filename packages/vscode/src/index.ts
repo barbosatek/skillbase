@@ -33,6 +33,14 @@ export {
   type SkillTreeNode,
   type TreeGroupMode,
 } from './SkillTreeDataProvider.js';
+export {
+  buildSkillGraphPayload,
+  renderSkillGraphScript,
+  renderSkillGraphSection,
+  SKILL_GRAPH_STYLES,
+  type SkillGraphWebviewPayload,
+  type SkillGraphWebviewSkillMeta,
+} from './SkillGraphWebviewRenderer.js';
 export { StatusBarController } from './StatusBarController.js';
 export type {
   Disposable,

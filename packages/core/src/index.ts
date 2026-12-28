@@ -32,11 +32,15 @@ export {
   type ExplanationStatusEntry,
   type GitIgnoreMode,
   type GitIgnoreResult,
+  type GraphStatusEntry,
+  type GraphStatusSkillRef,
   type InvocationFilter,
   type InvocationMode,
   type Manifest,
+  type NamespaceGraphResult,
   type NamespaceGuide,
   type NamespaceGuideResult,
+  type NamespaceSkillGraph,
   type NamespaceSource,
   type Result,
   type Scope,
@@ -44,6 +48,15 @@ export {
   type ShadowInfo,
   type Skill,
   type SkillExplanation,
+  type SkillGraphBand,
+  type SkillGraphEdge,
+  type SkillGraphEdgeKind,
+  type SkillGraphJourney,
+  type SkillGraphJourneyStep,
+  type SkillGraphLayer,
+  type SkillGraphMentalModel,
+  type SkillGraphNode,
+  type SkillGraphsDocument,
   type SkillSetStatus,
   type SkillSetSummary,
   type SkillStatus,
@@ -51,12 +64,18 @@ export {
   type ToggleOutcome,
   type UserConfig,
   type ValidateExplanationsResult,
+  type ValidateGraphsResult,
 } from './domain/types.js';
 export {
+  BUNDLED_COMPANION_SKILLS,
   COMPANION_SKILL_NAME,
   COMPANION_SKILL_VERSION,
   extractCompanionSkillVersion,
+  GRAPH_COMPANION_SKILL_NAME,
+  GRAPH_COMPANION_SKILL_VERSION,
   renderCompanionSkillMarkdown,
+  renderGraphCompanionSkillMarkdown,
+  type BundledCompanionSkillDefinition,
 } from './explanations/CompanionSkill.js';
 export {
   formatNamespaceGuideMarkdown,
@@ -76,6 +95,18 @@ export type {
 } from './fs/FileSystem.js';
 export { NodeFileSystem } from './fs/NodeFileSystem.js';
 export { GitIgnoreHelper } from './git/GitIgnoreHelper.js';
+export {
+  formatNamespaceGraphMarkdown,
+  formatSkillGraphMermaid,
+} from './graphs/SkillGraphFormatter.js';
+export {
+  computeNamespaceGraphHash,
+  createEmptySkillGraphsDocument,
+  serializeSkillGraphs,
+  SKILL_GRAPH_BANDS,
+  SKILL_GRAPH_EDGE_KINDS,
+  SkillGraphStore,
+} from './graphs/SkillGraphStore.js';
 export {
   createEmptyManifest,
   createEmptyUserConfig,

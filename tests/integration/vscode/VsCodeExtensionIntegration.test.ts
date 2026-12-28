@@ -405,7 +405,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(refreshedSkill?.explanation?.summary).toBe('Runs a structured interview.');
   });
 
-  it('Given a clean home directory on disk and default autoInstallCompanionSkill enabled, when VS Code extension activates, then companion skill is installed automatically on disk', async () => {
+  it('Given a clean home directory on disk and default autoInstallCompanionSkill enabled, when VS Code extension activates, then both companion skills install automatically on disk', async () => {
     // Arrange
     const root = await createTempDir('skillbase-vscode-auto-install-');
     const homeDir = path.join(root, 'home');
@@ -419,17 +419,24 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    const companionPath = path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md');
-    const companionExists = await fs
-      .access(companionPath)
+    const explainPath = path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md');
+    const graphPath = path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md');
+    const explainExists = await fs
+      .access(explainPath)
+      .then(() => true)
+      .catch(() => false);
+    const graphExists = await fs
+      .access(graphPath)
       .then(() => true)
       .catch(() => false);
     const discoveredNames = ext.treeProvider.getSnapshot().skills.map((s) => s.name);
     ext.dispose();
 
     // Assert
-    expect(companionExists).toBe(true);
+    expect(explainExists).toBe(true);
+    expect(graphExists).toBe(true);
     expect(discoveredNames).toContain('skillbase-explain');
+    expect(discoveredNames).toContain('skillbase-graph');
   });
 
   it('Given real skills and an empty skill set on disk, when toggling a native checkbox, dragging a skill onto the set, and refreshing an open Inspector WebviewPanel, then disk state and live panel HTML stay in sync', async () => {

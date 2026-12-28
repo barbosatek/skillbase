@@ -16,10 +16,13 @@ import type {
   ExplanationStatusEntry,
   GitIgnoreMode,
   GitIgnoreResult,
+  GraphStatusEntry,
   InvocationFilter,
   Manifest,
+  NamespaceGraphResult,
   NamespaceGuide,
   NamespaceGuideResult,
+  NamespaceSkillGraph,
   Result,
   Scope,
   Skill,
@@ -29,6 +32,7 @@ import type {
   ToggleBatchResult,
   ToggleOutcome,
   ValidateExplanationsResult,
+  ValidateGraphsResult,
 } from '../domain/types.js';
 import {
   deriveInvocationMode,
@@ -38,10 +42,10 @@ import {
 } from '../domain/types.js';
 import { SkillDeleter } from '../delete/SkillDeleter.js';
 import {
+  BUNDLED_COMPANION_SKILLS,
   COMPANION_SKILL_NAME,
-  COMPANION_SKILL_VERSION,
   extractCompanionSkillVersion,
-  renderCompanionSkillMarkdown,
+  type BundledCompanionSkillDefinition,
 } from '../explanations/CompanionSkill.js';
 import {
   computeSkillContentHash,
@@ -51,6 +55,10 @@ import {
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
+import {
+  computeNamespaceGraphHash,
+  SkillGraphStore,
+} from '../graphs/SkillGraphStore.js';
 import { ManifestStore } from '../manifest/ManifestStore.js';
 import {
   DEFAULT_SKILL_FRONTMATTER,
@@ -120,6 +128,7 @@ export class SkillBaseService {
   readonly userConfigPath: string;
   protected readonly manifestStore: ManifestStore;
   protected readonly explanationStore: ExplanationStore;
+  protected readonly graphStore: SkillGraphStore;
   protected readonly toggler: SkillToggler;
   protected readonly deleter: SkillDeleter;
   protected readonly scopeDiscoverer: ScopeDiscoverer;
@@ -134,12 +143,14 @@ export class SkillBaseService {
       options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
     this.manifestStore = new ManifestStore(this.fs);
     this.explanationStore = new ExplanationStore(this.fs);
+    this.graphStore = new SkillGraphStore(this.fs);
     this.toggler = new SkillToggler(this.fs);
     this.deleter = new SkillDeleter(
       this.fs,
       this.manifestStore,
       this.explanationStore,
       options.deleteEntry,
+      this.graphStore,
     );
     this.scopeDiscoverer = new ScopeDiscoverer(this.fs);
     this.gitIgnoreHelper = new GitIgnoreHelper(this.fs);
@@ -914,19 +925,16 @@ export class SkillBaseService {
     });
   }
 
-  async getCompanionSkillStatus(): Promise<CompanionSkillStatus> {
-    const activePath = path.join(
-      this.homeDir,
-      '.agents',
-      'skills',
-      COMPANION_SKILL_NAME,
-      'SKILL.md',
-    );
+  async getCompanionSkillStatus(
+    skillName: string = COMPANION_SKILL_NAME,
+  ): Promise<CompanionSkillStatus> {
+    const def = this.resolveBundledCompanionSkill(skillName);
+    const activePath = path.join(this.homeDir, '.agents', 'skills', def.name, 'SKILL.md');
     const disabledPath = path.join(
       this.homeDir,
       '.agents',
       'skills-disabled',
-      COMPANION_SKILL_NAME,
+      def.name,
       'SKILL.md',
     );
     const activeExists = await this.fs.exists(activePath);
@@ -935,10 +943,11 @@ export class SkillBaseService {
 
     if (!activeExists && !disabledExists) {
       return {
+        name: def.name,
         installed: false,
         upToDate: false,
         installedVersion: null,
-        bundledVersion: COMPANION_SKILL_VERSION,
+        bundledVersion: def.version,
         installPath,
       };
     }
@@ -952,26 +961,53 @@ export class SkillBaseService {
     }
 
     return {
+      name: def.name,
       installed: true,
-      upToDate: installedVersion === COMPANION_SKILL_VERSION,
+      upToDate: installedVersion === def.version,
       installedVersion,
-      bundledVersion: COMPANION_SKILL_VERSION,
+      bundledVersion: def.version,
       installPath,
     };
   }
 
-  async installCompanionSkill(): Promise<CompanionSkillInstallResult> {
-    const before = await this.getCompanionSkillStatus();
+  async getCompanionSkillStatuses(): Promise<readonly CompanionSkillStatus[]> {
+    const statuses: CompanionSkillStatus[] = [];
+    for (const def of BUNDLED_COMPANION_SKILLS) {
+      statuses.push(await this.getCompanionSkillStatus(def.name));
+    }
+    return statuses;
+  }
+
+  async installCompanionSkill(
+    skillName: string = COMPANION_SKILL_NAME,
+  ): Promise<CompanionSkillInstallResult> {
+    const def = this.resolveBundledCompanionSkill(skillName);
+    const before = await this.getCompanionSkillStatus(def.name);
     if (before.installed && before.upToDate) {
       return { action: 'up-to-date', status: before };
     }
 
-    await this.fs.writeFile(before.installPath, renderCompanionSkillMarkdown());
-    const after = await this.getCompanionSkillStatus();
+    await this.fs.writeFile(before.installPath, def.renderMarkdown());
+    const after = await this.getCompanionSkillStatus(def.name);
     return {
       action: before.installed ? 'updated' : 'installed',
       status: after,
     };
+  }
+
+  async installAllCompanionSkills(): Promise<readonly CompanionSkillInstallResult[]> {
+    const results: CompanionSkillInstallResult[] = [];
+    for (const def of BUNDLED_COMPANION_SKILLS) {
+      results.push(await this.installCompanionSkill(def.name));
+    }
+    return results;
+  }
+
+  private resolveBundledCompanionSkill(skillName: string): BundledCompanionSkillDefinition {
+    return (
+      BUNDLED_COMPANION_SKILLS.find((item) => item.name === skillName) ??
+      BUNDLED_COMPANION_SKILLS[0]!
+    );
   }
 
   async getExplanationStatus(
@@ -1098,6 +1134,174 @@ export class SkillBaseService {
         scopeId: scope.id,
         scopeLabel: scope.label,
         explanationsPath: scope.explanationsPath,
+        exists: check.exists,
+        valid: check.valid,
+        errors: check.errors,
+        formatted: check.formatted,
+      });
+    }
+
+    return ok(results);
+  }
+
+  async getGraphStatus(
+    options: DiscoverOptions = {},
+  ): Promise<Result<readonly GraphStatusEntry[], DomainError>> {
+    const [scopesResult, skillsResult] = await Promise.all([
+      this.listScopes(options),
+      this.discoverSkills(options),
+    ]);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+
+    const scopeMap = new Map(scopesResult.value.map((scope) => [scope.id, scope]));
+    const graphDocsByScope = new Map<string, Readonly<Record<string, NamespaceSkillGraph>>>();
+    for (const scope of scopesResult.value) {
+      const { document } = await this.graphStore.readResilient(scope.graphsPath);
+      graphDocsByScope.set(scope.id, document.namespaces);
+    }
+
+    const grouped = new Map<string, { scope: Scope; namespace: string; skills: Skill[] }>();
+    for (const skill of skillsResult.value) {
+      if (skill.namespace === null) {
+        continue;
+      }
+      const scope = scopeMap.get(skill.scopeId);
+      if (scope === undefined) {
+        continue;
+      }
+      const key = `${scope.id}\0${skill.namespace}`;
+      const existing = grouped.get(key);
+      if (existing !== undefined) {
+        existing.skills.push(skill);
+      } else {
+        grouped.set(key, { scope, namespace: skill.namespace, skills: [skill] });
+      }
+    }
+
+    const entries: GraphStatusEntry[] = [];
+    for (const { scope, namespace, skills } of grouped.values()) {
+      const sourceHash = computeNamespaceGraphHash(skills);
+      const stored = graphDocsByScope.get(scope.id)?.[namespace] ?? null;
+      const status: ExplanationStatus =
+        stored === null ? 'missing' : stored.sourceHash === sourceHash ? 'fresh' : 'stale';
+
+      entries.push({
+        namespace,
+        scopeId: scope.id,
+        scopeLabel: scope.label,
+        status,
+        sourceHash,
+        skillCount: skills.length,
+        graphsPath: scope.graphsPath,
+        skills: skills.map((s) => ({
+          skillName: s.name,
+          scopeId: s.scopeId,
+          status: s.status,
+          invocationMode: s.invocationMode,
+          contentHash: s.contentHash,
+          skillFilePath: s.skillFilePath,
+        })),
+      });
+    }
+
+    entries.sort((a, b) => {
+      const scopeCmp = a.scopeLabel.localeCompare(b.scopeLabel);
+      if (scopeCmp !== 0) {
+        return scopeCmp;
+      }
+      return a.namespace.localeCompare(b.namespace);
+    });
+
+    return ok(entries);
+  }
+
+  async getNamespaceGraph(
+    namespaceQuery: string,
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<NamespaceGraphResult, DomainError>> {
+    const [scopesResult, skillsResult] = await Promise.all([
+      this.listScopes(options),
+      this.discoverSkills({ ...options, namespaceFilter: namespaceQuery }),
+    ]);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+    if (skillsResult.value.length === 0) {
+      return err({
+        code: 'NamespaceNotFound',
+        message: `No skills found matching namespace "${namespaceQuery}".`,
+        details: { namespace: namespaceQuery },
+      });
+    }
+
+    const canonicalNamespace = skillsResult.value[0]?.namespace ?? namespaceQuery;
+    const primaryScopeId = skillsResult.value[0]?.scopeId;
+    const primaryScope = scopesResult.value.find((s) => s.id === primaryScopeId);
+    const sourceHash = computeNamespaceGraphHash(skillsResult.value);
+
+    let foundGraph: NamespaceSkillGraph | null = null;
+    let graphsPath = primaryScope?.graphsPath ?? '';
+
+    for (const scope of scopesResult.value) {
+      const { document } = await this.graphStore.readResilient(scope.graphsPath);
+      const exact = document.namespaces[canonicalNamespace];
+      if (exact !== undefined) {
+        foundGraph = exact;
+        graphsPath = scope.graphsPath;
+        break;
+      }
+      for (const [nsKey, candidate] of Object.entries(document.namespaces)) {
+        if (matchesNamespace(nsKey, namespaceQuery)) {
+          foundGraph = candidate;
+          graphsPath = scope.graphsPath;
+          break;
+        }
+      }
+      if (foundGraph !== null) {
+        break;
+      }
+    }
+
+    const status: ExplanationStatus =
+      foundGraph === null
+        ? 'missing'
+        : foundGraph.sourceHash === sourceHash
+          ? 'fresh'
+          : 'stale';
+
+    return ok({
+      namespace: canonicalNamespace,
+      status,
+      sourceHash,
+      graphsPath,
+      graph: foundGraph,
+      skills: skillsResult.value,
+    });
+  }
+
+  async validateGraphs(
+    options: ScopeTargetOptions = {},
+  ): Promise<Result<readonly ValidateGraphsResult[], DomainError>> {
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+
+    const results: ValidateGraphsResult[] = [];
+    for (const scope of scopesResult.value) {
+      const check = await this.graphStore.validateAndFormat(scope.graphsPath);
+      results.push({
+        scopeId: scope.id,
+        scopeLabel: scope.label,
+        graphsPath: scope.graphsPath,
         exists: check.exists,
         valid: check.valid,
         errors: check.errors,

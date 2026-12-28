@@ -97,7 +97,116 @@ export interface ExplanationsDocument {
   readonly namespaces: Readonly<Record<string, NamespaceGuide>>;
 }
 
+export type SkillGraphBand = 'top' | 'left' | 'spine' | 'bottom' | 'satellite';
+
+export type SkillGraphEdgeKind =
+  | 'flows-into'
+  | 'invokes'
+  | 'detour'
+  | 'requires'
+  | 'alternative-to';
+
+export interface SkillGraphMentalModel {
+  readonly headline: string;
+  readonly summary: string;
+  readonly routerSkill: string | null;
+  readonly setupSkill: string | null;
+  readonly principles: readonly string[];
+}
+
+export interface SkillGraphLayer {
+  readonly id: string;
+  readonly label: string;
+  readonly band: SkillGraphBand;
+  readonly color: string;
+  readonly defaultCollapsed?: boolean;
+}
+
+export interface SkillGraphNode {
+  readonly id: string;
+  readonly layer: string;
+  readonly order: number;
+  readonly role: string;
+}
+
+export interface SkillGraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: SkillGraphEdgeKind;
+  readonly label: string;
+  readonly evidence: string;
+}
+
+export interface SkillGraphJourneyStep {
+  readonly node: string;
+  readonly invokes: readonly string[];
+  readonly note: string;
+}
+
+export interface SkillGraphJourney {
+  readonly id: string;
+  readonly title: string;
+  readonly steps: readonly SkillGraphJourneyStep[];
+}
+
+export interface NamespaceSkillGraph {
+  readonly namespace: string;
+  readonly authorDisplayName: string | null;
+  readonly mentalModel: SkillGraphMentalModel;
+  readonly layers: readonly SkillGraphLayer[];
+  readonly nodes: readonly SkillGraphNode[];
+  readonly edges: readonly SkillGraphEdge[];
+  readonly journeys: readonly SkillGraphJourney[];
+  readonly sourceHash: string;
+  readonly updatedAt: string;
+}
+
+export interface SkillGraphsDocument {
+  readonly schemaVersion: 1;
+  readonly namespaces: Readonly<Record<string, NamespaceSkillGraph>>;
+}
+
+export interface GraphStatusSkillRef {
+  readonly skillName: string;
+  readonly scopeId: string;
+  readonly status: SkillStatus;
+  readonly invocationMode: InvocationMode;
+  readonly contentHash: string;
+  readonly skillFilePath: string;
+}
+
+export interface GraphStatusEntry {
+  readonly namespace: string;
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly status: ExplanationStatus;
+  readonly sourceHash: string;
+  readonly skillCount: number;
+  readonly graphsPath: string;
+  readonly skills: readonly GraphStatusSkillRef[];
+}
+
+export interface NamespaceGraphResult {
+  readonly namespace: string;
+  readonly status: ExplanationStatus;
+  readonly sourceHash: string;
+  readonly graphsPath: string;
+  readonly graph: NamespaceSkillGraph | null;
+  readonly skills: readonly Skill[];
+}
+
+export interface ValidateGraphsResult {
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly graphsPath: string;
+  readonly exists: boolean;
+  readonly valid: boolean;
+  readonly errors: readonly string[];
+  readonly formatted: boolean;
+}
+
 export interface CompanionSkillStatus {
+  readonly name: string;
   readonly installed: boolean;
   readonly upToDate: boolean;
   readonly installedVersion: string | null;
@@ -147,6 +256,7 @@ export interface Scope {
   readonly disabledDir: string;
   readonly manifestPath: string;
   readonly explanationsPath: string;
+  readonly graphsPath: string;
   readonly lockfilePaths: readonly string[];
 }
 

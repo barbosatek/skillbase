@@ -5,6 +5,7 @@ const WATCH_PATTERNS: readonly string[] = [
   '**/.agents/skills-disabled/**',
   '**/.agents/skillbase.json',
   '**/.agents/skillbase-explanations.json',
+  '**/.agents/skillbase-graphs.json',
   '**/skills-lock.json',
   '**/.agents/.skill-lock.json',
 ];

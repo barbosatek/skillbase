@@ -1,17 +1,22 @@
 import {
+  formatNamespaceGraphMarkdown,
   formatNamespaceGuideMarkdown,
   formatSkillExplanationMarkdown,
+  formatSkillGraphMermaid,
   INVOCATION_FILTERS,
   isInvocationFilter,
   SkillBaseService,
+  type CompanionSkillInstallResult,
   type ConflictResolution,
   type DeleteBatchResult,
   type ExplanationStatusEntry,
+  type GraphStatusEntry,
   type InvocationFilter,
   type Skill,
   type SkillSetSummary,
   type ToggleBatchResult,
   type ValidateExplanationsResult,
+  type ValidateGraphsResult,
 } from '@skillbase/core';
 
 export const CLI_VERSION = '0.1.0';
@@ -44,10 +49,13 @@ Commands:
   set create|add|remove|delete|list        Manage custom skill sets
   scope list|add|remove                    List or manage custom scopes
   gitignore [--local]                      Ignore disabled directory in .gitignore or .git/info/exclude
-  setup-skill                              Install or update the bundled skillbase-explain companion skill
+  setup-skill                              Install or update bundled companion skills (explain + graph)
   explain <skill|namespace>                Show stored skill explanation or namespace guide
   explain --status                         List fresh, stale, and missing explanations
   explain --validate                       Validate and sort skillbase-explanations.json files
+  graph <namespace> [--mermaid]            Show stored namespace skill graph (Markdown or Mermaid)
+  graph --status                           List fresh, stale, and missing namespace graphs
+  graph --validate                         Validate and sort skillbase-graphs.json files
 
 Options:
   --scope <scope>                          Filter or target a specific scope
@@ -56,8 +64,9 @@ Options:
   --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
   --keep <active|disabled>                 Conflict resolution strategy
   --local                                  Write gitignore entry to .git/info/exclude
-  --status                                 Report explanation freshness status for explain
-  --validate                               Validate and format explanation stores for explain
+  --status                                 Report freshness status for explain or graph
+  --validate                               Validate and format metadata stores for explain or graph
+  --mermaid                                Output a Mermaid flowchart for graph <namespace>
   --all                                    Target all skills in --scope for delete
   --dry-run                                Preview deletions without modifying disk
   -y, --yes                                Confirm permanent deletion without prompting
@@ -87,7 +96,8 @@ function parseFlags(args: readonly string[]): {
       token === '-y' ||
       token === '--all' ||
       token === '--status' ||
-      token === '--validate'
+      token === '--validate' ||
+      token === '--mermaid'
     ) {
       flags[token.replace(/^-+/, '')] = true;
     } else if (token.startsWith('--')) {
@@ -201,6 +211,70 @@ function formatExplanationStatusList(entries: readonly ExplanationStatusEntry[])
         `[${entry.status}] ${entry.namespace ?? 'unassigned'}/${entry.skillName} (${entry.scopeLabel})`,
     )
     .join('\n')}\n`;
+}
+
+function formatGraphStatusList(entries: readonly GraphStatusEntry[]): string {
+  if (entries.length === 0) {
+    return 'No namespaced skills discovered.\n';
+  }
+  return `${entries
+    .map(
+      (entry) =>
+        `[${entry.status}] ${entry.namespace} (${entry.scopeLabel}) — ${entry.skillCount} skill${entry.skillCount === 1 ? '' : 's'}`,
+    )
+    .join('\n')}\n`;
+}
+
+function formatGraphValidationResults(results: readonly ValidateGraphsResult[]): {
+  stdout: string;
+  stderr: string;
+  hasErrors: boolean;
+} {
+  const outLines: string[] = [];
+  const errLines: string[] = [];
+  let hasErrors = false;
+
+  for (const item of results) {
+    if (!item.exists) {
+      outLines.push(`[missing] ${item.scopeLabel}: ${item.graphsPath} (not created yet)`);
+    } else if (item.valid) {
+      const suffix = item.formatted ? ' (formatted)' : '';
+      outLines.push(`[valid] ${item.scopeLabel}: ${item.graphsPath}${suffix}`);
+    } else {
+      hasErrors = true;
+      errLines.push(
+        `[invalid] ${item.scopeLabel}: ${item.graphsPath}\n${item.errors.map((e) => `  - ${e}`).join('\n')}`,
+      );
+    }
+  }
+
+  return {
+    stdout: outLines.length > 0 ? `${outLines.join('\n')}\n` : '',
+    stderr: errLines.length > 0 ? `${errLines.join('\n')}\n` : '',
+    hasErrors,
+  };
+}
+
+function summarizeCompanionActions(
+  results: readonly CompanionSkillInstallResult[],
+): 'installed' | 'updated' | 'up-to-date' {
+  if (results.some((r) => r.action === 'installed')) {
+    return 'installed';
+  }
+  if (results.some((r) => r.action === 'updated')) {
+    return 'updated';
+  }
+  return 'up-to-date';
+}
+
+function formatCompanionInstallLine(result: CompanionSkillInstallResult): string {
+  if (result.action === 'installed') {
+    return `Installed companion skill ${result.status.name} v${result.status.bundledVersion} to ${result.status.installPath}.`;
+  }
+  if (result.action === 'updated') {
+    return `Updated companion skill ${result.status.name} to v${result.status.bundledVersion} at ${result.status.installPath}.`;
+  }
+  return `Companion skill ${result.status.name} v${result.status.bundledVersion} is already up-to-date at ${result.status.installPath}.`;
 }
 
 function formatValidationResults(results: readonly ValidateExplanationsResult[]): {
@@ -697,21 +771,94 @@ export async function runCli(
   }
 
   if (command === 'setup-skill') {
-    const result = await service.installCompanionSkill();
+    const results = await service.installAllCompanionSkills();
     if (asJson) {
-      io.stdout(`${JSON.stringify(result, null, 2)}\n`);
-    } else if (result.action === 'installed') {
       io.stdout(
-        `Installed companion skill v${result.status.bundledVersion} to ${result.status.installPath}.\n`,
-      );
-    } else if (result.action === 'updated') {
-      io.stdout(
-        `Updated companion skill to v${result.status.bundledVersion} at ${result.status.installPath}.\n`,
+        `${JSON.stringify(
+          {
+            action: summarizeCompanionActions(results),
+            status: results[0]?.status,
+            skills: results,
+          },
+          null,
+          2,
+        )}\n`,
       );
     } else {
-      io.stdout(
-        `Companion skill v${result.status.bundledVersion} is already up-to-date at ${result.status.installPath}.\n`,
+      io.stdout(`${results.map(formatCompanionInstallLine).join('\n')}\n`);
+    }
+    return 0;
+  }
+
+  if (command === 'graph') {
+    if (flags.status === true) {
+      const result = await service.getGraphStatus({
+        ...batchTargetOptions,
+        ...(namespaceFilter !== undefined ? { namespaceFilter } : {}),
+        ...(setFilter !== undefined ? { setFilter } : {}),
+      });
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ entries: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(formatGraphStatusList(result.value));
+      }
+      return 0;
+    }
+
+    if (flags.validate === true) {
+      const result = await service.validateGraphs(targetOptions);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      const hasErrors = result.value.some((item) => item.exists && !item.valid);
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ results: result.value }, null, 2)}\n`);
+        return hasErrors ? 1 : 0;
+      }
+      const formatted = formatGraphValidationResults(result.value);
+      if (formatted.stdout.length > 0) {
+        io.stdout(formatted.stdout);
+      }
+      if (formatted.stderr.length > 0) {
+        io.stderr(formatted.stderr);
+      }
+      return formatted.hasErrors ? 1 : 0;
+    }
+
+    const target = positionals[1];
+    if (target === undefined) {
+      io.stderr(
+        'Usage: skillbase graph <namespace> [--mermaid] | --status | --validate [--scope <scope>] [--json]\n',
       );
+      return 1;
+    }
+
+    const graphResult = await service.getNamespaceGraph(target, targetOptions);
+    if (!graphResult.ok) {
+      io.stderr(`Error [${graphResult.error.code}]: ${graphResult.error.message}\n`);
+      return 1;
+    }
+
+    if (flags.mermaid === true) {
+      if (graphResult.value.graph === null) {
+        io.stderr(
+          `No skill graph stored for "${graphResult.value.namespace}". Run "/skillbase-graph ${graphResult.value.namespace}" first.\n`,
+        );
+        return 1;
+      }
+      io.stdout(formatSkillGraphMermaid(graphResult.value.graph));
+      return 0;
+    }
+
+    if (asJson) {
+      io.stdout(`${JSON.stringify(graphResult.value, null, 2)}\n`);
+    } else {
+      io.stdout(formatNamespaceGraphMarkdown(graphResult.value));
     }
     return 0;
   }

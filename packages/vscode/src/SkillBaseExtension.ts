@@ -183,7 +183,10 @@ export function activateSkillBaseExtension(
           entry.panel.update(rendered.title, rendered.html);
         }
       } else {
-        const guideRes = await service.getNamespaceGuide(entry.namespace, workspaceOpts);
+        const [guideRes, graphRes] = await Promise.all([
+          service.getNamespaceGuide(entry.namespace, workspaceOpts),
+          service.getNamespaceGraph(entry.namespace, workspaceOpts),
+        ]);
         if (!guideRes.ok) {
           entry.panel.dispose();
           openPanels.delete(panelId);
@@ -191,11 +194,15 @@ export function activateSkillBaseExtension(
         }
         const html = renderNamespaceGuideHtml({
           guideResult: guideRes.value,
+          ...(graphRes.ok ? { graphResult: graphRes.value } : {}),
           allSkills,
           invocationFilter,
           nonce: createNonce(),
         });
-        const title = guideRes.value.guide?.authorDisplayName ?? guideRes.value.namespace;
+        const title =
+          guideRes.value.guide?.authorDisplayName ??
+          (graphRes.ok ? graphRes.value.graph?.authorDisplayName : null) ??
+          guideRes.value.namespace;
         if (!isDisposed && openPanels.has(panelId)) {
           entry.panel.update(title, html);
         }
@@ -457,7 +464,11 @@ export function activateSkillBaseExtension(
   };
 
   const openNamespaceGuidePanel = async (namespaceKey: string): Promise<void> => {
-    const result = await service.getNamespaceGuide(namespaceKey, getWorkspaceOpts());
+    const workspaceOpts = getWorkspaceOpts();
+    const [result, graphRes] = await Promise.all([
+      service.getNamespaceGuide(namespaceKey, workspaceOpts),
+      service.getNamespaceGraph(namespaceKey, workspaceOpts),
+    ]);
     if (!result.ok) {
       host.showErrorMessage(`SkillBase: ${result.error.message}`);
       return;
@@ -468,11 +479,15 @@ export function activateSkillBaseExtension(
     const existing = openPanels.get(panelId);
     const html = renderNamespaceGuideHtml({
       guideResult: result.value,
+      ...(graphRes.ok ? { graphResult: graphRes.value } : {}),
       allSkills: treeProvider.getSnapshot().skills,
       invocationFilter: treeProvider.getInvocationFilter(),
       nonce: createNonce(),
     });
-    const title = result.value.guide?.authorDisplayName ?? canonical;
+    const title =
+      result.value.guide?.authorDisplayName ??
+      (graphRes.ok ? graphRes.value.graph?.authorDisplayName : null) ??
+      canonical;
 
     if (existing !== undefined) {
       existing.panel.update(title, html);
@@ -897,18 +912,33 @@ export function activateSkillBaseExtension(
     }),
 
     host.registerCommand('skillbase.setupCompanionSkill', async () => {
-      const result = await service.installCompanionSkill();
-      if (result.action === 'installed') {
-        host.showInformationMessage(
-          `SkillBase: Installed companion skill v${result.status.bundledVersion} to ${result.status.installPath}.`,
-        );
-      } else if (result.action === 'updated') {
-        host.showInformationMessage(
-          `SkillBase: Updated companion skill to v${result.status.bundledVersion}.`,
-        );
+      const results = await service.installAllCompanionSkills();
+      const installed = results.filter((r) => r.action === 'installed');
+      const updated = results.filter((r) => r.action === 'updated');
+
+      if (installed.length > 0 && updated.length === 0) {
+        const summary = installed
+          .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+          .join(', ');
+        host.showInformationMessage(`SkillBase: Installed companion skills (${summary}).`);
+      } else if (updated.length > 0 && installed.length === 0) {
+        const summary = updated
+          .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+          .join(', ');
+        host.showInformationMessage(`SkillBase: Updated companion skills (${summary}).`);
+      } else if (installed.length > 0 || updated.length > 0) {
+        const parts: string[] = [];
+        if (installed.length > 0) {
+          parts.push(`installed ${installed.map((r) => r.status.name).join(', ')}`);
+        }
+        if (updated.length > 0) {
+          parts.push(`updated ${updated.map((r) => r.status.name).join(', ')}`);
+        }
+        host.showInformationMessage(`SkillBase: Companion skills synced (${parts.join('; ')}).`);
       } else {
+        const names = results.map((r) => r.status.name).join(', ');
         host.showInformationMessage(
-          `SkillBase: Companion skill v${result.status.bundledVersion} is already up-to-date.`,
+          `SkillBase: Companion skills (${names}) are already up-to-date.`,
         );
       }
       await refresh();
@@ -1087,14 +1117,31 @@ export function activateSkillBaseExtension(
     if (!host.getConfiguration('autoInstallCompanionSkill', true)) {
       return;
     }
-    const result = await service.installCompanionSkill();
-    if (isDisposed || result.action === 'up-to-date') {
+    const results = await service.installAllCompanionSkills();
+    if (isDisposed) {
       return;
     }
-    const verb = result.action === 'installed' ? 'Installed' : 'Updated';
-    host.showInformationMessage(
-      `SkillBase: ${verb} companion skill v${result.status.bundledVersion} at ${result.status.installPath}.`,
-    );
+    const installed = results.filter((r) => r.action === 'installed');
+    const updated = results.filter((r) => r.action === 'updated');
+    if (installed.length === 0 && updated.length === 0) {
+      return;
+    }
+    if (installed.length > 0 && updated.length === 0) {
+      const summary = installed
+        .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+        .join(', ');
+      host.showInformationMessage(`SkillBase: Installed companion skills (${summary}).`);
+    } else if (updated.length > 0 && installed.length === 0) {
+      const summary = updated
+        .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+        .join(', ');
+      host.showInformationMessage(`SkillBase: Updated companion skills (${summary}).`);
+    } else {
+      const summary = [...installed, ...updated]
+        .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+        .join(', ');
+      host.showInformationMessage(`SkillBase: Installed and updated companion skills (${summary}).`);
+    }
     await refresh();
   };
 

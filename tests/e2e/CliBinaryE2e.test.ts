@@ -308,10 +308,78 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     await fs.writeFile(skillPath, '---\nname: grill-me\ndisable-model-invocation: true\n---\n');
     const envOpts = { cwd: repoDir, homeDir };
 
-    // Act — 1. setup-skill installs globally
+    // Act — 1. setup-skill installs both companion skills globally
     const setupRes = execSkillbase(['setup-skill', '--json'], envOpts);
     expect(setupRes.exitCode).toBe(0);
-    expect((JSON.parse(setupRes.stdout) as { action: string }).action).toBe('installed');
+    const setupJson = JSON.parse(setupRes.stdout) as {
+      action: string;
+      skills: Array<{ status: { name: string } }>;
+    };
+    expect(setupJson.action).toBe('installed');
+    expect(setupJson.skills.map((s) => s.status.name)).toEqual([
+      'skillbase-explain',
+      'skillbase-graph',
+    ]);
+    expect(
+      await fs
+        .access(path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md'))
+        .then(() => true)
+        .catch(() => false),
+    ).toBe(true);
+
+    // Act — 1b. graph --status -> write skillbase-graphs.json -> validate + mermaid export
+    const graphStatusMissing = execSkillbase(
+      ['graph', '--status', '--scope', 'workspace', '--json'],
+      envOpts,
+    );
+    expect(graphStatusMissing.exitCode).toBe(0);
+    const graphEntry = (
+      JSON.parse(graphStatusMissing.stdout) as {
+        entries: Array<{ namespace: string; status: string; sourceHash: string }>;
+      }
+    ).entries[0]!;
+    expect(graphEntry.status).toBe('missing');
+
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-graphs.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Single entry interview',
+              summary: 'Start with grill-me.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Explore before building.'],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' }],
+            nodes: [{ id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' }],
+            edges: [],
+            journeys: [
+              {
+                id: 'intro',
+                title: 'Intro',
+                steps: [{ node: 'grill-me', invokes: [], note: 'Interview user.' }],
+              },
+            ],
+            sourceHash: graphEntry.sourceHash,
+            updatedAt: '2026-12-28T00:00:00Z',
+          },
+        },
+      }),
+    );
+    const graphValidate = execSkillbase(['graph', '--validate', '--scope', 'workspace'], envOpts);
+    const graphMermaid = execSkillbase(
+      ['graph', 'mattpocock', '--mermaid', '--scope', 'workspace'],
+      envOpts,
+    );
+    expect(graphValidate.exitCode).toBe(0);
+    expect(graphMermaid.exitCode).toBe(0);
+    expect(graphMermaid.stdout).toContain('flowchart LR');
+    expect(graphMermaid.stdout).toContain('grill_me["/grill-me"]');
 
     // Act — 2. explain --status reports missing and returns exact contentHash
     const statusMissing = execSkillbase(['explain', '--status', '--scope', 'workspace', '--json'], envOpts);

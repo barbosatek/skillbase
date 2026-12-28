@@ -8,6 +8,7 @@ import type {
 } from '../domain/types.js';
 import type { ExplanationStore } from '../explanations/ExplanationStore.js';
 import type { FileSystem } from '../fs/FileSystem.js';
+import type { SkillGraphStore } from '../graphs/SkillGraphStore.js';
 import type { ManifestStore } from '../manifest/ManifestStore.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -20,6 +21,7 @@ export class SkillDeleter {
     private readonly manifestStore: ManifestStore,
     private readonly explanationStore?: ExplanationStore,
     private readonly deleteEntry?: DeleteEntryFn,
+    private readonly graphStore?: SkillGraphStore,
   ) {}
 
   async deleteSkills(params: {
@@ -86,6 +88,9 @@ export class SkillDeleter {
         }
         if (this.explanationStore !== undefined) {
           await this.explanationStore.pruneSkills(scope.explanationsPath, names, warnings);
+        }
+        if (this.graphStore !== undefined) {
+          await this.graphStore.pruneSkills(scope.graphsPath, names, warnings);
         }
       }
     }

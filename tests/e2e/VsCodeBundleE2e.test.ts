@@ -18,6 +18,9 @@ describe('Compiled VS Code extension bundle E2E', () => {
     expect(hasUnresolvedCore).toBe(false);
     expect(hasVsCodeRequire).toBe(true);
     expect(exportsActivate).toBe(true);
+    expect(bundle).toContain('skillbase-explain');
+    expect(bundle).toContain('skillbase-graph');
+    expect(bundle).toContain('Focus Reflow');
 
     const pkg = JSON.parse(
       await fs.readFile(path.resolve('packages/vscode/package.json'), 'utf8'),
