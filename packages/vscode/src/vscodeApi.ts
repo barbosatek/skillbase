@@ -62,6 +62,12 @@ export interface VsCodeHost {
     items: readonly string[],
     options: { readonly placeHolder: string },
   ): Promise<string | undefined>;
+  showWarningModal(
+    message: string,
+    detail: string | undefined,
+    items: readonly string[],
+  ): Promise<string | undefined>;
+  trashEntry(targetPath: string, info: { readonly isSymbolicLink: boolean }): Promise<void>;
   showInformationMessage(message: string): void;
   showWarningMessage(message: string): void;
   showErrorMessage(message: string): void;

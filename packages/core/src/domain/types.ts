@@ -177,6 +177,29 @@ export interface ToggleBatchResult {
   readonly conflicts: readonly ToggleOutcome[];
 }
 
+export type DeleteEntryFn = (
+  targetPath: string,
+  info: { readonly isSymbolicLink: boolean },
+) => Promise<void>;
+
+export interface DeleteOutcome {
+  readonly skillName: string;
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly status: SkillStatus;
+  readonly isSymlink: boolean;
+  readonly paths: readonly string[];
+}
+
+export interface DeleteBatchResult {
+  readonly dryRun: boolean;
+  readonly deleted: readonly DeleteOutcome[];
+  readonly pathsRemoved: readonly string[];
+  readonly manifestUpdated: boolean;
+  readonly lockfileUpdated: boolean;
+  readonly warnings: readonly string[];
+}
+
 export interface GitIgnoreResult {
   readonly targetPath: string;
   readonly pattern: string;

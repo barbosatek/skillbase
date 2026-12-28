@@ -32,6 +32,7 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
   const activeFsWatchers: FSWatcher[] = [];
   const workspaceState = new Map<string, unknown>();
   const quickPickQueue: Array<string | undefined> = [];
+  const modalQueue: Array<string | undefined> = [];
   let viewDescription: string | undefined;
 
   const host: VsCodeHost = {
@@ -99,6 +100,10 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
     openMarkdownPreview: async () => {},
     showInputBox: async () => undefined,
     showQuickPick: async () => quickPickQueue.shift(),
+    showWarningModal: async () => modalQueue.shift(),
+    trashEntry: async (targetPath, info) => {
+      await fs.rm(targetPath, { recursive: !info.isSymbolicLink, force: true });
+    },
     showInformationMessage: () => {},
     showWarningMessage: () => {},
     showErrorMessage: () => {},
@@ -110,6 +115,7 @@ function createRealWatchedVsCodeHost(workspaceRoot: string) {
     statusBar,
     workspaceState,
     quickPickQueue,
+    modalQueue,
     getViewDescription: () => viewDescription,
   };
 }
@@ -214,6 +220,70 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(grillItem.tooltip).toContain('Invocation: user-only');
     expect(grillDisabledOnDisk).toBe(true);
     expect(tddActiveOnDisk).toBe(true);
+    expect(watched.statusBar.text).toBe('$(extensions) Skills: 1 active');
+  });
+
+  it('Given real skills on disk, when deleting a filtered namespace group via VS Code command, then disk files and lockfile are updated and Status Bar refreshes', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-del-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
+    );
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\n---\n',
+    );
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const service = new SkillBaseService({
+      fs: new NodeFileSystem(),
+      homeDir,
+      cwd: repoDir,
+      deleteEntry: (targetPath, info) => watched.host.trashEntry(targetPath, info),
+    });
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    // Act
+    watched.quickPickQueue.push('User-only (manual slash commands)');
+    await watched.commands.get('skillbase.filterInvocation')?.();
+    const mpGroup = (await ext.treeProvider.getChildren())[0]!;
+    watched.modalQueue.push('Delete 1 filtered');
+    await watched.commands.get('skillbase.deleteGroup')?.(mpGroup);
+
+    const grillExists = await fs
+      .access(path.join(repoDir, '.agents', 'skills', 'grill-me'))
+      .then(() => true)
+      .catch(() => false);
+    const tddExists = await fs
+      .access(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const lockContent = JSON.parse(
+      await fs.readFile(path.join(repoDir, 'skills-lock.json'), 'utf8'),
+    ) as { skills: Record<string, unknown> };
+
+    ext.dispose();
+
+    // Assert
+    expect(grillExists).toBe(false);
+    expect(tddExists).toBe(true);
+    expect(Object.keys(lockContent.skills)).toEqual(['tdd']);
     expect(watched.statusBar.text).toBe('$(extensions) Skills: 1 active');
   });
 });

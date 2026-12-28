@@ -3,6 +3,7 @@ import {
   isInvocationFilter,
   SkillBaseService,
   type ConflictResolution,
+  type DeleteBatchResult,
   type InvocationFilter,
   type Skill,
   type SkillSetSummary,
@@ -21,6 +22,7 @@ export interface RunCliOptions {
   readonly io?: CliIo;
   readonly isTTY?: boolean;
   readonly launchTui?: (service: SkillBaseService) => Promise<number>;
+  readonly confirm?: (prompt: string) => Promise<boolean>;
 }
 
 const HELP_TEXT = `Usage: skillbase [command] [options]
@@ -31,6 +33,7 @@ Commands:
   list                                     List discovered skills across scopes
   enable <skill|namespace/*>               Enable a skill, namespace, or --set
   disable <skill|namespace/*>              Disable a skill, namespace, or --set
+  delete|rm <skill|namespace/*>            Permanently delete skills (or --set / --scope --all)
   resolve <skill> --keep active|disabled   Resolve an active/disabled conflict
   namespace set <skill> <namespace>        Set a manual namespace override
   namespace clear <skill>                  Clear a manual namespace override
@@ -45,6 +48,9 @@ Options:
   --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
   --keep <active|disabled>                 Conflict resolution strategy
   --local                                  Write gitignore entry to .git/info/exclude
+  --all                                    Target all skills in --scope for delete
+  --dry-run                                Preview deletions without modifying disk
+  -y, --yes                                Confirm permanent deletion without prompting
   --json                                   Output machine-readable JSON
   -h, --help                               Show help
   -v, --version                            Show version
@@ -65,7 +71,11 @@ function parseFlags(args: readonly string[]): {
       token === '-h' ||
       token === '--version' ||
       token === '-v' ||
-      token === '--local'
+      token === '--local' ||
+      token === '--dry-run' ||
+      token === '--yes' ||
+      token === '-y' ||
+      token === '--all'
     ) {
       flags[token.replace(/^-+/, '')] = true;
     } else if (token.startsWith('--')) {
@@ -129,6 +139,30 @@ function formatBatchSummary(batch: ToggleBatchResult, verb: string): string {
   }
   for (const conflict of batch.conflicts) {
     lines.push(`  [CONFLICT] ${conflict.skillName}: ${conflict.reason ?? 'conflict'}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function formatDeletePreview(batch: DeleteBatchResult, heading: string): string {
+  if (batch.deleted.length === 0) {
+    return 'No matching skills to delete.\n';
+  }
+  const lines: string[] = [`${heading} (${batch.deleted.length} skill${batch.deleted.length === 1 ? '' : 's'}):`];
+  for (const item of batch.deleted) {
+    const notes: string[] = [item.scopeLabel];
+    if (item.status === 'conflict') {
+      notes.push('conflict: removes both active and disabled copies');
+    }
+    if (item.isSymlink) {
+      notes.push('symlink only; target kept');
+    }
+    lines.push(`  - ${item.skillName} (${notes.join(' | ')})`);
+    for (const removedPath of item.paths) {
+      lines.push(`      ${removedPath}`);
+    }
+  }
+  for (const warning of batch.warnings) {
+    lines.push(`  [warning] ${warning}`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -291,6 +325,87 @@ export async function runCli(
       io.stdout(
         `${singleResult.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${singleResult.value.skillName}.\n`,
       );
+    }
+    return 0;
+  }
+
+  if (command === 'delete' || command === 'rm') {
+    const target = positionals[1];
+    const dryRun = flags['dry-run'] === true;
+    const autoYes = flags.yes === true || flags.y === true;
+    const deleteAllInScope = flags.all === true;
+    const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
+    const batchNamespace =
+      namespaceFilter ?? (isNamespaceWildcard ? target.slice(0, -2) : undefined);
+
+    const runDelete = async (isDryRun: boolean) => {
+      if (setFilter !== undefined) {
+        return service.deleteSetSkills(setFilter, { ...batchTargetOptions, dryRun: isDryRun });
+      }
+      if (batchNamespace !== undefined) {
+        return service.deleteNamespace(batchNamespace, { ...batchTargetOptions, dryRun: isDryRun });
+      }
+      if (deleteAllInScope && scopeFilter !== undefined) {
+        return service.deleteScopeSkills(scopeFilter, {
+          ...(invocationFilter !== undefined ? { invocationFilter } : {}),
+          dryRun: isDryRun,
+        });
+      }
+      if (target !== undefined) {
+        return service.deleteSkill(target, { ...targetOptions, dryRun: isDryRun });
+      }
+      return null;
+    };
+
+    const previewResult = await runDelete(true);
+    if (previewResult === null) {
+      io.stderr(
+        'Usage: skillbase delete <skill|namespace/*> [--namespace <ns>] [--set <name>] [--scope <scope> --all] [--invocation <filter>] [--dry-run] [--yes]\n',
+      );
+      return 1;
+    }
+    if (!previewResult.ok) {
+      io.stderr(`Error [${previewResult.error.code}]: ${previewResult.error.message}\n`);
+      return 1;
+    }
+
+    if (dryRun || previewResult.value.deleted.length === 0) {
+      if (asJson) {
+        io.stdout(`${JSON.stringify(previewResult.value, null, 2)}\n`);
+      } else {
+        io.stdout(formatDeletePreview(previewResult.value, 'Dry run — would permanently delete'));
+      }
+      return 0;
+    }
+
+    if (!autoYes) {
+      if (options.isTTY !== true || options.confirm === undefined) {
+        io.stderr(formatDeletePreview(previewResult.value, 'Refusing to delete without --yes in non-interactive mode'));
+        return 1;
+      }
+      io.stdout(formatDeletePreview(previewResult.value, 'Planned permanent deletion'));
+      const scopeWarning =
+        deleteAllInScope && scopeFilter !== undefined
+          ? `WARNING: This will permanently delete ${previewResult.value.deleted.length} skill(s) from scope "${scopeFilter}". Continue? [y/N] `
+          : `Permanently delete ${previewResult.value.deleted.length} skill(s)? [y/N] `;
+      const confirmed = await options.confirm(scopeWarning);
+      if (!confirmed) {
+        io.stdout('Aborted.\n');
+        return 0;
+      }
+    }
+
+    const finalResult = await runDelete(false);
+    if (finalResult === null || !finalResult.ok) {
+      const error = finalResult === null ? { code: 'InvalidArgument', message: 'Invalid delete target.' } : finalResult.error;
+      io.stderr(`Error [${error.code}]: ${error.message}\n`);
+      return 1;
+    }
+
+    if (asJson) {
+      io.stdout(`${JSON.stringify(finalResult.value, null, 2)}\n`);
+    } else {
+      io.stdout(formatDeletePreview(finalResult.value, 'Deleted'));
     }
     return 0;
   }

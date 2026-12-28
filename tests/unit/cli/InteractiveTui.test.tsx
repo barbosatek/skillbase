@@ -261,4 +261,83 @@ describe('Interactive Ink TUI', () => {
     expect(modelInvocableFrame).toContain('Filter: Model-invocable');
     expect(allFrame).toContain('Filter: All');
   });
+
+  it('Given skills, namespaces, and sets in the TUI, when pressing d on a single skill, a filtered namespace group, and a skill set group, then explicit confirmations and deletions behave safely', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          react: { source: 'poteto' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { frontend: ['react'], core: ['tdd'] },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md':
+        '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/react/SKILL.md': '---\nname: react\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const instance = render(<App service={service} />);
+    await flushUi();
+
+    // Act
+    // 1. Activate User-only filter ('f') -> row 0 is mattpocock/skills (1 filtered of 2 total)
+    instance.stdin.write('f');
+    await flushUi();
+    instance.stdin.write('d');
+    await flushUi();
+    const filteredPromptFrame = instance.lastFrame() ?? '';
+    // Choose 'f' -> delete ONLY the 1 filtered skill ('grill-me'), keep 'tdd'
+    instance.stdin.write('f');
+    await flushUi();
+    const grillGone = !(await fs.exists('/repo/.agents/skills/grill-me'));
+    const tddKept = await fs.exists('/repo/.agents/skills/tdd/SKILL.md');
+
+    // Reset filter to All (3 presses: user-invocable -> model-invocable -> all)
+    instance.stdin.write('f');
+    await flushUi();
+    instance.stdin.write('f');
+    await flushUi();
+    instance.stdin.write('f');
+    await flushUi();
+
+    // 2. Switch to Skill Set view ('2') -> row 0 is 'core' -> press 'd' -> choose 's' (set definition only, keep tdd)
+    instance.stdin.write('2');
+    await flushUi();
+    instance.stdin.write('d');
+    await flushUi();
+    const setChoiceFrame = instance.lastFrame() ?? '';
+    instance.stdin.write('s');
+    await flushUi();
+    const tddKeptAfterSetDefDelete = await fs.exists('/repo/.agents/skills/tdd/SKILL.md');
+
+    // 3. Row 0 is now 'frontend' (contains 'react') -> press 'j' to select single skill 'react' -> press 'd' then 'y'
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write('d');
+    await flushUi();
+    const singlePromptFrame = instance.lastFrame() ?? '';
+    instance.stdin.write('y');
+    await flushUi();
+    const reactGone = !(await fs.exists('/repo/.agents/skills/react'));
+
+    instance.unmount();
+
+    // Assert
+    expect(filteredPromptFrame).toContain('[f] Delete 1 filtered');
+    expect(filteredPromptFrame).toContain('[a] Delete all 2');
+    expect(grillGone).toBe(true);
+    expect(tddKept).toBe(true);
+    expect(setChoiceFrame).toContain('[s] Set definition only');
+    expect(setChoiceFrame).toContain('[k] Delete skills on disk');
+    expect(tddKeptAfterSetDefDelete).toBe(true);
+    expect(singlePromptFrame).toContain('Delete "react"');
+    expect(reactGone).toBe(true);
+  });
 });

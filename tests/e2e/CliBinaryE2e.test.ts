@@ -230,7 +230,35 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
       '.agents/skills-disabled/',
     );
 
-    // 7. Remove custom scope cleanly
+    // 7. Delete skill with --dry-run and --yes (verifying lockfile + manifest cleanup and symlink target safety)
+    const dryDel = execSkillbase(
+      ['delete', 'grill-me', '--scope', 'workspace', '--dry-run'],
+      envOpts,
+    );
+    expect(dryDel.exitCode).toBe(0);
+    expect(dryDel.stdout).toContain('Dry run');
+
+    const blockedDel = execSkillbase(['delete', 'grill-me', '--scope', 'workspace'], envOpts);
+    expect(blockedDel.exitCode).toBe(1);
+    expect(blockedDel.stderr).toContain('--yes');
+
+    const realDel = execSkillbase(
+      ['rm', 'grill-me', '--scope', 'workspace', '--yes', '--json'],
+      envOpts,
+    );
+    expect(realDel.exitCode).toBe(0);
+    expect(
+      await fs
+        .access(path.join(repoDir, 'vendor', 'grill-me-src', 'SKILL.md'))
+        .then(() => true)
+        .catch(() => false),
+    ).toBe(true);
+    const lockAfterDel = JSON.parse(
+      await fs.readFile(path.join(repoDir, 'skills-lock.json'), 'utf8'),
+    ) as { skills: Record<string, unknown> };
+    expect(lockAfterDel.skills['grill-me']).toBeUndefined();
+
+    // 8. Remove custom scope cleanly
     expect(execSkillbase(['scope', 'remove', 'team'], envOpts).exitCode).toBe(0);
   });
 });

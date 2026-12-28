@@ -9,7 +9,7 @@ Developers install AI agent skills using existing tools such as `npx skills` (`s
 
 ## Decision
 
-We will build SkillBase strictly as a **manager-only** tool. SkillBase discovers, namespaces, groups, and toggles already-installed skills without installing, updating, or deleting remote packages.
+We will build SkillBase strictly as a **manager-only** tool. SkillBase discovers, namespaces, groups, toggles, and (as amended by [ADR-0006](0006-confirmed-skill-deletion-and-cleanup.md)) supports explicit confirmed local deletion of already-installed skills without installing or updating remote packages.
 
 We will resolve each skill's **Namespace** through a layered provenance strategy:
 1. Auto-detect from harness lockfiles (for example, `skills-lock.json` and `.skill-lock.json`).

@@ -19,6 +19,37 @@ export function App(props: AppProps): React.ReactElement {
   const tui = useSkillBaseTui(service);
 
   useInput((input, key) => {
+    if (tui.pendingDelete !== null) {
+      if (input === 'n' || input === 'N' || key.escape) {
+        tui.cancelDelete();
+        return;
+      }
+      const pending = tui.pendingDelete;
+      if (pending.kind === 'choose-set-delete') {
+        if (input === 's' || input === 'S') {
+          void tui.confirmDeleteAction('set-only');
+        } else if (input === 'k' || input === 'K') {
+          void tui.confirmDeleteAction('set-skills');
+        }
+        return;
+      }
+      if (
+        (pending.kind === 'confirm-group' || pending.kind === 'confirm-set-skills') &&
+        pending.isFilteredSubset
+      ) {
+        if (input === 'f' || input === 'F') {
+          void tui.confirmDeleteAction('filtered');
+        } else if (input === 'a' || input === 'A') {
+          void tui.confirmDeleteAction('all');
+        }
+        return;
+      }
+      if (input === 'y' || input === 'Y') {
+        void tui.confirmDeleteAction('confirm');
+      }
+      return;
+    }
+
     if (tui.isSearching) {
       if (key.return || key.escape) {
         tui.exitSearch();
@@ -88,6 +119,11 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (input === 'd') {
+      tui.requestDeleteSelected();
+      return;
+    }
+
     if (input === 'r') {
       void tui.refresh();
     }
@@ -139,6 +175,7 @@ export function App(props: AppProps): React.ReactElement {
         statusMessage={tui.statusMessage}
         isError={tui.isError}
         isSearching={tui.isSearching}
+        pendingDelete={tui.pendingDelete}
       />
     </Box>
   );

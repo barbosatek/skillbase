@@ -7,6 +7,7 @@ export {
   type HarnessAdapter,
   type LockfileEntry,
 } from './adapters/HarnessAdapter.js';
+export { SkillDeleter } from './delete/SkillDeleter.js';
 export {
   deriveInvocationMode,
   err,
@@ -18,6 +19,9 @@ export {
   ok,
   type ConflictResolution,
   type CustomScopeConfig,
+  type DeleteBatchResult,
+  type DeleteEntryFn,
+  type DeleteOutcome,
   type DiscoverOptions,
   type DomainError,
   type DomainErrorCode,
@@ -71,7 +75,9 @@ export {
 } from './scopes/ScopeDiscoverer.js';
 export {
   SkillBaseService,
+  type BatchDeleteOptions,
   type BatchToggleOptions,
+  type DeleteSkillOptions,
   type ScopeTargetOptions,
   type SkillBaseServiceOptions,
 } from './service/SkillBaseService.js';

@@ -13,6 +13,35 @@ import {
   type TuiRow,
 } from './tuiModel.js';
 
+export type PendingDelete =
+  | {
+      readonly kind: 'confirm-skill';
+      readonly skill: Skill;
+    }
+  | {
+      readonly kind: 'confirm-group';
+      readonly groupType: 'namespace' | 'scope';
+      readonly groupKey: string;
+      readonly label: string;
+      readonly filteredCount: number;
+      readonly totalCount: number;
+      readonly isFilteredSubset: boolean;
+    }
+  | {
+      readonly kind: 'choose-set-delete';
+      readonly setName: string;
+      readonly filteredCount: number;
+      readonly totalCount: number;
+      readonly isFilteredSubset: boolean;
+    }
+  | {
+      readonly kind: 'confirm-set-skills';
+      readonly setName: string;
+      readonly filteredCount: number;
+      readonly totalCount: number;
+      readonly isFilteredSubset: boolean;
+    };
+
 export interface TuiState {
   readonly loading: boolean;
   readonly skills: readonly Skill[];
@@ -23,6 +52,7 @@ export interface TuiState {
   readonly selectedIndex: number;
   readonly searchQuery: string;
   readonly isSearching: boolean;
+  readonly pendingDelete: PendingDelete | null;
   readonly statusMessage: string | null;
   readonly isError: boolean;
   readonly moveSelection: (delta: number) => void;
@@ -33,6 +63,9 @@ export interface TuiState {
   readonly exitSearch: () => void;
   readonly updateSearchQuery: (updater: (prev: string) => string) => void;
   readonly toggleSelected: () => Promise<void>;
+  readonly requestDeleteSelected: () => void;
+  readonly cancelDelete: () => void;
+  readonly confirmDeleteAction: (choice: 'confirm' | 'filtered' | 'all' | 'set-only' | 'set-skills') => Promise<void>;
   readonly refresh: () => Promise<void>;
 }
 
@@ -47,6 +80,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
 
@@ -240,6 +274,147 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     setIsError(false);
   }, [clampedIndex, invocationFilter, loadData, rows, service]);
 
+  const requestDeleteSelected = useCallback(() => {
+    const row = rows[clampedIndex];
+    if (row === undefined) {
+      return;
+    }
+
+    if (row.kind === 'skill') {
+      setPendingDelete({ kind: 'confirm-skill', skill: row.skill });
+      return;
+    }
+
+    if (row.groupType === 'set') {
+      if (row.groupKey === '(no set)') {
+        setStatusMessage('Select an individual skill to delete.');
+        setIsError(false);
+        return;
+      }
+      const totalCount = skills.filter((s) => s.sets.includes(row.groupKey)).length;
+      const filteredCount = row.totalCount;
+      setPendingDelete({
+        kind: 'choose-set-delete',
+        setName: row.groupKey,
+        filteredCount,
+        totalCount,
+        isFilteredSubset: invocationFilter !== 'all' && filteredCount < totalCount,
+      });
+      return;
+    }
+
+    const totalCount =
+      row.groupType === 'namespace'
+        ? skills.filter((s) => (s.namespace ?? 'unassigned') === row.groupKey).length
+        : skills.filter((s) => s.scopeLabel === row.groupKey).length;
+    const filteredCount = row.totalCount;
+    setPendingDelete({
+      kind: 'confirm-group',
+      groupType: row.groupType,
+      groupKey: row.groupKey,
+      label: row.label,
+      filteredCount,
+      totalCount,
+      isFilteredSubset: invocationFilter !== 'all' && filteredCount < totalCount,
+    });
+  }, [clampedIndex, invocationFilter, rows, skills]);
+
+  const cancelDelete = useCallback(() => {
+    setPendingDelete(null);
+    setStatusMessage('Delete cancelled.');
+    setIsError(false);
+  }, []);
+
+  const confirmDeleteAction = useCallback(
+    async (choice: 'confirm' | 'filtered' | 'all' | 'set-only' | 'set-skills') => {
+      if (pendingDelete === null) {
+        return;
+      }
+
+      if (pendingDelete.kind === 'choose-set-delete') {
+        if (choice === 'set-only') {
+          setPendingDelete(null);
+          const result = await service.deleteSet(pendingDelete.setName);
+          if (!mountedRef.current) return;
+          if (!result.ok) {
+            setStatusMessage(result.error.message);
+            setIsError(true);
+          } else {
+            setStatusMessage(`Deleted skill set "${pendingDelete.setName}" (files kept).`);
+            setIsError(false);
+          }
+          await loadData();
+          return;
+        }
+        if (choice === 'set-skills') {
+          setPendingDelete({
+            kind: 'confirm-set-skills',
+            setName: pendingDelete.setName,
+            filteredCount: pendingDelete.filteredCount,
+            totalCount: pendingDelete.totalCount,
+            isFilteredSubset: pendingDelete.isFilteredSubset,
+          });
+          return;
+        }
+        return;
+      }
+
+      const current = pendingDelete;
+      setPendingDelete(null);
+
+      if (current.kind === 'confirm-skill') {
+        const result = await service.deleteSkill(current.skill.name, {
+          scopeFilter: current.skill.scopeId,
+        });
+        if (!mountedRef.current) return;
+        if (!result.ok) {
+          setStatusMessage(result.error.message);
+          setIsError(true);
+        } else {
+          setStatusMessage(`Deleted ${current.skill.name}.`);
+          setIsError(false);
+        }
+        await loadData();
+        return;
+      }
+
+      const useFilter = choice === 'filtered' ? { invocationFilter } : {};
+
+      if (current.kind === 'confirm-set-skills') {
+        const result = await service.deleteSetSkills(current.setName, useFilter);
+        if (!mountedRef.current) return;
+        if (!result.ok) {
+          setStatusMessage(result.error.message);
+          setIsError(true);
+        } else {
+          setStatusMessage(
+            `Deleted ${result.value.deleted.length} skill(s) in set "${current.setName}".`,
+          );
+          setIsError(false);
+        }
+        await loadData();
+        return;
+      }
+
+      const result =
+        current.groupType === 'namespace'
+          ? await service.deleteNamespace(current.groupKey, useFilter)
+          : await service.deleteScopeSkills(current.groupKey, useFilter);
+      if (!mountedRef.current) return;
+      if (!result.ok) {
+        setStatusMessage(result.error.message);
+        setIsError(true);
+      } else {
+        setStatusMessage(
+          `Deleted ${result.value.deleted.length} skill(s) in "${current.label}".`,
+        );
+        setIsError(false);
+      }
+      await loadData();
+    },
+    [invocationFilter, loadData, pendingDelete, service],
+  );
+
   const refresh = useCallback(async () => {
     setStatusMessage('Refreshed skills.');
     setIsError(false);
@@ -256,6 +431,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     selectedIndex: clampedIndex,
     searchQuery,
     isSearching,
+    pendingDelete,
     statusMessage,
     isError,
     moveSelection,
@@ -266,6 +442,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     exitSearch,
     updateSearchQuery,
     toggleSelected,
+    requestDeleteSelected,
+    cancelDelete,
+    confirmDeleteAction,
     refresh,
   };
 }

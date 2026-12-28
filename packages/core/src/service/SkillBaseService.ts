@@ -6,6 +6,8 @@ import { HarnessAdapterRegistry } from '../adapters/HarnessAdapter.js';
 import type {
   ConflictResolution,
   CustomScopeConfig,
+  DeleteBatchResult,
+  DeleteEntryFn,
   DiscoverOptions,
   DomainError,
   GitIgnoreMode,
@@ -27,6 +29,7 @@ import {
   matchesInvocationFilter,
   ok,
 } from '../domain/types.js';
+import { SkillDeleter } from '../delete/SkillDeleter.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
@@ -49,6 +52,7 @@ export interface SkillBaseServiceOptions {
   readonly homeDir?: string;
   readonly cwd?: string;
   readonly registry?: HarnessAdapterRegistry;
+  readonly deleteEntry?: DeleteEntryFn;
 }
 
 export interface ScopeTargetOptions {
@@ -59,6 +63,14 @@ export interface ScopeTargetOptions {
 
 export interface BatchToggleOptions extends ScopeTargetOptions {
   readonly invocationFilter?: InvocationFilter;
+}
+
+export interface DeleteSkillOptions extends ScopeTargetOptions {
+  readonly dryRun?: boolean;
+}
+
+export interface BatchDeleteOptions extends BatchToggleOptions {
+  readonly dryRun?: boolean;
 }
 
 function computeSetStatus(
@@ -90,6 +102,7 @@ export class SkillBaseService {
   readonly userConfigPath: string;
   protected readonly manifestStore: ManifestStore;
   protected readonly toggler: SkillToggler;
+  protected readonly deleter: SkillDeleter;
   protected readonly scopeDiscoverer: ScopeDiscoverer;
   protected readonly gitIgnoreHelper: GitIgnoreHelper;
 
@@ -102,6 +115,7 @@ export class SkillBaseService {
       options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
     this.manifestStore = new ManifestStore(this.fs);
     this.toggler = new SkillToggler(this.fs);
+    this.deleter = new SkillDeleter(this.fs, this.manifestStore, options.deleteEntry);
     this.scopeDiscoverer = new ScopeDiscoverer(this.fs);
     this.gitIgnoreHelper = new GitIgnoreHelper(this.fs);
   }
@@ -609,6 +623,170 @@ export class SkillBaseService {
     options: BatchToggleOptions = {},
   ): Promise<Result<ToggleBatchResult, DomainError>> {
     return this.toggleSet(setName, 'disable', options);
+  }
+
+  async deleteSkill(
+    skillName: string,
+    options: DeleteSkillOptions = {},
+  ): Promise<Result<DeleteBatchResult, DomainError>> {
+    const located = await this.locateSkillAndScope(skillName, options);
+    if (!located.ok) {
+      return located;
+    }
+    const result = await this.deleter.deleteSkills({
+      items: [located.value],
+      dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
+  }
+
+  async deleteNamespace(
+    namespace: string,
+    options: BatchDeleteOptions = {},
+  ): Promise<Result<DeleteBatchResult, DomainError>> {
+    const scopeOnlyOptions: ScopeTargetOptions = {
+      scopeFilter: options.scopeFilter,
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const [scopesResult, allInNamespace] = await Promise.all([
+      this.listScopes(scopeOnlyOptions),
+      this.discoverSkills({ ...scopeOnlyOptions, namespaceFilter: namespace }),
+    ]);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (!allInNamespace.ok) {
+      return allInNamespace;
+    }
+    if (allInNamespace.value.length === 0) {
+      return err({
+        code: 'NamespaceNotFound',
+        message: `No skills found matching namespace "${namespace}".`,
+        details: { namespace },
+      });
+    }
+
+    const matching =
+      options.invocationFilter !== undefined
+        ? allInNamespace.value.filter((skill) =>
+            matchesInvocationFilter(skill, options.invocationFilter!),
+          )
+        : allInNamespace.value;
+
+    const scopeMap = new Map(scopesResult.value.map((scope) => [scope.id, scope]));
+    const items = matching
+      .map((skill) => {
+        const scope = scopeMap.get(skill.scopeId);
+        return scope !== undefined ? { skill, scope } : null;
+      })
+      .filter((entry): entry is { skill: Skill; scope: Scope } => entry !== null);
+
+    const result = await this.deleter.deleteSkills({
+      items,
+      dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
+  }
+
+  async deleteSetSkills(
+    setName: string,
+    options: BatchDeleteOptions = {},
+  ): Promise<Result<DeleteBatchResult, DomainError>> {
+    const trimmed = setName.trim();
+    const scopeOnlyOptions: ScopeTargetOptions = {
+      scopeFilter: options.scopeFilter,
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const [scopesResult, setsResult] = await Promise.all([
+      this.listScopes(scopeOnlyOptions),
+      this.listSets(scopeOnlyOptions),
+    ]);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (!setsResult.ok) {
+      return setsResult;
+    }
+    if (!setsResult.value.some((set) => set.name === trimmed)) {
+      return err({
+        code: 'SetNotFound',
+        message: `Skill set "${trimmed}" was not found.`,
+        details: { setName: trimmed },
+      });
+    }
+
+    const skillsResult = await this.discoverSkills({
+      ...scopeOnlyOptions,
+      setFilter: trimmed,
+      ...(options.invocationFilter !== undefined
+        ? { invocationFilter: options.invocationFilter }
+        : {}),
+    });
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+
+    const scopeMap = new Map(scopesResult.value.map((scope) => [scope.id, scope]));
+    const items = skillsResult.value
+      .map((skill) => {
+        const scope = scopeMap.get(skill.scopeId);
+        return scope !== undefined ? { skill, scope } : null;
+      })
+      .filter((entry): entry is { skill: Skill; scope: Scope } => entry !== null);
+
+    const result = await this.deleter.deleteSkills({
+      items,
+      dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
+  }
+
+  async deleteScopeSkills(
+    scopeFilter: string,
+    options: Omit<BatchDeleteOptions, 'scopeFilter'> = {},
+  ): Promise<Result<DeleteBatchResult, DomainError>> {
+    const scopeOnlyOptions: ScopeTargetOptions = {
+      scopeFilter,
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const scopesResult = await this.listScopes(scopeOnlyOptions);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    if (scopesResult.value.length === 0) {
+      return err({
+        code: 'ScopeNotFound',
+        message: `Scope "${scopeFilter}" was not found.`,
+        details: { scopeFilter },
+      });
+    }
+
+    const skillsResult = await this.discoverSkills({
+      ...scopeOnlyOptions,
+      ...(options.invocationFilter !== undefined
+        ? { invocationFilter: options.invocationFilter }
+        : {}),
+    });
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+
+    const scopeMap = new Map(scopesResult.value.map((scope) => [scope.id, scope]));
+    const items = skillsResult.value
+      .map((skill) => {
+        const scope = scopeMap.get(skill.scopeId);
+        return scope !== undefined ? { skill, scope } : null;
+      })
+      .filter((entry): entry is { skill: Skill; scope: Scope } => entry !== null);
+
+    const result = await this.deleter.deleteSkills({
+      items,
+      dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
   }
 
   async listCustomScopes(): Promise<Result<readonly CustomScopeConfig[], DomainError>> {

@@ -23,6 +23,7 @@ links to domain-specific GLOSSARY.md files (e.g., src/billing/GLOSSARY.md).
 | **Disabled Directory** | The sibling folder (`<skills-dir>-disabled`, for example, `.agents/skills-disabled/`) where disabled skills are moved at the same directory depth as active skills. |
 | **Shadowed Skill** | A skill whose name also exists in a higher-precedence scope (for example, a workspace or nested skill shadowing a global skill). |
 | **Conflict** | A state where the same skill name exists simultaneously in both the active skills directory and the disabled directory. |
+| **Delete** | Explicit, confirmed removal of a skill's disk entry (OS Trash in VS Code; permanent removal in CLI; symlink entry only, never its target), its `skillbase.json` metadata, and its matching lockfile entry. Distinct from **Disable**, which moves files reversibly. |
 | **Invocation Mode** | How a skill can be triggered, derived from `SKILL.md` frontmatter booleans (`user-invocable` and `disable-model-invocation`): `both`, `user-only` (manual slash command), `model-only` (hidden from user), or `none`. |
 | **Invocation Filter** | A view or batch-action filter over **Invocation Mode**: `all`, `user-only`, `user-invocable`, or `model-invocable`. |
 
@@ -33,4 +34,4 @@ links to domain-specific GLOSSARY.md files (e.g., src/billing/GLOSSARY.md).
 | `Pack` / `Bundle` | `Skill Set` | Prevents confusion with npm packages or external skill installers. |
 | `Author` (as a storage key) | `Namespace` | Provenance can come from a GitHub org, repo, or custom label, not only an individual person. |
 | `Plugin` | `Harness Adapter` or `Skill` | Avoids ambiguity with VS Code extensions and harness plugin systems. |
-| `Delete` / `Uninstall` | `Disable` | SkillBase is a manager-only tool that moves skills to the disabled directory without deleting them. |
+| `Uninstall` | `Delete` or `Disable` | Use **Disable** for reversible moves to `<skills-dir>-disabled` and **Delete** for confirmed removal from disk. |

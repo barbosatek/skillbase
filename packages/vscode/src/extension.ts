@@ -10,6 +10,7 @@ export function activate(context?: vscode.ExtensionContext): void {
   const roots = host.getWorkspaceRoots();
   const service = new SkillBaseService({
     ...(roots[0] !== undefined ? { cwd: roots[0] } : {}),
+    deleteEntry: (targetPath, info) => host.trashEntry(targetPath, info),
   });
   activeHandle = activateSkillBaseExtension(host, service);
   context?.subscriptions.push(activeHandle);

@@ -2,6 +2,7 @@ import {
   formatInvocationFilterLabel,
   INVOCATION_FILTERS,
   isInvocationFilter,
+  type BatchDeleteOptions,
   type BatchToggleOptions,
   type ConflictResolution,
   type InvocationFilter,
@@ -324,6 +325,150 @@ export function activateSkillBaseExtension(
       } else {
         host.showInformationMessage(
           `SkillBase: Resolved conflict for "${skill.name}" (kept ${keep}).`,
+        );
+      }
+      await refresh();
+    }),
+
+    host.registerCommand('skillbase.deleteSkill', async (arg: unknown) => {
+      const skill = await resolveSkillFromArgOrPick(arg);
+      if (skill === undefined) {
+        return;
+      }
+
+      const detailLines = [`Scope: ${skill.scopeLabel}`];
+      if (skill.status === 'conflict') {
+        detailLines.push(
+          `Conflict: both copies will be moved to Trash:\n• ${skill.activePath}\n• ${skill.disabledPath}`,
+        );
+      } else if (skill.isSymlink) {
+        detailLines.push('Symlink: only the symlink entry will be removed; target stays intact.');
+      }
+      detailLines.push('Matching entries in skillbase.json and skills-lock.json will be cleaned.');
+
+      const confirmed = await host.showWarningModal(
+        `Move skill "${skill.name}" to Trash?`,
+        detailLines.join('\n'),
+        ['Move to Trash'],
+      );
+      if (confirmed !== 'Move to Trash') {
+        return;
+      }
+
+      const workspaceRoots = getRoots();
+      const result = await service.deleteSkill(skill.name, {
+        scopeFilter: skill.scopeId,
+        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+      });
+      if (!result.ok) {
+        host.showErrorMessage(`SkillBase: ${result.error.message}`);
+      } else {
+        host.showInformationMessage(`SkillBase: Moved "${skill.name}" to Trash.`);
+      }
+      await refresh();
+    }),
+
+    host.registerCommand('skillbase.deleteSet', async (arg: unknown) => {
+      if (!isGroupNode(arg) || arg.groupType !== 'set' || arg.groupKey === '(no set)') {
+        return;
+      }
+      const confirmed = await host.showWarningModal(
+        `Delete skill set "${arg.label}"?`,
+        'Removes only the set definition from skillbase.json. Skill files on disk are kept.',
+        ['Delete Skill Set'],
+      );
+      if (confirmed !== 'Delete Skill Set') {
+        return;
+      }
+      const workspaceRoots = getRoots();
+      const result = await service.deleteSet(arg.groupKey, {
+        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+      });
+      if (!result.ok) {
+        host.showErrorMessage(`SkillBase: ${result.error.message}`);
+      } else {
+        host.showInformationMessage(
+          `SkillBase: Deleted skill set "${arg.label}" (skill files kept).`,
+        );
+      }
+      await refresh();
+    }),
+
+    host.registerCommand('skillbase.deleteGroup', async (arg: unknown) => {
+      if (!isGroupNode(arg)) {
+        return;
+      }
+      if (arg.groupType === 'set' && arg.groupKey === '(no set)') {
+        return;
+      }
+
+      const workspaceRoots = getRoots();
+      const allSkills = treeProvider.getSnapshot().skills;
+      const invocationFilter = treeProvider.getInvocationFilter();
+      const filteredCount = arg.skills.length;
+      const totalCount =
+        arg.groupType === 'namespace'
+          ? allSkills.filter((s) => (s.namespace ?? 'unassigned') === arg.groupKey).length
+          : arg.groupType === 'set'
+            ? allSkills.filter((s) => s.sets.includes(arg.groupKey)).length
+            : allSkills.filter((s) => s.scopeLabel === arg.groupKey).length;
+
+      const isFilteredSubset = invocationFilter !== 'all' && filteredCount < totalCount;
+      const scopeWarning =
+        arg.groupType === 'scope'
+          ? `WARNING: You are deleting skills from the "${arg.label}" scope.`
+          : undefined;
+      const detailParts = [
+        ...(scopeWarning !== undefined ? [scopeWarning] : []),
+        'Files will be moved to Trash (symlinks remove only the link) and pruned from skillbase.json and lockfiles.',
+      ];
+
+      let applyInvocationFilter = false;
+      if (isFilteredSubset) {
+        const filteredLabel = `Delete ${filteredCount} filtered`;
+        const allLabel = `Delete all ${totalCount}`;
+        const choice = await host.showWarningModal(
+          `Delete skills in "${arg.label}"?`,
+          `Filter "${formatInvocationFilterLabel(invocationFilter)}" is active (${filteredCount} of ${totalCount} skills visible).\n${detailParts.join('\n')}`,
+          [filteredLabel, allLabel],
+        );
+        if (choice !== filteredLabel && choice !== allLabel) {
+          return;
+        }
+        applyInvocationFilter = choice === filteredLabel;
+      } else {
+        const heading =
+          arg.groupType === 'scope'
+            ? `Move all ${totalCount} skill(s) in scope "${arg.label}" to Trash?`
+            : `Move ${totalCount} skill(s) in "${arg.label}" to Trash?`;
+        const choice = await host.showWarningModal(heading, detailParts.join('\n'), [
+          'Move to Trash',
+        ]);
+        if (choice !== 'Move to Trash') {
+          return;
+        }
+      }
+
+      const deleteOpts: BatchDeleteOptions = {
+        ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+        ...(applyInvocationFilter ? { invocationFilter } : {}),
+      };
+
+      const result =
+        arg.groupType === 'namespace'
+          ? await service.deleteNamespace(arg.groupKey, deleteOpts)
+          : arg.groupType === 'set'
+            ? await service.deleteSetSkills(arg.groupKey, deleteOpts)
+            : await service.deleteScopeSkills(arg.groupKey, {
+                ...(workspaceRoots.length > 0 ? { workspaceRoots } : {}),
+                ...(applyInvocationFilter ? { invocationFilter } : {}),
+              });
+
+      if (!result.ok) {
+        host.showErrorMessage(`SkillBase: ${result.error.message}`);
+      } else {
+        host.showInformationMessage(
+          `SkillBase: Moved ${result.value.deleted.length} skill(s) in "${arg.label}" to Trash.`,
         );
       }
       await refresh();

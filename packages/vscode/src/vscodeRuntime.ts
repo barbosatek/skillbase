@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import type {
   Disposable,
@@ -137,6 +138,29 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
     async showQuickPick(items, options): Promise<string | undefined> {
       return vscode.window.showQuickPick([...items], {
         placeHolder: options.placeHolder,
+      });
+    },
+
+    async showWarningModal(
+      message: string,
+      detail: string | undefined,
+      items: readonly string[],
+    ): Promise<string | undefined> {
+      return vscode.window.showWarningMessage(message, { modal: true, detail }, ...items);
+    },
+
+    async trashEntry(
+      targetPath: string,
+      info: { readonly isSymbolicLink: boolean },
+    ): Promise<void> {
+      if (info.isSymbolicLink) {
+        // Remove only the symlink entry; never dereference or delete its target directory.
+        await fs.unlink(targetPath);
+        return;
+      }
+      await vscode.workspace.fs.delete(vscode.Uri.file(targetPath), {
+        recursive: true,
+        useTrash: true,
       });
     },
 

@@ -7,8 +7,8 @@ Cross-harness AI agent skill manager CLI (`skillbase` / `skb`) and VS Code exten
 SkillBase is a `pnpm` TypeScript monorepo targeting Node.js 20+ on macOS and Windows:
 
 - `packages/core` — Harness Adapter registry, multi-scope discovery, lockfile and `SKILL.md` frontmatter provenance and invocation parsers, deterministic `skillbase.json` manifest I/O, safe in-place toggle engine, and conflict detection.
-- `packages/cli` — Hybrid Claude Code–style CLI (`skillbase` / `skb`) with an interactive Ink (React) TUI (`f` invocation filter, `/` search, `Space` toggle) and scriptable subcommands (`list`, `enable`, `disable`, `resolve`, `namespace`, `set`, `scope`, `gitignore`, `--invocation`, `--json`).
-- `packages/vscode` — Native VS Code Sidebar Tree View (grouped by Namespace, Skill Set, or Scope, with persisted Invocation Filter), Status Bar active counter, `SKILL.md` preview, Command Palette actions, and live `FileSystemWatcher` sync.
+- `packages/cli` — Hybrid Claude Code–style CLI (`skillbase` / `skb`) with an interactive Ink (React) TUI (`f` invocation filter, `/` search, `Space` toggle, `d` delete) and scriptable subcommands (`list`, `enable`, `disable`, `delete`/`rm`, `resolve`, `namespace`, `set`, `scope`, `gitignore`, `--invocation`, `--json`).
+- `packages/vscode` — Native VS Code Sidebar Tree View (grouped by Namespace, Skill Set, or Scope, with persisted Invocation Filter and OS Trash deletion), Status Bar active counter, `SKILL.md` preview, Command Palette actions, and live `FileSystemWatcher` sync.
 
 ## Prerequisites
 
@@ -39,6 +39,12 @@ skillbase list --namespace mattpocock --invocation user-only --json
 skillbase disable mattpocock/* --invocation user-only
 skillbase enable tdd --scope workspace
 skillbase resolve tdd --keep active
+
+# Preview or permanently delete skills, namespaces, skill sets, or scopes (prunes skillbase.json + lockfiles)
+skillbase delete mattpocock/* --invocation user-only --dry-run
+skillbase delete grill-me --scope workspace --yes
+skillbase rm --set frontend --yes
+skillbase delete --scope global --all --yes
 
 # Manage manual namespaces, skill sets, custom scopes, and Git ignore rules
 skillbase namespace set my-skill poteto

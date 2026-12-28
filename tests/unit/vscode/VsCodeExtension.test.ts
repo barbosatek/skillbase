@@ -30,6 +30,9 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
   const openedPreviews: string[] = [];
   const inputQueue: Array<string | undefined> = [];
   const quickPickQueue: Array<string | undefined> = [];
+  const modalQueue: Array<string | undefined> = [];
+  const modalPrompts: Array<{ message: string; detail?: string; items: readonly string[] }> = [];
+  const trashedPaths: Array<{ path: string; isSymbolicLink: boolean }> = [];
   const workspaceState = new Map<string, unknown>();
   let treeViewDescription: string | undefined;
 
@@ -149,6 +152,13 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     },
     showInputBox: async () => inputQueue.shift(),
     showQuickPick: async () => quickPickQueue.shift(),
+    showWarningModal: async (message, detail, items) => {
+      modalPrompts.push({ message, detail, items });
+      return modalQueue.shift();
+    },
+    trashEntry: async (targetPath, info) => {
+      trashedPaths.push({ path: targetPath, isSymbolicLink: info.isSymbolicLink });
+    },
     showInformationMessage: (msg) => {
       infoMessages.push(msg);
     },
@@ -171,6 +181,9 @@ function createFakeVsCodeHost(initialRoots: readonly string[]) {
     openedPreviews,
     inputQueue,
     quickPickQueue,
+    modalQueue,
+    modalPrompts,
+    trashedPaths,
     workspaceState,
     getTreeViewDescription: () => treeViewDescription,
     getTreeProvider: () => treeProvider,
@@ -432,7 +445,7 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(changeSpy).toHaveBeenCalled();
     expect(nsItems[0]?.iconId).toBe('organization');
     expect(setItems.find((i) => i.label === 'core')?.iconId).toBe('layers');
-    expect(setItems.find((i) => i.label === '(no set)')?.contextValue).toBe('group:scope');
+    expect(setItems.find((i) => i.label === '(no set)')?.contextValue).toBe('group:none');
     expect(scopeItems[0]?.iconId).toBe('folder-library');
     expect(skillItems.some((i) => i.iconId === 'warning' && i.description?.includes('CONFLICT'))).toBe(
       true,
@@ -555,5 +568,86 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(restoredDescription).toBe('Filter: User-only');
     expect(resetFilter).toBe('all');
     expect(resetDescription).toBeUndefined();
+  });
+
+  it('Given skills, filtered namespaces, sets, and scopes in VS Code, when deleting via deleteSkill, deleteSet, and deleteGroup, then modal disambiguation, OS Trash hook, and manifest/lockfile cleanup execute safely', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/global-one/SKILL.md': '---\nname: global-one\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          react: { source: 'poteto' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { core: ['tdd'], fe: ['react'] },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md':
+        '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/react/SKILL.md': '---\nname: react\n---\n',
+    });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const service = new SkillBaseService({
+      fs,
+      homeDir: '/home/dev',
+      cwd: '/repo',
+      deleteEntry: async (targetPath, info) => {
+        await fake.host.trashEntry(targetPath, info);
+        await fs.rm(targetPath, { recursive: !info.isSymbolicLink, force: true });
+      },
+    });
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    // Act
+    // 1. Filter to User-only -> deleteGroup on mattpocock/skills asks explicitly filtered vs all -> pick filtered
+    fake.quickPickQueue.push('User-only (manual slash commands)');
+    await fake.runCommand('skillbase.filterInvocation');
+    const filteredGroups = await ext.treeProvider.getChildren();
+    const mpGroup = filteredGroups.find(
+      (g) => g.kind === 'group' && g.label === 'mattpocock/skills',
+    )!;
+    fake.modalQueue.push('Delete 1 filtered');
+    await fake.runCommand('skillbase.deleteGroup', mpGroup);
+
+    // Reset filter to All
+    fake.quickPickQueue.push('All skills');
+    await fake.runCommand('skillbase.filterInvocation');
+
+    // 2. Delete Skill Set definition only (keep 'tdd' on disk)
+    await fake.runCommand('skillbase.groupBySet');
+    const setGroups = await ext.treeProvider.getChildren();
+    const coreGroup = setGroups.find((g) => g.kind === 'group' && g.label === 'core')!;
+    fake.modalQueue.push('Delete Skill Set');
+    await fake.runCommand('skillbase.deleteSet', coreGroup);
+
+    // 3. Delete single skill 'react' via deleteSkill modal
+    const feGroup = setGroups.find((g) => g.kind === 'group' && g.label === 'fe')!;
+    const reactNode = (await ext.treeProvider.getChildren(feGroup))[0]!;
+    fake.modalQueue.push('Move to Trash');
+    await fake.runCommand('skillbase.deleteSkill', reactNode);
+
+    // 4. Delete entire Global scope group -> extra warning naming 'global'
+    await fake.runCommand('skillbase.groupByScope');
+    const scopeGroups = await ext.treeProvider.getChildren();
+    const globalGroup = scopeGroups.find((g) => g.kind === 'group' && g.label === 'global')!;
+    fake.modalQueue.push('Move to Trash');
+    await fake.runCommand('skillbase.deleteGroup', globalGroup);
+
+    ext.dispose();
+
+    // Assert
+    expect(fake.modalPrompts[0]?.items).toEqual(['Delete 1 filtered', 'Delete all 2']);
+    expect(await fs.exists('/repo/.agents/skills/grill-me')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/react')).toBe(false);
+    expect(await fs.exists('/home/dev/.agents/skills/global-one')).toBe(false);
+    expect(fake.modalPrompts[3]?.message).toContain('global');
+    expect(fake.trashedPaths).toHaveLength(3);
   });
 });

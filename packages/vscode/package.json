@@ -90,6 +90,21 @@
         "command": "skillbase.resolveConflict",
         "title": "SkillBase: Resolve Skill Conflict",
         "icon": "$(warning)"
+      },
+      {
+        "command": "skillbase.deleteSkill",
+        "title": "SkillBase: Delete Skill",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "skillbase.deleteSet",
+        "title": "SkillBase: Delete Skill Set (Keep Files)",
+        "icon": "$(close)"
+      },
+      {
+        "command": "skillbase.deleteGroup",
+        "title": "SkillBase: Delete All Skills in Group",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -150,6 +165,21 @@
           "command": "skillbase.manageSets",
           "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
           "group": "skillbase@2"
+        },
+        {
+          "command": "skillbase.deleteSkill",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled || viewItem == skill:conflict)",
+          "group": "skillbase_danger@1"
+        },
+        {
+          "command": "skillbase.deleteSet",
+          "when": "view == skillbase.skillsView && viewItem == group:set",
+          "group": "skillbase_danger@1"
+        },
+        {
+          "command": "skillbase.deleteGroup",
+          "when": "view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set || viewItem == group:scope)",
+          "group": "skillbase_danger@2"
         }
       ]
     }

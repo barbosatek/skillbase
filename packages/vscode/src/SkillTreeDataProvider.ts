@@ -145,7 +145,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
         tooltip: `${element.label} (${enabledCount} enabled of ${element.skills.length})`,
         contextValue:
           element.groupType === 'set' && element.groupKey === '(no set)'
-            ? 'group:scope'
+            ? 'group:none'
             : `group:${element.groupType}`,
         collapsibleState: 'expanded',
         iconId,
