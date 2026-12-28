@@ -1,0 +1,139 @@
+import React from 'react';
+import { Box, Text, useApp, useInput } from 'ink';
+import type { SkillBaseService } from '@skillbase/core';
+import { FilterBar } from './FilterBar.js';
+import { Header } from './Header.js';
+import { SkillRow } from './SkillRow.js';
+import { StatusFooter } from './StatusFooter.js';
+import { useSkillBaseTui } from './useSkillBaseTui.js';
+
+export interface AppProps {
+  readonly service: SkillBaseService;
+  readonly onExit?: () => void;
+  readonly maxVisibleRows?: number;
+}
+
+export function App(props: AppProps): React.ReactElement {
+  const { service, onExit, maxVisibleRows = 18 } = props;
+  const { exit } = useApp();
+  const tui = useSkillBaseTui(service);
+
+  useInput((input, key) => {
+    if (tui.isSearching) {
+      if (key.return || key.escape) {
+        tui.exitSearch();
+        return;
+      }
+      if (key.backspace || key.delete) {
+        tui.updateSearchQuery((prev) => prev.slice(0, -1));
+        return;
+      }
+      if (!key.ctrl && !key.meta && input.length > 0) {
+        tui.updateSearchQuery((prev) => prev + input);
+      }
+      return;
+    }
+
+    if (input === 'q' || (key.ctrl && input === 'c')) {
+      exit();
+      onExit?.();
+      return;
+    }
+
+    if (key.upArrow || input === 'k') {
+      tui.moveSelection(-1);
+      return;
+    }
+
+    if (key.downArrow || input === 'j') {
+      tui.moveSelection(1);
+      return;
+    }
+
+    if (input === '/') {
+      tui.enterSearch();
+      return;
+    }
+
+    if (key.escape && tui.searchQuery.length > 0) {
+      tui.updateSearchQuery(() => '');
+      return;
+    }
+
+    if (key.tab) {
+      tui.cycleGroupMode();
+      return;
+    }
+
+    if (input === '1') {
+      tui.setGroupMode('namespace');
+      return;
+    }
+    if (input === '2') {
+      tui.setGroupMode('set');
+      return;
+    }
+    if (input === '3') {
+      tui.setGroupMode('scope');
+      return;
+    }
+
+    if (input === ' ') {
+      void tui.toggleSelected();
+      return;
+    }
+
+    if (input === 'r') {
+      void tui.refresh();
+    }
+  });
+
+  const enabledCount = tui.skills.filter((s) => s.status === 'enabled').length;
+  const disabledCount = tui.skills.filter((s) => s.status === 'disabled').length;
+  const conflictCount = tui.skills.filter((s) => s.status === 'conflict').length;
+
+  const start = Math.max(
+    0,
+    Math.min(
+      tui.selectedIndex - Math.floor(maxVisibleRows / 2),
+      Math.max(0, tui.rows.length - maxVisibleRows),
+    ),
+  );
+  const visibleRows = tui.rows.slice(start, start + maxVisibleRows);
+
+  return (
+    <Box flexDirection="column">
+      <Header
+        enabledCount={enabledCount}
+        disabledCount={disabledCount}
+        conflictCount={conflictCount}
+        groupMode={tui.groupMode}
+      />
+      <FilterBar query={tui.searchQuery} isSearching={tui.isSearching} />
+      <Box flexDirection="column" marginTop={1}>
+        {tui.loading ? (
+          <Box paddingX={1}>
+            <Text color="gray">Loading skills...</Text>
+          </Box>
+        ) : visibleRows.length === 0 ? (
+          <Box paddingX={1}>
+            <Text color="gray">No matching skills found.</Text>
+          </Box>
+        ) : (
+          visibleRows.map((row, offset) => (
+            <SkillRow
+              key={row.id}
+              row={row}
+              isSelected={start + offset === tui.selectedIndex}
+            />
+          ))
+        )}
+      </Box>
+      <StatusFooter
+        statusMessage={tui.statusMessage}
+        isError={tui.isError}
+        isSearching={tui.isSearching}
+      />
+    </Box>
+  );
+}

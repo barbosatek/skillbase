@@ -1,0 +1,188 @@
+import React from 'react';
+import { render } from 'ink-testing-library';
+import { describe, expect, it, vi } from 'vitest';
+import { App, buildTuiRows, fuzzyMatch, runCli } from '@skillbase/cli';
+import { SkillBaseService } from '@skillbase/core';
+import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
+
+async function flushUi(ms = 35): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+describe('TUI model helpers', () => {
+  it('fuzzyMatch_ExactSubsequenceAndMismatch_ReturnsExpectedBoolean', () => {
+    // Arrange & Act & Assert
+    expect(fuzzyMatch('', 'anything')).toBe(true);
+    expect(fuzzyMatch('tdd', 'mattpocock/skills tdd')).toBe(true);
+    expect(fuzzyMatch('grm', 'grill-me')).toBe(true);
+    expect(fuzzyMatch('xyz', 'grill-me')).toBe(false);
+  });
+
+  it('buildTuiRows_AcrossModesAndSearch_BuildsExpectedGroupedRows', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { tdd: { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { core: ['tdd'], emptySet: [] },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills-disabled/lone/SKILL.md': '---\nname: lone\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const skillsRes = await service.discoverSkills();
+    const setsRes = await service.listSets();
+    if (!skillsRes.ok || !setsRes.ok) {
+      throw new Error('Failed to load fixtures');
+    }
+
+    // Act
+    const byNamespace = buildTuiRows(skillsRes.value, setsRes.value, 'namespace', '');
+    const bySet = buildTuiRows(skillsRes.value, setsRes.value, 'set', '');
+    const bySetFiltered = buildTuiRows(skillsRes.value, setsRes.value, 'set', 'tdd');
+    const byScope = buildTuiRows(skillsRes.value, setsRes.value, 'scope', '');
+
+    // Assert
+    expect(byNamespace.some((r) => r.kind === 'group' && r.label === 'mattpocock/skills')).toBe(
+      true,
+    );
+    expect(bySet.some((r) => r.kind === 'group' && r.label === 'emptySet')).toBe(true);
+    expect(bySet.some((r) => r.kind === 'group' && r.label === '(no set)')).toBe(true);
+    expect(bySetFiltered.some((r) => r.kind === 'group' && r.label === 'emptySet')).toBe(false);
+    expect(byScope.some((r) => r.kind === 'group' && r.label === 'workspace')).toBe(true);
+  });
+});
+
+describe('Interactive Ink TUI', () => {
+  it('Given skills with namespaces, sets, shadowing, and conflicts, when navigating, searching, switching views, and toggling with Space, then UI and filesystem update accurately', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { core: ['tdd'] },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const onExit = vi.fn();
+
+    // Act
+    const instance = render(<App service={service} onExit={onExit} />);
+    await flushUi();
+
+    const initialFrame = instance.lastFrame() ?? '';
+    expect(initialFrame).toContain('SkillBase');
+    expect(initialFrame).toContain('mattpocock/skills');
+    expect(initialFrame).toContain('CONFLICT');
+    expect(initialFrame).toContain('shadowed by workspace');
+
+    // Row 0 is group "mattpocock/skills", Row 1 is conflicted "dup", Row 2 is "tdd"
+    instance.stdin.write('j'); // select dup (conflict)
+    await flushUi();
+    instance.stdin.write(' '); // try toggling conflicted skill
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('skillbase resolve dup');
+
+    instance.stdin.write('j'); // select tdd (enabled)
+    await flushUi();
+    instance.stdin.write(' '); // disable tdd
+    await flushUi();
+    expect(await fs.exists('/repo/.agents/skills-disabled/tdd/SKILL.md')).toBe(true);
+    expect(instance.lastFrame() ?? '').toContain('Disabled tdd.');
+
+    // Toggle tdd back on
+    instance.stdin.write(' ');
+    await flushUi();
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+
+    // Switch to Skill Set view ('2') and toggle set header ("core")
+    instance.stdin.write('2');
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Grouped by set.');
+
+    // Row 0 is "(no set)", row 2 is "core" — jump to core via search!
+    instance.stdin.write('/');
+    await flushUi();
+    instance.stdin.write('tddx');
+    await flushUi();
+    instance.stdin.write('\x7f'); // backspace 'x' -> 'tdd'
+    await flushUi();
+    instance.stdin.write('\r'); // Enter exits search
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Search: tdd');
+
+    // Toggle set "core" header (row 0 when filtered to tdd in set view)
+    instance.stdin.write(' ');
+    await flushUi();
+    expect(await fs.exists('/repo/.agents/skills-disabled/tdd/SKILL.md')).toBe(true);
+
+    // Clear search with Esc, switch to scope ('3'), cycle with Tab, refresh ('r'), quit ('q')
+    instance.stdin.write('\x1b');
+    await flushUi();
+    instance.stdin.write('3');
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Grouped by scope.');
+    instance.stdin.write(' '); // scope group message
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('Select an individual skill');
+
+    instance.stdin.write('\t'); // Tab cycles back to namespace
+    await flushUi();
+    instance.stdin.write(' '); // Toggle mattpocock/skills namespace group!
+    await flushUi();
+    expect(instance.lastFrame() ?? '').toContain('namespace "mattpocock/skills"');
+
+    instance.stdin.write('r');
+    await flushUi();
+    instance.stdin.write('q');
+    await flushUi();
+
+    // Assert
+    expect(onExit).toHaveBeenCalledTimes(1);
+    instance.unmount();
+  });
+
+  it('Given no args in TTY vs non-TTY, when runCli runs, then TTY launches TUI and non-TTY prints usage', async () => {
+    // Arrange
+    const service = new SkillBaseService({
+      fs: new InMemoryFileSystem(),
+      homeDir: '/home/dev',
+      cwd: '/repo',
+    });
+    const launchTui = vi.fn(async () => 0);
+    let nonTtyOut = '';
+
+    // Act
+    const ttyCode = await runCli([], { service, isTTY: true, launchTui });
+    const nonTtyCode = await runCli([], {
+      service,
+      isTTY: false,
+      launchTui,
+      io: {
+        stdout: (text) => {
+          nonTtyOut += text;
+        },
+        stderr: () => {},
+      },
+    });
+
+    // Assert
+    expect(ttyCode).toBe(0);
+    expect(launchTui).toHaveBeenCalledTimes(1);
+    expect(nonTtyCode).toBe(0);
+    expect(nonTtyOut).toContain('Usage: skillbase');
+  });
+});

@@ -30,6 +30,7 @@ export default defineConfig({
         '**/index.ts',
         'packages/core/src/fs/NodeFileSystem.ts',
         'packages/cli/src/bin.ts',
+        'packages/cli/src/tui/launchTui.tsx',
         'packages/vscode/src/vscodeRuntime.ts',
         '**/*.d.ts',
       ],
