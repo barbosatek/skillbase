@@ -140,4 +140,40 @@ describe('SkillBaseService toggling and conflict resolution', () => {
     expect(unknown.ok).toBe(false);
     if (!unknown.ok) expect(unknown.error.code).toBe('NamespaceNotFound');
   });
+
+  it('Given a skill path that vanished from disk before toggle runs, when SkillToggler runs enable, disable, and toggleBatch, then SkillNotFound is returned cleanly', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem();
+    const { SkillToggler } = await import('@skillbase/core');
+    const toggler = new SkillToggler(fs);
+    const ghostSkill = {
+      name: 'ghost',
+      description: null,
+      status: 'disabled' as const,
+      scopeId: 'workspace:agent-skills:/repo',
+      scopeKind: 'workspace' as const,
+      scopeLabel: 'workspace',
+      harnessId: 'agent-skills',
+      namespace: null,
+      namespaceSource: 'unassigned' as const,
+      sets: [],
+      activePath: '/repo/.agents/skills/ghost',
+      disabledPath: '/repo/.agents/skills-disabled/ghost',
+      skillFilePath: '/repo/.agents/skills-disabled/ghost/SKILL.md',
+      isSymlink: false,
+      shadowedBy: null,
+    };
+
+    // Act
+    const enRes = await toggler.enableSkill(ghostSkill);
+    const disRes = await toggler.disableSkill(ghostSkill);
+    const batchRes = await toggler.toggleBatch([ghostSkill], 'enable');
+
+    // Assert
+    expect(enRes.ok).toBe(false);
+    if (!enRes.ok) expect(enRes.error.code).toBe('SkillNotFound');
+    expect(disRes.ok).toBe(false);
+    if (!disRes.ok) expect(disRes.error.code).toBe('SkillNotFound');
+    expect(batchRes.skipped).toHaveLength(1);
+  });
 });

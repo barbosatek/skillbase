@@ -1,7 +1,21 @@
-export function activate(): void {
-  // Extension wiring is implemented in the VS Code milestone.
+import type * as vscode from 'vscode';
+import { SkillBaseService } from '@skillbase/core';
+import { activateSkillBaseExtension, type SkillBaseExtensionHandle } from './SkillBaseExtension.js';
+import { createRealVsCodeHost } from './vscodeRuntime.js';
+
+let activeHandle: SkillBaseExtensionHandle | null = null;
+
+export function activate(context?: vscode.ExtensionContext): void {
+  const host = createRealVsCodeHost();
+  const roots = host.getWorkspaceRoots();
+  const service = new SkillBaseService({
+    ...(roots[0] !== undefined ? { cwd: roots[0] } : {}),
+  });
+  activeHandle = activateSkillBaseExtension(host, service);
+  context?.subscriptions.push(activeHandle);
 }
 
 export function deactivate(): void {
-  // Disposables are cleaned up via ExtensionContext subscriptions.
+  activeHandle?.dispose();
+  activeHandle = null;
 }

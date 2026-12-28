@@ -1,0 +1,243 @@
+import type { Skill, SkillBaseService, SkillSetSummary } from '@skillbase/core';
+import type {
+  Disposable,
+  TreeDataProviderLike,
+  TreeItemDescriptor,
+} from './vscodeApi.js';
+
+export type TreeGroupMode = 'namespace' | 'set' | 'scope';
+
+export interface GroupTreeNode {
+  readonly kind: 'group';
+  readonly groupType: TreeGroupMode;
+  readonly groupKey: string;
+  readonly label: string;
+  readonly skills: readonly Skill[];
+}
+
+export interface SkillTreeNode {
+  readonly kind: 'skill';
+  readonly skill: Skill;
+}
+
+export type SkillBaseTreeNode = GroupTreeNode | SkillTreeNode;
+
+function isSentinelGroup(key: string): boolean {
+  return key === 'unassigned' || key === '(no set)';
+}
+
+export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTreeNode> {
+  private groupMode: TreeGroupMode = 'namespace';
+  private skills: readonly Skill[] = [];
+  private sets: readonly SkillSetSummary[] = [];
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    private readonly service: SkillBaseService,
+    private readonly getWorkspaceRoots: () => readonly string[],
+  ) {}
+
+  getGroupMode(): TreeGroupMode {
+    return this.groupMode;
+  }
+
+  setGroupMode(mode: TreeGroupMode): void {
+    if (this.groupMode === mode) {
+      return;
+    }
+    this.groupMode = mode;
+    this.notify();
+  }
+
+  getSnapshot(): { readonly skills: readonly Skill[]; readonly sets: readonly SkillSetSummary[] } {
+    return { skills: this.skills, sets: this.sets };
+  }
+
+  onDidChangeTreeData(listener: () => void): Disposable {
+    this.listeners.add(listener);
+    return {
+      dispose: () => {
+        this.listeners.delete(listener);
+      },
+    };
+  }
+
+  async refresh(): Promise<{
+    readonly skills: readonly Skill[];
+    readonly sets: readonly SkillSetSummary[];
+    readonly errorMessage?: string;
+  }> {
+    const workspaceRoots = this.getWorkspaceRoots();
+    const options = workspaceRoots.length > 0 ? { workspaceRoots } : {};
+
+    const [skillsResult, setsResult] = await Promise.all([
+      this.service.discoverSkills(options),
+      this.service.listSets(options),
+    ]);
+
+    if (!skillsResult.ok) {
+      this.skills = [];
+      this.sets = [];
+      this.notify();
+      return {
+        skills: [],
+        sets: [],
+        errorMessage: `[${skillsResult.error.code}] ${skillsResult.error.message}`,
+      };
+    }
+
+    this.skills = skillsResult.value;
+    this.sets = setsResult.ok ? setsResult.value : [];
+    this.notify();
+    return { skills: this.skills, sets: this.sets };
+  }
+
+  async getChildren(element?: SkillBaseTreeNode): Promise<readonly SkillBaseTreeNode[]> {
+    if (element === undefined) {
+      return this.buildRootGroups();
+    }
+
+    if (element.kind === 'group') {
+      return element.skills.map((skill) => ({ kind: 'skill', skill }));
+    }
+
+    return [];
+  }
+
+  getTreeItem(element: SkillBaseTreeNode): TreeItemDescriptor {
+    if (element.kind === 'group') {
+      const enabledCount = element.skills.filter((s) => s.status === 'enabled').length;
+      const conflictCount = element.skills.filter((s) => s.status === 'conflict').length;
+      const conflictSuffix = conflictCount > 0 ? ` • ${conflictCount} conflict` : '';
+      const iconId =
+        element.groupType === 'namespace'
+          ? 'organization'
+          : element.groupType === 'set'
+            ? 'layers'
+            : 'folder-library';
+
+      return {
+        id: `group:${element.groupType}:${element.groupKey}`,
+        label: element.label,
+        description: `${enabledCount}/${element.skills.length} active${conflictSuffix}`,
+        tooltip: `${element.label} (${enabledCount} enabled of ${element.skills.length})`,
+        contextValue:
+          element.groupType === 'set' && element.groupKey === '(no set)'
+            ? 'group:scope'
+            : `group:${element.groupType}`,
+        collapsibleState: 'expanded',
+        iconId,
+      };
+    }
+
+    const { skill } = element;
+    const iconId =
+      skill.status === 'enabled'
+        ? 'check'
+        : skill.status === 'disabled'
+          ? 'circle-outline'
+          : 'warning';
+
+    const descParts: string[] = [skill.scopeLabel];
+    if (skill.sets.length > 0) {
+      descParts.push(`sets: ${skill.sets.join(', ')}`);
+    }
+    if (skill.shadowedBy !== null) {
+      descParts.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
+    }
+    if (skill.status === 'conflict') {
+      descParts.push('CONFLICT');
+    }
+
+    const tooltipLines = [
+      `${skill.namespace ?? 'unassigned'}/${skill.name} [${skill.status}]`,
+      `Scope: ${skill.scopeLabel}`,
+    ];
+    if (skill.description !== null) {
+      tooltipLines.push(skill.description);
+    }
+    if (skill.shadowedBy !== null) {
+      tooltipLines.push(`Shadowed by: ${skill.shadowedBy.shadowedByScopeLabel}`);
+    }
+    if (skill.status === 'conflict') {
+      tooltipLines.push('Conflict: present in both active and disabled directories.');
+    }
+
+    return {
+      id: `skill:${this.groupMode}:${skill.scopeId}:${skill.name}`,
+      label: skill.name,
+      description: descParts.join(' • '),
+      tooltip: tooltipLines.join('\n'),
+      contextValue: `skill:${skill.status}`,
+      collapsibleState: 'none',
+      iconId,
+      command: {
+        command: 'skillbase.openSkillFile',
+        title: 'Open SKILL.md',
+        arguments: [skill.skillFilePath],
+      },
+    };
+  }
+
+  private buildRootGroups(): readonly GroupTreeNode[] {
+    const groups = new Map<string, Skill[]>();
+
+    if (this.groupMode === 'namespace') {
+      for (const skill of this.skills) {
+        const key = skill.namespace ?? 'unassigned';
+        const list = groups.get(key) ?? [];
+        list.push(skill);
+        groups.set(key, list);
+      }
+    } else if (this.groupMode === 'scope') {
+      for (const skill of this.skills) {
+        const key = skill.scopeLabel;
+        const list = groups.get(key) ?? [];
+        list.push(skill);
+        groups.set(key, list);
+      }
+    } else {
+      for (const setSummary of this.sets) {
+        if (!groups.has(setSummary.name)) {
+          groups.set(setSummary.name, []);
+        }
+      }
+      for (const skill of this.skills) {
+        if (skill.sets.length === 0) {
+          const list = groups.get('(no set)') ?? [];
+          list.push(skill);
+          groups.set('(no set)', list);
+        } else {
+          for (const setName of skill.sets) {
+            const list = groups.get(setName) ?? [];
+            list.push(skill);
+            groups.set(setName, list);
+          }
+        }
+      }
+    }
+
+    const sortedKeys = [...groups.keys()].sort((a, b) => {
+      const aSentinel = isSentinelGroup(a);
+      const bSentinel = isSentinelGroup(b);
+      if (aSentinel !== bSentinel) {
+        return aSentinel ? 1 : -1;
+      }
+      return a.localeCompare(b);
+    });
+
+    return sortedKeys.map((key) => ({
+      kind: 'group',
+      groupType: this.groupMode,
+      groupKey: key,
+      label: key,
+      skills: [...(groups.get(key) ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}

@@ -1,0 +1,439 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SkillBaseService } from '@skillbase/core';
+import {
+  activateSkillBaseExtension,
+  WorkspaceWatcher,
+  type FileSystemWatcherHandle,
+  type SkillBaseTreeNode,
+  type StatusBarHandle,
+  type TreeDataProviderLike,
+  type VsCodeHost,
+} from '@skillbase/vscode';
+import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
+
+interface FakeWatcher extends FileSystemWatcherHandle {
+  readonly pattern: string;
+  readonly disposed: boolean;
+  emitCreate(): void;
+  emitChange(): void;
+  emitDelete(): void;
+}
+
+function createFakeVsCodeHost(initialRoots: readonly string[]) {
+  let workspaceRoots = [...initialRoots];
+  const commands = new Map<string, (...args: unknown[]) => unknown>();
+  const watchers: FakeWatcher[] = [];
+  const folderListeners = new Set<() => void>();
+  const infoMessages: string[] = [];
+  const warningMessages: string[] = [];
+  const errorMessages: string[] = [];
+  const openedPreviews: string[] = [];
+  const inputQueue: Array<string | undefined> = [];
+  const quickPickQueue: Array<string | undefined> = [];
+
+  let treeProvider: TreeDataProviderLike<SkillBaseTreeNode> | null = null;
+  const statusBarState = {
+    text: '',
+    tooltip: '',
+    warning: false,
+    shown: false,
+    disposed: false,
+  };
+
+  const host: VsCodeHost = {
+    getWorkspaceRoots: () => workspaceRoots,
+    registerTreeDataProvider: (_viewId, provider) => {
+      treeProvider = provider as unknown as TreeDataProviderLike<SkillBaseTreeNode>;
+      return { dispose: () => {} };
+    },
+    registerCommand: (id, handler) => {
+      commands.set(id, handler);
+      return {
+        dispose: () => {
+          commands.delete(id);
+        },
+      };
+    },
+    createStatusBarItem: (): StatusBarHandle => ({
+      setText: (text) => {
+        statusBarState.text = text;
+      },
+      setTooltip: (tooltip) => {
+        statusBarState.tooltip = tooltip;
+      },
+      setWarning: (isWarning) => {
+        statusBarState.warning = isWarning;
+      },
+      show: () => {
+        statusBarState.shown = true;
+      },
+      dispose: () => {
+        statusBarState.disposed = true;
+      },
+    }),
+    createFileSystemWatcher: (pattern): FileSystemWatcherHandle => {
+      const createListeners = new Set<() => void>();
+      const changeListeners = new Set<() => void>();
+      const deleteListeners = new Set<() => void>();
+      let disposed = false;
+
+      const watcher: FakeWatcher = {
+        pattern,
+        get disposed() {
+          return disposed;
+        },
+        onDidCreate: (listener) => {
+          createListeners.add(listener);
+          return {
+            dispose: () => {
+              createListeners.delete(listener);
+            },
+          };
+        },
+        onDidChange: (listener) => {
+          changeListeners.add(listener);
+          return {
+            dispose: () => {
+              changeListeners.delete(listener);
+            },
+          };
+        },
+        onDidDelete: (listener) => {
+          deleteListeners.add(listener);
+          return {
+            dispose: () => {
+              deleteListeners.delete(listener);
+            },
+          };
+        },
+        emitCreate: () => {
+          for (const fn of createListeners) fn();
+        },
+        emitChange: () => {
+          for (const fn of changeListeners) fn();
+        },
+        emitDelete: () => {
+          for (const fn of deleteListeners) fn();
+        },
+        dispose: () => {
+          disposed = true;
+          createListeners.clear();
+          changeListeners.clear();
+          deleteListeners.clear();
+        },
+      };
+      watchers.push(watcher);
+      return watcher;
+    },
+    onDidChangeWorkspaceFolders: (listener) => {
+      folderListeners.add(listener);
+      return {
+        dispose: () => {
+          folderListeners.delete(listener);
+        },
+      };
+    },
+    openMarkdownPreview: async (filePath) => {
+      openedPreviews.push(filePath);
+    },
+    showInputBox: async () => inputQueue.shift(),
+    showQuickPick: async () => quickPickQueue.shift(),
+    showInformationMessage: (msg) => {
+      infoMessages.push(msg);
+    },
+    showWarningMessage: (msg) => {
+      warningMessages.push(msg);
+    },
+    showErrorMessage: (msg) => {
+      errorMessages.push(msg);
+    },
+  };
+
+  return {
+    host,
+    commands,
+    watchers,
+    statusBarState,
+    infoMessages,
+    warningMessages,
+    errorMessages,
+    openedPreviews,
+    inputQueue,
+    quickPickQueue,
+    getTreeProvider: () => treeProvider,
+    setWorkspaceRoots: (next: readonly string[]) => {
+      workspaceRoots = [...next];
+      for (const fn of folderListeners) fn();
+    },
+    runCommand: async (id: string, ...args: unknown[]) => {
+      const fn = commands.get(id);
+      if (fn === undefined) {
+        throw new Error(`Command not registered: ${id}`);
+      }
+      return fn(...args);
+    },
+  };
+}
+
+describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
+  it('Given skills with namespaces, sets, shadowing, and conflicts, when activating and switching groupings, then Tree View and Status Bar render accurate metadata', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\ndescription: Global TDD\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { core: ['tdd'] },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\ndescription: Workspace TDD\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+
+    // Act
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const nsGroups = await ext.treeProvider.getChildren();
+    const mpGroup = nsGroups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills');
+    const mpChildren = mpGroup !== undefined ? await ext.treeProvider.getChildren(mpGroup) : [];
+    const tddNode = mpChildren.find((c) => c.kind === 'skill' && c.skill.name === 'tdd');
+    const tddItem = tddNode !== undefined ? ext.treeProvider.getTreeItem(tddNode) : undefined;
+
+    // Switch to Skill Set and Scope views
+    await fake.runCommand('skillbase.groupBySet');
+    const setGroups = await ext.treeProvider.getChildren();
+    await fake.runCommand('skillbase.groupByScope');
+    const scopeGroups = await ext.treeProvider.getChildren();
+
+    // Assert
+    expect(fake.statusBarState.shown).toBe(true);
+    expect(fake.statusBarState.warning).toBe(true);
+    expect(fake.statusBarState.text).toContain('2 active (1 conflict)');
+
+    expect(nsGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
+      'mattpocock/skills',
+      'unassigned',
+    ]);
+    expect(tddItem?.contextValue).toBe('skill:enabled');
+    expect(tddItem?.command?.command).toBe('skillbase.openSkillFile');
+    expect(setGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
+      'core',
+      '(no set)',
+    ]);
+    expect(scopeGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
+      'global',
+      'workspace',
+    ]);
+
+    ext.dispose();
+    expect(fake.statusBarState.disposed).toBe(true);
+    expect(fake.watchers.every((w) => w.disposed)).toBe(true);
+  });
+
+  it('Given inline and Command Palette actions, when toggling skills, groups, namespaces, sets, previews, and conflicts, then filesystem and Status Bar update cleanly', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups[0]!;
+    const children = await ext.treeProvider.getChildren(mpGroup);
+    const dupNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'dup')!;
+    const tddNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'tdd')!;
+
+    // Act: preview SKILL.md
+    await fake.runCommand('skillbase.openSkillFile', tddNode);
+
+    // Toggle conflicted skill -> warning, no overwrite
+    await fake.runCommand('skillbase.toggleSkill', dupNode);
+    expect(fake.warningMessages.some((m) => m.includes('conflict'))).toBe(true);
+
+    // Resolve conflict -> keep active -> status bar clears warning
+    fake.quickPickQueue.push('active');
+    await fake.runCommand('skillbase.resolveConflict', dupNode);
+    expect(fake.statusBarState.warning).toBe(false);
+    expect(fake.statusBarState.text).toBe('$(extensions) Skills: 2 active');
+
+    // Disable & enable individual skill
+    await fake.runCommand('skillbase.toggleSkill', tddNode);
+    expect(await fs.exists('/repo/.agents/skills-disabled/tdd/SKILL.md')).toBe(true);
+
+    // Enable whole namespace group
+    await fake.runCommand('skillbase.enableGroup', mpGroup);
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+
+    // Disable whole namespace group
+    await fake.runCommand('skillbase.disableGroup', mpGroup);
+    expect(await fs.exists('/repo/.agents/skills-disabled/tdd/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/dup/SKILL.md')).toBe(true);
+
+    // Assign & clear namespace via InputBox
+    fake.inputQueue.push('poteto', '');
+    await fake.runCommand('skillbase.assignNamespace', tddNode);
+    expect(fake.infoMessages.some((m) => m.includes('now poteto'))).toBe(true);
+    await fake.runCommand('skillbase.assignNamespace', tddNode);
+    expect(fake.infoMessages.some((m) => m.includes('now mattpocock/skills'))).toBe(true);
+
+    // Add to & remove from set via QuickPick + InputBox
+    fake.quickPickQueue.push('Add to set', 'Remove from set');
+    fake.inputQueue.push('work', 'work');
+    await fake.runCommand('skillbase.manageSets', tddNode);
+    await fake.runCommand('skillbase.groupBySet');
+    const setGroups = await ext.treeProvider.getChildren();
+    const workGroup = setGroups.find((g) => g.kind === 'group' && g.label === 'work')!;
+    await fake.runCommand('skillbase.enableGroup', workGroup);
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+
+    await fake.runCommand('skillbase.manageSets', tddNode);
+
+    // Assert
+    expect(fake.openedPreviews).toHaveLength(1);
+    expect(fake.openedPreviews[0]).toContain('SKILL.md');
+    expect(fake.errorMessages).toHaveLength(0);
+
+    ext.dispose();
+  });
+
+  it('Given rapid filesystem watcher bursts, when events fire, then WorkspaceWatcher debounces into a single refresh and cancels pending timers on dispose', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const fake = createFakeVsCodeHost(['/repo']);
+    const onRefresh = vi.fn();
+    const watcher = new WorkspaceWatcher(fake.host, onRefresh, { debounceMs: 100 });
+
+    // Act: burst of 4 events across watchers
+    fake.watchers[0]!.emitCreate();
+    fake.watchers[1]!.emitChange();
+    fake.watchers[2]!.emitDelete();
+    fake.setWorkspaceRoots(['/repo', '/repo-2']);
+    vi.advanceTimersByTime(99);
+    expect(onRefresh).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+
+    // Pending timer cancelled on dispose
+    fake.watchers[0]!.emitChange();
+    watcher.dispose();
+    vi.advanceTimersByTime(200);
+
+    // Assert
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('Given TreeDataProvider items across group types, skill states, and error states, when inspected, then descriptors, tooltips, and Command Palette QuickPick fallbacks behave accurately', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\ndescription: Global TDD\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { tdd: { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { core: ['tdd'], emptySet: [] },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\ndescription: Workspace TDD\n---\n',
+      '/repo/.agents/skills-disabled/off/SKILL.md': '---\nname: off\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    const changeSpy = vi.fn();
+    const sub = ext.treeProvider.onDidChangeTreeData(changeSpy);
+    await ext.refresh();
+
+    // Act: inspect group and skill tree items across all modes
+    const nsGroups = await ext.treeProvider.getChildren();
+    const nsItems = nsGroups.map((g) => ext.treeProvider.getTreeItem(g));
+    const unassignedGroup = nsGroups.find((g) => g.kind === 'group' && g.label === 'unassigned')!;
+    const unassignedChildren = await ext.treeProvider.getChildren(unassignedGroup);
+    const skillItems = unassignedChildren.map((c) => ext.treeProvider.getTreeItem(c));
+    const leafChildren = await ext.treeProvider.getChildren(unassignedChildren[0]!);
+
+    expect(ext.treeProvider.getGroupMode()).toBe('namespace');
+    ext.treeProvider.setGroupMode('namespace'); // same mode no-op
+    ext.treeProvider.setGroupMode('set');
+    const setGroups = await ext.treeProvider.getChildren();
+    const setItems = setGroups.map((g) => ext.treeProvider.getTreeItem(g));
+    const coreGroup = setGroups.find((g) => g.kind === 'group' && g.label === 'core')!;
+    await fake.runCommand('skillbase.disableGroup', coreGroup);
+
+    ext.treeProvider.setGroupMode('scope');
+    const scopeGroups = await ext.treeProvider.getChildren();
+    const scopeItems = scopeGroups.map((g) => ext.treeProvider.getTreeItem(g));
+    // Scope group enable/disable is a safe no-op
+    await fake.runCommand('skillbase.enableGroup', scopeGroups[0]!);
+    await fake.runCommand('skillbase.disableGroup', scopeGroups[0]!);
+    await fake.runCommand('skillbase.enableGroup', 'not-a-group');
+    await fake.runCommand('skillbase.disableGroup', 'not-a-group');
+
+    // Command Palette invocation (no inline node arg) -> QuickPick flow + cancel paths
+    fake.quickPickQueue.push('mattpocock/skills/tdd (workspace)');
+    await fake.runCommand('skillbase.toggleSkill'); // re-enables tdd via QuickPick
+
+    fake.quickPickQueue.push(undefined); // cancel toggleSkill QuickPick
+    await fake.runCommand('skillbase.toggleSkill');
+
+    fake.quickPickQueue.push('unassigned/dup (workspace)', 'disabled');
+    await fake.runCommand('skillbase.resolveConflict'); // resolves dup keeping disabled
+
+    // No conflicts left -> resolveConflict informs user
+    await fake.runCommand('skillbase.resolveConflict');
+
+    // Removing from nonexistent set surfaces error message
+    fake.quickPickQueue.push('Remove from set');
+    fake.inputQueue.push('nonexistent-set');
+    await fake.runCommand('skillbase.manageSets', unassignedChildren[0]!);
+
+    // Invalid manifest surfaces error message on refresh
+    await fs.writeFile('/repo/.agents/skillbase.json', '{broken');
+    await fake.runCommand('skillbase.refresh');
+
+    // Assert
+    expect(changeSpy).toHaveBeenCalled();
+    expect(nsItems[0]?.iconId).toBe('organization');
+    expect(setItems.find((i) => i.label === 'core')?.iconId).toBe('layers');
+    expect(setItems.find((i) => i.label === '(no set)')?.contextValue).toBe('group:scope');
+    expect(scopeItems[0]?.iconId).toBe('folder-library');
+    expect(skillItems.some((i) => i.iconId === 'warning' && i.description?.includes('CONFLICT'))).toBe(
+      true,
+    );
+    expect(skillItems.some((i) => i.iconId === 'circle-outline')).toBe(true);
+    expect(skillItems.some((i) => i.description?.includes('shadowed by workspace'))).toBe(true);
+    expect(leafChildren).toEqual([]);
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/dup/SKILL.md')).toBe(true);
+    expect(fake.infoMessages.some((m) => m.includes('No matching skills'))).toBe(true);
+    expect(fake.errorMessages.some((m) => m.includes('nonexistent-set'))).toBe(true);
+    expect(fake.errorMessages.some((m) => m.includes('InvalidManifest'))).toBe(true);
+
+    sub.dispose();
+    ext.dispose();
+  });
+});

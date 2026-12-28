@@ -128,4 +128,49 @@ describe('CLI set, scope, and gitignore commands', () => {
       expect(io.getStderr().length).toBeGreaterThan(0);
     }
   });
+
+  it('Given JSON flags across set, scope, enable, disable, namespace, and resolve commands, when runCli runs, then every command emits valid JSON and propagates conflict exit codes', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/a/SKILL.md': '---\nname: a\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    const runJson = async (args: string[]) => {
+      const io = createCapturedIo();
+      const code = await runCli([...args, '--json'], { service, io: io.io });
+      return { code, json: JSON.parse(io.getStdout()) as Record<string, unknown> };
+    };
+
+    // Act
+    const nsSet = await runJson(['namespace', 'set', 'a', 'poteto']);
+    const setCreate = await runJson(['set', 'create', 'pack']);
+    const setAdd = await runJson(['set', 'add', 'pack', 'a', 'dup']);
+    const setList = await runJson(['set', 'list']);
+    const disWithConflict = await runJson(['disable', '--set', 'pack']);
+    const resolveDup = await runJson(['resolve', 'dup', '--keep', 'active']);
+    const enSingle = await runJson(['enable', 'a']);
+    const setRemove = await runJson(['set', 'remove', 'pack', 'dup']);
+    const setDelete = await runJson(['set', 'delete', 'pack']);
+    const scopeAdd = await runJson(['scope', 'add', 'shared', '/shared']);
+    const scopeList = await runJson(['scope', 'list']);
+    const scopeRemove = await runJson(['scope', 'remove', 'shared']);
+
+    // Assert
+    expect(nsSet.code).toBe(0);
+    expect(setCreate.code).toBe(0);
+    expect(setAdd.code).toBe(0);
+    expect(setList.code).toBe(0);
+    expect(disWithConflict.code).toBe(1);
+    expect((disWithConflict.json.conflicts as unknown[]).length).toBe(1);
+    expect(resolveDup.code).toBe(0);
+    expect(enSingle.code).toBe(0);
+    expect(setRemove.code).toBe(0);
+    expect(setDelete.code).toBe(0);
+    expect(scopeAdd.code).toBe(0);
+    expect(scopeList.code).toBe(0);
+    expect(scopeRemove.code).toBe(0);
+  });
 });
