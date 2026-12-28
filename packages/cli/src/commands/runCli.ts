@@ -2,6 +2,7 @@ import {
   SkillBaseService,
   type ConflictResolution,
   type Skill,
+  type SkillSetSummary,
   type ToggleBatchResult,
 } from '@skillbase/core';
 
@@ -16,23 +17,30 @@ export interface RunCliOptions {
   readonly service?: SkillBaseService;
   readonly io?: CliIo;
   readonly isTTY?: boolean;
+  readonly launchTui?: (service: SkillBaseService) => Promise<number>;
 }
 
 const HELP_TEXT = `Usage: skillbase [command] [options]
 Alias: skb
 
 Commands:
+  (no args in TTY)                         Launch interactive TUI
   list                                     List discovered skills across scopes
-  enable <skill|namespace/*>               Enable a skill or all skills in a namespace
-  disable <skill|namespace/*>              Disable a skill or all skills in a namespace
+  enable <skill|namespace/*>               Enable a skill, namespace, or --set
+  disable <skill|namespace/*>              Disable a skill, namespace, or --set
   resolve <skill> --keep active|disabled   Resolve an active/disabled conflict
   namespace set <skill> <namespace>        Set a manual namespace override
   namespace clear <skill>                  Clear a manual namespace override
+  set create|add|remove|delete|list        Manage custom skill sets
+  scope list|add|remove                    List or manage custom scopes
+  gitignore [--local]                      Ignore disabled directory in .gitignore or .git/info/exclude
 
 Options:
   --scope <scope>                          Filter or target a specific scope
   --namespace <namespace>                  Filter or target skills by namespace
+  --set <name>                             Filter or target skills by skill set
   --keep <active|disabled>                 Conflict resolution strategy
+  --local                                  Write gitignore entry to .git/info/exclude
   --json                                   Output machine-readable JSON
   -h, --help                               Show help
   -v, --version                            Show version
@@ -92,7 +100,15 @@ function formatSkillList(skills: readonly Skill[]): string {
   for (const skill of skills) {
     const ns = skill.namespace ?? 'unassigned';
     const badge = formatStatusBadge(skill.status);
-    lines.push(`${badge} ${ns}/${skill.name} (${skill.scopeLabel})`);
+    const extras: string[] = [];
+    if (skill.sets.length > 0) {
+      extras.push(`sets: ${skill.sets.join(', ')}`);
+    }
+    if (skill.shadowedBy !== null) {
+      extras.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
+    }
+    const suffix = extras.length > 0 ? ` [${extras.join(' | ')}]` : '';
+    lines.push(`${badge} ${ns}/${skill.name} (${skill.scopeLabel})${suffix}`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -108,6 +124,18 @@ function formatBatchSummary(batch: ToggleBatchResult, verb: string): string {
     lines.push(`  [CONFLICT] ${conflict.skillName}: ${conflict.reason ?? 'conflict'}`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+function formatSetList(sets: readonly SkillSetSummary[]): string {
+  if (sets.length === 0) {
+    return 'No skill sets defined.\n';
+  }
+  return `${sets
+    .map(
+      (set) =>
+        `[${set.status}] ${set.name} (${set.scopeLabel}) — ${set.enabledCount}/${set.skills.length} enabled`,
+    )
+    .join('\n')}\n`;
 }
 
 export async function runCli(
@@ -138,6 +166,9 @@ export async function runCli(
 
   const command = positionals[0];
   if (command === undefined) {
+    if (options.isTTY === true && options.launchTui !== undefined) {
+      return options.launchTui(service);
+    }
     io.stdout(HELP_TEXT);
     return 0;
   }
@@ -145,11 +176,14 @@ export async function runCli(
   const asJson = flags.json === true;
   const scopeFilter = typeof flags.scope === 'string' ? flags.scope : undefined;
   const namespaceFilter = typeof flags.namespace === 'string' ? flags.namespace : undefined;
+  const setFilter = typeof flags.set === 'string' ? flags.set : undefined;
+  const targetOptions = scopeFilter !== undefined ? { scopeFilter } : {};
 
   if (command === 'list' || command === 'ls') {
     const result = await service.discoverSkills({
-      ...(scopeFilter !== undefined ? { scopeFilter } : {}),
+      ...targetOptions,
       ...(namespaceFilter !== undefined ? { namespaceFilter } : {}),
+      ...(setFilter !== undefined ? { setFilter } : {}),
     });
     if (!result.ok) {
       io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
@@ -165,8 +199,26 @@ export async function runCli(
   }
 
   if (command === 'enable' || command === 'disable') {
+    if (setFilter !== undefined) {
+      const setBatch =
+        command === 'enable'
+          ? await service.enableSet(setFilter, targetOptions)
+          : await service.disableSet(setFilter, targetOptions);
+
+      if (!setBatch.ok) {
+        io.stderr(`Error [${setBatch.error.code}]: ${setBatch.error.message}\n`);
+        return 1;
+      }
+
+      if (asJson) {
+        io.stdout(`${JSON.stringify(setBatch.value, null, 2)}\n`);
+      } else {
+        io.stdout(formatBatchSummary(setBatch.value, command === 'enable' ? 'Enable' : 'Disable'));
+      }
+      return setBatch.value.conflicts.length > 0 ? 1 : 0;
+    }
+
     const target = positionals[1];
-    const targetOptions = scopeFilter !== undefined ? { scopeFilter } : {};
     const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
     const batchNamespace =
       namespaceFilter ?? (isNamespaceWildcard ? target.slice(0, -2) : undefined);
@@ -185,13 +237,17 @@ export async function runCli(
       if (asJson) {
         io.stdout(`${JSON.stringify(batchResult.value, null, 2)}\n`);
       } else {
-        io.stdout(formatBatchSummary(batchResult.value, command === 'enable' ? 'Enable' : 'Disable'));
+        io.stdout(
+          formatBatchSummary(batchResult.value, command === 'enable' ? 'Enable' : 'Disable'),
+        );
       }
       return batchResult.value.conflicts.length > 0 ? 1 : 0;
     }
 
     if (target === undefined) {
-      io.stderr(`Usage: skillbase ${command} <skill|namespace/*> [--namespace <ns>] [--scope <scope>]\n`);
+      io.stderr(
+        `Usage: skillbase ${command} <skill|namespace/*> [--namespace <ns>] [--set <name>] [--scope <scope>]\n`,
+      );
       return 1;
     }
 
@@ -210,7 +266,9 @@ export async function runCli(
     } else if (singleResult.value.action === 'skipped') {
       io.stdout(`Skipped ${singleResult.value.skillName}: ${singleResult.value.reason}.\n`);
     } else {
-      io.stdout(`${singleResult.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${singleResult.value.skillName}.\n`);
+      io.stdout(
+        `${singleResult.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${singleResult.value.skillName}.\n`,
+      );
     }
     return 0;
   }
@@ -223,9 +281,7 @@ export async function runCli(
       return 1;
     }
     const keep: ConflictResolution = keepRaw;
-    const result = await service.resolveConflict(skillName, keep, {
-      ...(scopeFilter !== undefined ? { scopeFilter } : {}),
-    });
+    const result = await service.resolveConflict(skillName, keep, targetOptions);
     if (!result.ok) {
       io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
       return 1;
@@ -250,9 +306,7 @@ export async function runCli(
         io.stderr('Usage: skillbase namespace set <skill> <namespace> [--scope <scope>]\n');
         return 1;
       }
-      const result = await service.setNamespace(skillName, namespaceValue, {
-        ...(scopeFilter !== undefined ? { scopeFilter } : {}),
-      });
+      const result = await service.setNamespace(skillName, namespaceValue, targetOptions);
       if (!result.ok) {
         io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
         return 1;
@@ -272,9 +326,7 @@ export async function runCli(
         io.stderr('Usage: skillbase namespace clear <skill> [--scope <scope>]\n');
         return 1;
       }
-      const result = await service.clearNamespace(skillName, {
-        ...(scopeFilter !== undefined ? { scopeFilter } : {}),
-      });
+      const result = await service.clearNamespace(skillName, targetOptions);
       if (!result.ok) {
         io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
         return 1;
@@ -291,6 +343,166 @@ export async function runCli(
 
     io.stderr('Usage: skillbase namespace <set|clear> ...\n');
     return 1;
+  }
+
+  if (command === 'set') {
+    const subcommand = positionals[1];
+    const setName = positionals[2];
+
+    if (subcommand === 'list' || subcommand === 'ls' || subcommand === undefined) {
+      const result = await service.listSets(targetOptions);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ sets: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(formatSetList(result.value));
+      }
+      return 0;
+    }
+
+    if (subcommand === 'create') {
+      if (setName === undefined) {
+        io.stderr('Usage: skillbase set create <name> [--scope <scope>]\n');
+        return 1;
+      }
+      const result = await service.createSet(setName, targetOptions);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ set: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(`Created skill set "${result.value.name}" (${result.value.scopeLabel}).\n`);
+      }
+      return 0;
+    }
+
+    if (subcommand === 'add' || subcommand === 'remove') {
+      const skillNames = positionals.slice(3);
+      if (setName === undefined || skillNames.length === 0) {
+        io.stderr(`Usage: skillbase set ${subcommand} <name> <skill...> [--scope <scope>]\n`);
+        return 1;
+      }
+      const result =
+        subcommand === 'add'
+          ? await service.addToSet(setName, skillNames, targetOptions)
+          : await service.removeFromSet(setName, skillNames, targetOptions);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ set: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(
+          `Updated skill set "${result.value.name}" (${result.value.skills.length} skills).\n`,
+        );
+      }
+      return 0;
+    }
+
+    if (subcommand === 'delete' || subcommand === 'rm') {
+      if (setName === undefined) {
+        io.stderr('Usage: skillbase set delete <name> [--scope <scope>]\n');
+        return 1;
+      }
+      const result = await service.deleteSet(setName, targetOptions);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ deleted: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(`Deleted skill set "${result.value.name}".\n`);
+      }
+      return 0;
+    }
+
+    io.stderr('Usage: skillbase set <create|add|remove|delete|list> ...\n');
+    return 1;
+  }
+
+  if (command === 'scope') {
+    const subcommand = positionals[1];
+    if (subcommand === 'list' || subcommand === 'ls' || subcommand === undefined) {
+      const result = await service.listScopes();
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ scopes: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(
+          `${result.value.map((s) => `[${s.kind}] ${s.label} -> ${s.activeDir}`).join('\n')}\n`,
+        );
+      }
+      return 0;
+    }
+
+    if (subcommand === 'add') {
+      const name = positionals[2];
+      const dirPath = positionals[3];
+      if (name === undefined || dirPath === undefined) {
+        io.stderr('Usage: skillbase scope add <name> <path>\n');
+        return 1;
+      }
+      const result = await service.addCustomScope(name, dirPath);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ scope: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(`Added custom scope "${result.value.name}" -> ${result.value.path}.\n`);
+      }
+      return 0;
+    }
+
+    if (subcommand === 'remove' || subcommand === 'rm') {
+      const name = positionals[2];
+      if (name === undefined) {
+        io.stderr('Usage: skillbase scope remove <name>\n');
+        return 1;
+      }
+      const result = await service.removeCustomScope(name);
+      if (!result.ok) {
+        io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ removed: result.value }, null, 2)}\n`);
+      } else {
+        io.stdout(`Removed custom scope "${result.value.name}".\n`);
+      }
+      return 0;
+    }
+
+    io.stderr('Usage: skillbase scope <list|add|remove> ...\n');
+    return 1;
+  }
+
+  if (command === 'gitignore') {
+    const mode = flags.local === true ? 'local' : 'gitignore';
+    const result = await service.applyGitIgnore(mode, targetOptions);
+    if (!result.ok) {
+      io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+      return 1;
+    }
+    if (asJson) {
+      io.stdout(`${JSON.stringify(result.value, null, 2)}\n`);
+    } else if (result.value.added) {
+      io.stdout(`Added "${result.value.pattern}" to ${result.value.targetPath}.\n`);
+    } else {
+      io.stdout(`"${result.value.pattern}" is already present in ${result.value.targetPath}.\n`);
+    }
+    return 0;
   }
 
   io.stderr(`Unknown command: ${command}\nRun "skillbase --help" for usage.\n`);

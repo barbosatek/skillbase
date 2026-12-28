@@ -37,6 +37,7 @@ export type {
   FileSystem,
 } from './fs/FileSystem.js';
 export { NodeFileSystem } from './fs/NodeFileSystem.js';
+export { GitIgnoreHelper } from './git/GitIgnoreHelper.js';
 export {
   createEmptyManifest,
   createEmptyUserConfig,
@@ -54,6 +55,11 @@ export {
   resolveProvenance,
   type ResolvedProvenance,
 } from './provenance/ProvenanceResolver.js';
+export {
+  annotateShadowedSkills,
+  ScopeDiscoverer,
+  type DiscoverScopesParams,
+} from './scopes/ScopeDiscoverer.js';
 export {
   SkillBaseService,
   type ScopeTargetOptions,
