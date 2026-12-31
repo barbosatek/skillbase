@@ -8,7 +8,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/node_modules/**',
       '.agents/**',
-      'docs/ux-mocks/**/renderers.js',
+      'docs/ux-mocks/renderers.js',
     ],
   },
   js.configs.recommended,

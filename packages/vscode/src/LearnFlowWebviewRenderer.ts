@@ -174,17 +174,18 @@ interface CollectedDocItem {
 }
 
 function compactDocLabel(pattern: string): string {
-  if (pattern.length <= 16) {
+  const codePoints = Array.from(pattern);
+  if (codePoints.length <= 16) {
     return pattern;
   }
   const parts = pattern.split('/');
   if (parts.length >= 2) {
     const tail = parts.slice(-2).join('/');
-    if (tail.length <= 18) {
+    if (Array.from(tail).length <= 18) {
       return tail;
     }
   }
-  return `${pattern.slice(0, 15)}…`;
+  return `${codePoints.slice(0, 15).join('')}…`;
 }
 
 function collectSkillDocItems(
@@ -646,6 +647,15 @@ body.vscode-high-contrast-light {
   --lw-node-active-border: var(--vscode-focusBorder, #f38518);
   --lw-surface-glass: var(--vscode-editorWidget-background, #000000);
 }
+body.vscode-high-contrast-light {
+  --lw-surface-glass: var(--vscode-editorWidget-background, #ffffff);
+  --lw-accent: #00529b;
+  --lw-accent-hover: #003f7a;
+  --lw-edge-active: #00529b;
+}
+body.vscode-high-contrast-light .lw-fork-tag {
+  color: #5b21b6;
+}
 body.vscode-high-contrast .md-svg-doc-bg,
 body.vscode-high-contrast-light .md-svg-doc-bg,
 body.vscode-high-contrast .md-doc-pill,
@@ -662,6 +672,17 @@ body.vscode-high-contrast .md-docs-popover,
 body.vscode-high-contrast-light .md-docs-popover {
   border-color: var(--lw-border);
   stroke: var(--lw-border);
+}
+body.vscode-high-contrast .md-doc-pill,
+body.vscode-high-contrast-light .md-doc-pill,
+body.vscode-high-contrast .md-doc-count,
+body.vscode-high-contrast-light .md-doc-count {
+  background: transparent;
+  color: var(--lw-ink);
+}
+body.vscode-high-contrast .md-doc-count,
+body.vscode-high-contrast-light .md-doc-count {
+  border: 1px solid var(--lw-border);
 }
 body.vscode-high-contrast .md-doc-pill.missing,
 body.vscode-high-contrast-light .md-doc-pill.missing,
@@ -781,13 +802,13 @@ body.ns-guide-body [tabindex]:focus-visible {
   background: var(--lw-surface-muted);
 }
 .ns-actions .btn.primary {
-  background: var(--lw-accent);
+  background: var(--vscode-button-background, #0066b8);
   border-color: transparent;
-  color: #ffffff;
+  color: var(--vscode-button-foreground, #ffffff);
 }
 .ns-actions .btn.primary:hover {
-  background: var(--lw-accent-hover);
-  color: #ffffff;
+  background: var(--vscode-button-hoverBackground, #005a9e);
+  color: var(--vscode-button-foreground, #ffffff);
 }
 
 body.ns-guide-body > main.ns-stage,
@@ -1515,18 +1536,14 @@ body.vscode-light .md-cam-pill {
   color: var(--lw-ink);
 }
 .md-cam-seg-btn.is-active {
-  background: var(--lw-accent);
-  color: #ffffff;
+  background: var(--vscode-button-background, #0066b8);
+  color: var(--vscode-button-foreground, #ffffff);
   font-weight: 600;
-  box-shadow: 0 1px 4px rgba(10, 132, 255, 0.35);
+  box-shadow: 0 1px 4px rgba(0, 102, 184, 0.32);
 }
 .md-cam-seg-btn.is-active:hover {
-  background: var(--lw-accent);
-  color: #ffffff;
-}
-body.vscode-light .md-cam-seg-btn.is-active {
-  background: #0066b8;
-  color: #ffffff;
+  background: var(--vscode-button-hoverBackground, #005a9e);
+  color: var(--vscode-button-foreground, #ffffff);
 }
 .md-cam-seg-icon {
   width: 12px;
@@ -1685,17 +1702,13 @@ body.vscode-light .md-stepper-btn:hover:not(:disabled) {
   cursor: default;
 }
 .md-stepper-btn.primary {
-  background: var(--lw-accent);
-  color: #ffffff;
+  background: var(--vscode-button-background, #0066b8);
+  color: var(--vscode-button-foreground, #ffffff);
   font-weight: 600;
 }
 .md-stepper-btn.primary:hover:not(:disabled) {
-  background: var(--lw-accent-hover);
-  color: #ffffff;
-}
-body.vscode-light .md-stepper-btn.primary {
-  background: #0066b8;
-  color: #ffffff;
+  background: var(--vscode-button-hoverBackground, #005a9e);
+  color: var(--vscode-button-foreground, #ffffff);
 }
 .md-stepper-count {
   padding: 0 8px;
@@ -1786,6 +1799,8 @@ body.vscode-light .md-toggle-dot {
   z-index: 20;
   width: 296px;
   max-width: calc(100% - 32px);
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
   padding: 13px 14px;
   border-radius: 13px;
   border: 1px solid var(--lw-border-strong);
@@ -1907,18 +1922,25 @@ body.vscode-light .md-docs-popover {
 .md-docs-dir {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 58px;
-  padding-top: 3px;
-  font-size: 10px;
+  gap: 5px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.055em;
   text-transform: uppercase;
   color: var(--lw-ink-muted);
   flex: 0 0 auto;
 }
+.md-docs-row > .md-docs-dir {
+  gap: 4px;
+  min-width: 58px;
+  padding-top: 3px;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
 .md-docs-dir-glyph { font-size: 11px; line-height: 1; }
-.md-docs-dir.writes .md-docs-dir-glyph { color: var(--lw-accent); }
+.md-docs-dir.writes .md-docs-dir-glyph {
+  color: var(--lw-accent, var(--vscode-textLink-foreground, #52a9ff));
+}
 .md-docs-pills {
   display: flex;
   flex-wrap: wrap;
@@ -1939,14 +1961,15 @@ body.vscode-light .md-docs-popover {
   background: var(--lw-surface);
   color: var(--lw-ink);
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
 }
 .md-doc-pill:hover {
-  border-color: var(--lw-accent);
+  border-color: var(--lw-accent, var(--vscode-textLink-foreground, #52a9ff));
   background: var(--lw-surface-muted);
+  transform: translateY(-0.5px);
 }
 .md-doc-pill.writes {
-  border-color: var(--lw-accent-ring);
+  border-color: var(--lw-accent-ring, rgba(82, 169, 255, 0.42));
   background: rgba(55, 148, 255, 0.08);
 }
 body.vscode-light .md-doc-pill.writes {
@@ -1957,6 +1980,10 @@ body.vscode-light .md-doc-pill.writes {
   border-style: dashed;
   opacity: 0.78;
   background: transparent;
+}
+.md-doc-pill.missing:hover {
+  opacity: 0.96;
+  transform: none;
 }
 .md-doc-dot {
   width: 6px;
@@ -2172,8 +2199,17 @@ export function renderLearnFlowScript(
   let camRaf = null;
   let frameRaf = null;
   let resizeObserver = null;
+  let boundNavWrap = null;
+  let navAbortController = null;
   let lastLayout = null;
   let lastBounds = { minX: 0, minY: 0, maxX: 400, maxY: 200 };
+
+  function clearTransientOverlays() {
+    state.activeDetour = null;
+    state.activeHelper = null;
+    state.activeStepPopover = null;
+    state.docsPopoverSkill = null;
+  }
 
   function persistLearnState() {
     writePersisted({
@@ -2206,7 +2242,10 @@ export function renderLearnFlowScript(
 
   function lwTrunc(text, maxChars) {
     if (!text) return '';
-    return text.length <= maxChars ? text : text.slice(0, maxChars - 1).trimEnd() + '…';
+    const codePoints = Array.from(text);
+    return codePoints.length <= maxChars
+      ? text
+      : codePoints.slice(0, maxChars - 1).join('').trimEnd() + '…';
   }
 
   function lwTitleSize(len) {
@@ -2217,13 +2256,14 @@ export function renderLearnFlowScript(
   }
 
   function compactDocLabel(pattern) {
-    if (pattern.length <= 16) return pattern;
+    const codePoints = Array.from(pattern);
+    if (codePoints.length <= 16) return pattern;
     const parts = pattern.split('/');
     if (parts.length >= 2) {
       const tail = parts.slice(-2).join('/');
-      if (tail.length <= 18) return tail;
+      if (Array.from(tail).length <= 18) return tail;
     }
-    return pattern.slice(0, 15) + '…';
+    return codePoints.slice(0, 15).join('') + '…';
   }
 
   function getDocPresence(pattern) {
@@ -2345,6 +2385,14 @@ export function renderLearnFlowScript(
       resizeObserver.disconnect();
       resizeObserver = null;
     }
+  }
+
+  function unbindCanvasNavigation() {
+    if (navAbortController !== null) {
+      navAbortController.abort();
+      navAbortController = null;
+    }
+    boundNavWrap = null;
   }
 
   function isLearnPanelVisible() {
@@ -2777,8 +2825,10 @@ export function renderLearnFlowScript(
     const wrap = document.getElementById('learn-canvas-wrap');
     if (!wrap || !pop) return;
     const wrapRect = wrap.getBoundingClientRect();
-    const popW = 296;
-    const popH = 220;
+    const popW = pop.offsetWidth > 0 ? pop.offsetWidth : 296;
+    const measuredH = pop.offsetHeight > 0 ? pop.offsetHeight : 220;
+    const maxAllowedH = Math.max(120, wrapRect.height - 96);
+    const popH = Math.min(measuredH, maxAllowedH);
     let left = Math.max(16, (wrapRect.width - popW) / 2);
     let top = Math.max(58, wrapRect.height - popH - 64);
 
@@ -2791,6 +2841,8 @@ export function renderLearnFlowScript(
         top = belowY + popH < wrapRect.height - 56 ? belowY : Math.max(58, aboveY);
       }
     }
+    const maxTop = Math.max(58, wrapRect.height - popH - 56);
+    top = Math.max(58, Math.min(top, maxTop));
     pop.style.left = Math.round(left) + 'px';
     pop.style.top = Math.round(top) + 'px';
   }
@@ -3050,7 +3102,20 @@ export function renderLearnFlowScript(
 
   function bindCanvasNavigation() {
     const wrap = document.getElementById('learn-canvas-wrap');
-    if (!wrap) return;
+    if (!wrap) {
+      unbindCanvasNavigation();
+      disconnectResizeObserver();
+      return;
+    }
+    if (boundNavWrap === wrap) {
+      return;
+    }
+    unbindCanvasNavigation();
+    boundNavWrap = wrap;
+    const ac = typeof globalThis.AbortController === 'function' ? new globalThis.AbortController() : null;
+    navAbortController = ac;
+    const wheelOpts = ac ? { passive: false, signal: ac.signal } : { passive: false };
+    const mouseOpts = ac ? { signal: ac.signal } : undefined;
 
     wrap.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -3064,7 +3129,7 @@ export function renderLearnFlowScript(
       state.cam.ty = my - (my - state.cam.ty) * (nextScale / state.cam.scale);
       state.cam.scale = nextScale;
       applyCamTransform();
-    }, { passive: false });
+    }, wheelOpts);
 
     wrap.addEventListener('mousedown', (e) => {
       state.panMoved = false;
@@ -3091,7 +3156,7 @@ export function renderLearnFlowScript(
       state.panStartX = e.clientX - state.cam.tx;
       state.panStartY = e.clientY - state.cam.ty;
       wrap.classList.add('panning');
-    });
+    }, mouseOpts);
 
     disconnectResizeObserver();
     if (typeof globalThis.ResizeObserver === 'function') {
@@ -3358,6 +3423,7 @@ export function renderLearnFlowScript(
   }
 
   function renderTaskPicker() {
+    unbindCanvasNavigation();
     disconnectResizeObserver();
     clearPulses();
     cancelCameraAnimations();
@@ -3509,7 +3575,7 @@ export function renderLearnFlowScript(
                   '<svg class="md-cam-seg-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>' +
                   '<span>Focus</span>' +
                 '</button>' +
-                '<button type="button" class="md-cam-seg-btn' + (state.cameraMode === 'fit' ? ' is-active' : '') + '" data-learn-cam-mode="fit" data-learn-zoom="fit" aria-pressed="' + (state.cameraMode === 'fit' ? 'true' : 'false') + '" title="Fit entire revealed workflow">' +
+                '<button type="button" class="md-cam-seg-btn' + (state.cameraMode === 'fit' ? ' is-active' : '') + '" data-learn-cam-mode="fit" aria-pressed="' + (state.cameraMode === 'fit' ? 'true' : 'false') + '" title="Fit entire revealed workflow">' +
                   '<svg class="md-cam-seg-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3"/></svg>' +
                   '<span>Fit</span>' +
                 '</button>' +
@@ -3551,10 +3617,7 @@ export function renderLearnFlowScript(
       state.journeyId = pickJ.getAttribute('data-pick-journey');
       state.stepIndex = 0;
       state.maxRevealed = 0;
-      state.activeDetour = null;
-      state.activeHelper = null;
-      state.activeStepPopover = null;
-      state.docsPopoverSkill = null;
+      clearTransientOverlays();
       state.camInit = false;
       state.learnDir = 'start';
       render();
@@ -3564,10 +3627,7 @@ export function renderLearnFlowScript(
     const backTasks = target.closest('[data-back-tasks]');
     if (backTasks) {
       state.journeyId = null;
-      state.activeDetour = null;
-      state.activeHelper = null;
-      state.activeStepPopover = null;
-      state.docsPopoverSkill = null;
+      clearTransientOverlays();
       render();
       return;
     }
@@ -3575,17 +3635,12 @@ export function renderLearnFlowScript(
     const prevBtn = target.closest('[data-step-prev]');
     if (prevBtn) {
       if (state.activeDetour) {
-        state.activeDetour = null;
-        state.activeStepPopover = null;
-        state.docsPopoverSkill = null;
+        clearTransientOverlays();
         state.learnDir = 'return';
         render();
       } else if (state.stepIndex > 0) {
         state.stepIndex -= 1;
-        state.activeDetour = null;
-        state.activeHelper = null;
-        state.activeStepPopover = null;
-        state.docsPopoverSkill = null;
+        clearTransientOverlays();
         state.learnDir = 'jump';
         render();
       }
@@ -3599,18 +3654,12 @@ export function renderLearnFlowScript(
         if (state.stepIndex < j.steps.length - 1) {
           state.stepIndex += 1;
           state.maxRevealed = Math.max(state.maxRevealed, state.stepIndex);
-          state.activeDetour = null;
-          state.activeHelper = null;
-          state.activeStepPopover = null;
-          state.docsPopoverSkill = null;
+          clearTransientOverlays();
           state.learnDir = 'forward';
         } else {
           state.stepIndex = 0;
           state.maxRevealed = 0;
-          state.activeDetour = null;
-          state.activeHelper = null;
-          state.activeStepPopover = null;
-          state.docsPopoverSkill = null;
+          clearTransientOverlays();
           state.camInit = false;
           state.learnDir = 'start';
         }
@@ -3678,10 +3727,7 @@ export function renderLearnFlowScript(
       }
       state.learnDir = idx > state.stepIndex ? 'forward' : 'jump';
       state.stepIndex = idx;
-      state.activeDetour = null;
-      state.activeHelper = null;
-      state.activeStepPopover = null;
-      state.docsPopoverSkill = null;
+      clearTransientOverlays();
       render();
       return;
     }
@@ -3722,12 +3768,10 @@ export function renderLearnFlowScript(
       const kind = pickDetour.getAttribute('data-detour-kind') || 'detour';
       const sk = data.skills[targetId];
       const clearing = Boolean(state.activeDetour && state.activeDetour.target === targetId);
+      clearTransientOverlays();
       state.activeDetour = clearing
         ? null
         : { target: targetId, label, kind, summary: (sk && sk.summary) || '' };
-      state.activeHelper = null;
-      state.activeStepPopover = null;
-      state.docsPopoverSkill = null;
       state.learnDir = clearing ? 'return' : 'detour';
       render();
       return;
@@ -3735,9 +3779,7 @@ export function renderLearnFlowScript(
 
     const clearDetour = target.closest('[data-clear-detour]');
     if (clearDetour) {
-      state.activeDetour = null;
-      state.activeStepPopover = null;
-      state.docsPopoverSkill = null;
+      clearTransientOverlays();
       state.learnDir = 'return';
       render();
       return;
@@ -3790,17 +3832,9 @@ export function renderLearnFlowScript(
     const zoomBtn = target.closest('[data-learn-zoom]');
     if (zoomBtn) {
       const mode = zoomBtn.getAttribute('data-learn-zoom');
-      if (mode === 'fit') {
-        state.cameraMode = 'fit';
-        closeAllPopovers(true);
-        persistLearnState();
-        syncCameraModeButtons();
-        fitLearnCamera(lastBounds, true);
-      } else {
-        cancelCameraAnimations();
-        state.cam.scale = Math.max(0.4, Math.min(1.8, state.cam.scale * (mode === 'in' ? 1.18 : 0.85)));
-        applyCamTransform();
-      }
+      cancelCameraAnimations();
+      state.cam.scale = Math.max(0.4, Math.min(1.8, state.cam.scale * (mode === 'in' ? 1.18 : 0.85)));
+      applyCamTransform();
       return;
     }
 
@@ -3855,25 +3889,17 @@ export function renderLearnFlowScript(
     if (e.key === 'ArrowRight' && state.stepIndex < j.steps.length - 1) {
       state.stepIndex += 1;
       state.maxRevealed = Math.max(state.maxRevealed, state.stepIndex);
-      state.activeDetour = null;
-      state.activeHelper = null;
-      state.activeStepPopover = null;
-      state.docsPopoverSkill = null;
+      clearTransientOverlays();
       state.learnDir = 'forward';
       render();
     } else if (e.key === 'ArrowLeft') {
       if (state.activeDetour) {
-        state.activeDetour = null;
-        state.activeStepPopover = null;
-        state.docsPopoverSkill = null;
+        clearTransientOverlays();
         state.learnDir = 'return';
         render();
       } else if (state.stepIndex > 0) {
         state.stepIndex -= 1;
-        state.activeDetour = null;
-        state.activeHelper = null;
-        state.activeStepPopover = null;
-        state.docsPopoverSkill = null;
+        clearTransientOverlays();
         state.learnDir = 'jump';
         render();
       }
@@ -3893,6 +3919,7 @@ export function renderLearnFlowScript(
   globalThis.addEventListener('pagehide', () => {
     clearPulses();
     cancelCameraAnimations();
+    unbindCanvasNavigation();
     disconnectResizeObserver();
   });
 

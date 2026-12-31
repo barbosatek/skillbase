@@ -113,8 +113,11 @@ async function buildWorkspaceData() {
     for (const relPath of [...matchedDocPaths].sort((a, b) => a.localeCompare(b))) {
       try {
         const text = await fs.readFile(path.join(ROOT_DIR, relPath), 'utf8');
+        const codePoints = Array.from(text);
         workspaceDocContents[relPath] =
-          text.length > 8000 ? `${text.slice(0, 8000)}\n\n… (truncated preview)` : text;
+          codePoints.length > 8000
+            ? `${codePoints.slice(0, 8000).join('')}\n\n… (truncated preview)`
+            : text;
       } catch {
         workspaceDocContents[relPath] = `# ${relPath}\n\n_(Unable to read file)_`;
       }

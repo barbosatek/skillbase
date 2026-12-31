@@ -15,6 +15,7 @@ import {
   renderLearnFlowScript,
   renderLearnFlowSection,
   renderNamespaceGuideHtml,
+  renderSkillInspectorHtml,
   resolveDefaultNamespaceSegment,
   type ProgressiveLayoutBox,
 } from '@skillbase/vscode';
@@ -1249,12 +1250,271 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       skillName: 'write-a-prd',
     });
   });
+
+  it('renderLearnFlowScript_RepeatedFocusFitToggle_DoesNotStackWheelOrMousedownListeners', () => {
+    // Arrange
+    const harness = runLearnScriptInHarness(makeGraphResult(), {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 1,
+      maxRevealed: 2,
+      cameraMode: 'fit',
+      showCanvasDocs: true,
+    });
+    const root = harness.getById('learn-root')!;
+    const wrap = harness.getById('learn-canvas-wrap')!;
+    const focusBtn = harness.querySelector('[data-learn-cam-mode="focus"]')!;
+    const fitBtn = harness.querySelector('[data-learn-cam-mode="fit"]')!;
+
+    const parseScale = (): number => {
+      const tf = harness.getById('learn-vp')!.getAttribute('transform') ?? '';
+      const match = tf.match(/scale\(([0-9.]+)\)/);
+      return Number(match?.[1] ?? 'NaN');
+    };
+
+    // Act 1: Toggle Focus <-> Fit 4 times on the same #learn-canvas-wrap element
+    root.dispatch('click', { target: focusBtn });
+    root.dispatch('click', { target: fitBtn });
+    root.dispatch('click', { target: focusBtn });
+    root.dispatch('click', { target: fitBtn });
+
+    // Act 2: Dispatch a single wheel event and measure scale delta & preventDefault calls
+    const scaleBefore = parseScale();
+    let preventDefaultCalls = 0;
+    wrap.dispatch('wheel', {
+      deltaY: -120,
+      clientX: 300,
+      clientY: 200,
+      preventDefault: () => {
+        preventDefaultCalls += 1;
+      },
+    });
+    const scaleAfter = parseScale();
+
+    // Act 3: Dispatch a single mousedown event on background and count pan starts
+    let panAddCalls = 0;
+    const origAdd = wrap.classList.add.bind(wrap.classList);
+    wrap.classList.add = (...tokens: string[]) => {
+      if (tokens.includes('panning')) {
+        panAddCalls += 1;
+      }
+      origAdd(...tokens);
+    };
+    wrap.dispatch('mousedown', { target: wrap, clientX: 120, clientY: 120 });
+    harness.dispatchGlobal('mouseup', {});
+
+    // Act 4: Dispatch pagehide and verify wheel listener is aborted/cleaned up
+    harness.dispatchGlobal('pagehide', {});
+    wrap.dispatch('wheel', {
+      deltaY: -120,
+      clientX: 300,
+      clientY: 200,
+      preventDefault: () => {
+        preventDefaultCalls += 1;
+      },
+    });
+    const scaleAfterPagehide = parseScale();
+
+    // Assert
+    expect(preventDefaultCalls).toBe(1);
+    expect(scaleAfter).toBeCloseTo(Math.min(1.8, scaleBefore * 1.12), 3);
+    expect(panAddCalls).toBe(1);
+    expect(scaleAfterPagehide).toBe(scaleAfter);
+  });
+
+  it('LEARN_FLOW_STYLES_PrimaryButtonsAndHighContrastLight_UsesAccessibleButtonTokensAndOverrides', () => {
+    // Arrange
+    const extractBlocks = (css: string, selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return [...css.matchAll(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'g'))]
+        .map((m) => m[1] ?? '')
+        .join('\n');
+    };
+    const inspectorHtml = renderSkillInspectorHtml({
+      skill: makeSkill(),
+      rawMarkdown: '# grill-me',
+      shadowsLowerScopes: [],
+      nonce: 'wcag-nonce',
+    });
+
+    // Act
+    const camActiveBlock = extractBlocks(LEARN_FLOW_STYLES, '.md-cam-seg-btn.is-active');
+    const stepperPrimaryBlock = extractBlocks(LEARN_FLOW_STYLES, '.md-stepper-btn.primary');
+    const nsPrimaryBlock = extractBlocks(LEARN_FLOW_STYLES, '.ns-actions .btn.primary');
+    const sharedPrimaryBlock = extractBlocks(inspectorHtml, 'button.primary');
+    const hcLightBlock = extractBlocks(LEARN_FLOW_STYLES, 'body.vscode-high-contrast-light');
+    const hcLightForkTagBlock = extractBlocks(
+      LEARN_FLOW_STYLES,
+      'body.vscode-high-contrast-light .lw-fork-tag',
+    );
+
+    // Assert: Active/primary controls use VS Code button tokens with accessible fallback (never #52a9ff)
+    expect(camActiveBlock).toContain('var(--vscode-button-background, #0066b8)');
+    expect(camActiveBlock).toContain('var(--vscode-button-foreground, #ffffff)');
+    expect(camActiveBlock).not.toContain('--lw-accent');
+    expect(camActiveBlock).not.toContain('#52a9ff');
+
+    expect(stepperPrimaryBlock).toContain('var(--vscode-button-background, #0066b8)');
+    expect(stepperPrimaryBlock).toContain('var(--vscode-button-foreground, #ffffff)');
+    expect(stepperPrimaryBlock).not.toContain('--lw-accent');
+    expect(stepperPrimaryBlock).not.toContain('#52a9ff');
+
+    expect(nsPrimaryBlock).toContain('var(--vscode-button-background, #0066b8)');
+    expect(nsPrimaryBlock).toContain('var(--vscode-button-foreground, #ffffff)');
+
+    expect(sharedPrimaryBlock).toContain('var(--vscode-button-background, #0066b8)');
+    expect(sharedPrimaryBlock).toContain('var(--vscode-button-foreground, #ffffff)');
+    expect(sharedPrimaryBlock).not.toContain('--lw-accent');
+
+    // Assert: Explicit High Contrast Light overrides for accent and fork tag
+    expect(hcLightBlock).toContain('--lw-accent: #00529b;');
+    expect(hcLightForkTagBlock).toContain('color: #5b21b6;');
+  });
+
+  it('renderLearnFlowScript_TallCanvasPopover_AppliesScrollableMaxHeightAndUsesMeasuredOffsetHeight', () => {
+    // Arrange
+    const popoverBlock =
+      LEARN_FLOW_STYLES.match(/(?:^|\n)\.md-docs-popover\s*\{([^}]*)\}/)?.[1] ?? '';
+    const harness = runLearnScriptInHarness(makeGraphResult(), {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 0,
+      maxRevealed: 1,
+      cameraMode: 'fit',
+      showCanvasDocs: true,
+    });
+    const canvasPopover = harness.getById('canvas-popover')!;
+    canvasPopover.offsetHeight = 380;
+    const activeCard = harness.querySelector('[data-jump-step="0"]')!;
+    activeCard.setBoundingClientRect({ left: 300, top: 210, bottom: 270, width: 220, height: 60 });
+
+    // Act
+    harness.getById('learn-root')!.dispatch('click', { target: activeCard });
+    const computedTop = Number.parseInt(canvasPopover.style.top ?? '', 10);
+
+    // Assert: CSS enables vertical scrolling within canvas bounds
+    expect(popoverBlock).toContain('max-height: calc(100% - 96px);');
+    expect(popoverBlock).toContain('overflow-y: auto;');
+    // Assert: Popover positions using measured 380px height (not hardcoded 220px which would place at 282px and clip at 662px > 600px)
+    expect(computedTop).toBeGreaterThanOrEqual(58);
+    expect(computedTop + 380).toBeLessThanOrEqual(600 - 56);
+  });
+
+  it('computeProgressiveConstellationLayout_DocPathWithSurrogatePairAtIndex15_NeverLeavesLoneUtf16Surrogate', () => {
+    // Arrange: 14 ASCII chars + 2-UTF16-code-unit emoji at indices 14..15 so raw .slice(0, 15) splits the surrogate pair
+    const emojiPattern = '0123456789abcd🚀-very-long-specification.md';
+    const loneSurrogatePattern =
+      /(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?:[^\uDC00-\uDFFF]|$)/;
+    const baseResult = makeGraphResult();
+    const emojiSkills = baseResult.skills.map((s) =>
+      s.name === 'grill-me'
+        ? makeSkill({
+            ...s,
+            explanation: {
+              ...s.explanation!,
+              docsRead: [{ path: emojiPattern, purpose: 'Tests Unicode code-point slicing.' }],
+              docsWritten: [],
+            },
+          })
+        : s,
+    );
+    const presence: Record<string, WorkspaceDocPresence> = {
+      [emojiPattern]: { exists: true, matches: [emojiPattern] },
+    };
+
+    // Act 1: TS layout engine (compactDocLabel in TS)
+    const layout = computeProgressiveConstellationLayout(makeSixStepJourney(), {
+      stepIndex: 0,
+      maxRevealed: 0,
+      cameraMode: 'fit',
+      showCanvasDocs: true,
+      skills: {
+        'grill-me': {
+          docsRead: [{ path: emojiPattern, purpose: 'Tests Unicode code-point slicing.' }],
+          docsWritten: [],
+        },
+      },
+      workspaceDocPresence: presence,
+    });
+    const tsLabel = layout.docNodes[0]?.label ?? '';
+
+    // Act 2: Inline webview script (compactDocLabel in JS)
+    const harness = runLearnScriptInHarness(
+      { ...baseResult, skills: emojiSkills },
+      {
+        namespace: 'mattpocock/skills',
+        journeyId: 'feature-delivery',
+        stepIndex: 0,
+        maxRevealed: 0,
+        cameraMode: 'fit',
+        showCanvasDocs: true,
+      },
+      presence,
+    );
+    const jsLabel =
+      harness.querySelector('[data-open-md-doc]')?.querySelector('.md-svg-doc-label')
+        ?.textContent ?? '';
+
+    // Assert
+    for (const label of [tsLabel, jsLabel]) {
+      expect(label).toBe('0123456789abcd🚀…');
+      expect(label).toContain('🚀');
+      expect(label.endsWith('…')).toBe(true);
+      expect(loneSurrogatePattern.test(label)).toBe(false);
+    }
+  });
+
+  it('renderNamespaceGuideHtml_DeadCodeAndCssCleanup_RemovesRedundantZoomFitUnusedDocPresenceAndDuplicateDocCss', () => {
+    // Arrange
+    const graphResult = makeGraphResult();
+    const skill = makeSkill();
+
+    // Act
+    const learnScriptHtml = renderLearnFlowScript(graphResult, 'cleanup-nonce');
+    const guideHtml = renderNamespaceGuideHtml({
+      guideResult: { namespace: graphResult.namespace, guide: null, skills: graphResult.skills },
+      graphResult,
+      allSkills: graphResult.skills,
+      invocationFilter: 'all',
+      nonce: 'cleanup-nonce',
+    });
+    const inspectorHtml = renderSkillInspectorHtml({
+      skill,
+      rawMarkdown: '# grill-me',
+      shadowsLowerScopes: [],
+      nonce: 'cleanup-nonce',
+    });
+    const guideShellScript = guideHtml.match(
+      /<script nonce="cleanup-nonce">([\s\S]*?)<\/script>/,
+    )![1]!;
+    const inspectorStyle = inspectorHtml.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+
+    // Assert: Dead data-learn-zoom="fit" and unreachable branch removed; clearTransientOverlays extracted
+    expect(learnScriptHtml).not.toContain('data-learn-zoom="fit"');
+    expect(learnScriptHtml).not.toContain("if (mode === 'fit')");
+    expect(learnScriptHtml).toContain('function clearTransientOverlays()');
+
+    // Assert: Namespace Guide shell no longer ships unused docPresence or unreachable data-open-md-doc handler, while Skill Inspector keeps its handler
+    expect(guideShellScript).not.toContain('const docPresence =');
+    expect(guideShellScript).not.toContain('data-open-md-doc');
+    expect(inspectorHtml).toContain("target.getAttribute('data-open-md-doc')");
+
+    // Assert: Shared doc CSS selectors are defined once (not duplicated between LEARN_FLOW_STYLES and SKILL_INSPECTOR_STYLES)
+    expect(inspectorStyle.match(/^\.md-inline-code\s*\{/gm)).toHaveLength(1);
+    expect(inspectorStyle.match(/^\.md-doc-pill\s*\{/gm)).toHaveLength(1);
+    expect(inspectorStyle.match(/^\.md-doc-dot\s*\{/gm)).toHaveLength(1);
+    expect(inspectorStyle.match(/^\.md-doc-count\s*\{/gm)).toHaveLength(1);
+    expect(inspectorStyle.match(/^\.md-doc-missing-tag\s*\{/gm)).toHaveLength(1);
+  });
 });
 
 interface LearnDomElement {
   readonly tagName: string;
   readonly id: string;
   readonly children: readonly LearnDomElement[];
+  readonly style: Record<string, string>;
+  offsetHeight: number;
+  offsetWidth: number;
   readonly classList: {
     add(...tokens: string[]): void;
     remove(...tokens: string[]): void;
@@ -1263,6 +1523,13 @@ interface LearnDomElement {
   };
   innerHTML: string;
   textContent: string;
+  setBoundingClientRect(rect: {
+    left: number;
+    top: number;
+    bottom?: number;
+    width: number;
+    height: number;
+  }): void;
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
@@ -1345,6 +1612,16 @@ function runLearnScriptInHarness(
     readonly listeners = new Map<string, Array<(ev: unknown) => void>>();
     readonly style: Record<string, string> = {};
     readonly classList = new FakeClassList();
+    offsetHeight = 0;
+    offsetWidth = 0;
+    private customRect: {
+      left: number;
+      top: number;
+      bottom: number;
+      right: number;
+      width: number;
+      height: number;
+    } | null = null;
     parent: FakeEl | null = null;
     textContent = '';
     private _innerHTML = '';
@@ -1383,7 +1660,6 @@ function runLearnScriptInHarness(
           new FakeEl('button', {
             class: 'md-cam-seg-btn',
             'data-learn-cam-mode': 'fit',
-            'data-learn-zoom': 'fit',
           }),
           new FakeEl('button', { class: 'md-cam-step-btn', 'data-learn-zoom': 'out' }),
           new FakeEl('button', { class: 'md-cam-step-btn', 'data-learn-zoom': 'in' }),
@@ -1488,20 +1764,53 @@ function runLearnScriptInHarness(
       return this.attrs.has(name);
     }
 
-    addEventListener(type: string, fn: (ev: unknown) => void) {
+    addEventListener(
+      type: string,
+      fn: (ev: unknown) => void,
+      options?: { signal?: AbortSignal } | boolean,
+    ) {
+      const signal = typeof options === 'object' && options !== null ? options.signal : undefined;
+      if (signal?.aborted) return;
       const list = this.listeners.get(type) ?? [];
       list.push(fn);
       this.listeners.set(type, list);
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          const cur = this.listeners.get(type);
+          if (!cur) return;
+          const idx = cur.indexOf(fn);
+          if (idx >= 0) cur.splice(idx, 1);
+        });
+      }
     }
 
     dispatch(type: string, event: Record<string, unknown>) {
-      for (const fn of this.listeners.get(type) ?? []) {
+      for (const fn of [...(this.listeners.get(type) ?? [])]) {
         fn(event);
       }
     }
 
+    setBoundingClientRect(rect: {
+      left: number;
+      top: number;
+      bottom?: number;
+      width: number;
+      height: number;
+    }) {
+      this.customRect = {
+        left: rect.left,
+        top: rect.top,
+        bottom: rect.bottom ?? rect.top + rect.height,
+        right: rect.left + rect.width,
+        width: rect.width,
+        height: rect.height,
+      };
+    }
+
     getBoundingClientRect() {
-      return { left: 0, top: 0, width: 900, height: 600 };
+      return (
+        this.customRect ?? { left: 0, top: 0, right: 900, bottom: 600, width: 900, height: 600 }
+      );
     }
 
     matches(selector: string): boolean {
@@ -1588,6 +1897,7 @@ function runLearnScriptInHarness(
       return 1;
     },
     cancelAnimationFrame: () => {},
+    AbortController,
     setTimeout,
     clearTimeout,
     setInterval,

@@ -236,13 +236,13 @@ button:hover {
   background: var(--lw-surface-muted, var(--vscode-button-secondaryHoverBackground, #45494e));
 }
 button.primary {
-  background: var(--lw-accent, var(--vscode-button-background, #0e639c));
+  background: var(--vscode-button-background, #0066b8);
   border-color: transparent;
-  color: #ffffff;
+  color: var(--vscode-button-foreground, #ffffff);
 }
 button.primary:hover {
-  background: var(--lw-accent-hover, var(--vscode-button-hoverBackground, #1177bb));
-  color: #ffffff;
+  background: var(--vscode-button-hoverBackground, #005a9e);
+  color: var(--vscode-button-foreground, #ffffff);
 }
 button.danger {
   background: var(--sk-err-tint, rgba(241, 76, 76, 0.14));
@@ -370,23 +370,6 @@ body.ins-body {
 .ins-state-dot.enabled { background: var(--sk-ok, var(--vscode-testing-iconPassed, #4ec9b0)); }
 .ins-state-dot.disabled { background: var(--lw-ink-muted, var(--vscode-descriptionForeground, #8b949e)); }
 .ins-state-dot.conflict { background: var(--sk-err, var(--vscode-errorForeground, #f14c4c)); }
-.md-inline-code {
-  font-family: var(--lw-font-mono);
-  font-size: 0.9em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--lw-ink);
-}
-body.vscode-light .md-inline-code {
-  background: rgba(15, 23, 42, 0.06);
-  color: #1f2328;
-}
-body.vscode-high-contrast .md-inline-code,
-body.vscode-high-contrast-light .md-inline-code {
-  background: transparent;
-  border: 1px solid var(--lw-border);
-}
 .seg-control .tab-btn {
   padding: 4px 12px;
   border-radius: 6px;
@@ -474,23 +457,6 @@ body.vscode-high-contrast-light .md-inline-code {
   flex-direction: column;
   gap: 7px;
 }
-.md-docs-dir {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.055em;
-  text-transform: uppercase;
-  color: var(--lw-ink-muted);
-}
-.md-docs-dir-glyph {
-  font-size: 11px;
-  line-height: 1;
-}
-.md-docs-dir.writes .md-docs-dir-glyph {
-  color: var(--lw-accent, var(--vscode-textLink-foreground, #52a9ff));
-}
 .md-ins-doc-list {
   display: flex;
   flex-direction: column;
@@ -510,91 +476,6 @@ body.vscode-high-contrast-light .md-inline-code {
 }
 .md-ins-doc-row .md-doc-pill {
   justify-self: start;
-}
-.md-doc-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-family: var(--lw-font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.35;
-  border: 1px solid var(--lw-border);
-  background: var(--lw-surface);
-  color: var(--lw-ink);
-  cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
-}
-.md-doc-pill:hover {
-  border-color: var(--lw-accent, var(--vscode-textLink-foreground, #52a9ff));
-  background: var(--lw-surface-muted);
-  transform: translateY(-0.5px);
-}
-.md-doc-pill.writes {
-  border-color: var(--lw-accent-ring, rgba(82, 169, 255, 0.42));
-  background: rgba(55, 148, 255, 0.08);
-}
-body.vscode-light .md-doc-pill.writes {
-  border-color: rgba(0, 102, 184, 0.32);
-  background: rgba(0, 102, 184, 0.06);
-}
-.md-doc-pill.missing {
-  border-style: dashed;
-  opacity: 0.78;
-  background: transparent;
-}
-.md-doc-pill.missing:hover {
-  opacity: 0.96;
-  transform: none;
-}
-body.vscode-high-contrast .md-doc-pill,
-body.vscode-high-contrast-light .md-doc-pill {
-  border-color: var(--lw-border);
-  background: transparent;
-  color: var(--lw-ink);
-}
-body.vscode-high-contrast .md-doc-pill.missing,
-body.vscode-high-contrast-light .md-doc-pill.missing {
-  opacity: 1;
-}
-.md-doc-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: 0 0 6px;
-}
-.md-doc-dot.present {
-  background: var(--sk-ok, var(--vscode-testing-iconPassed, #4ec9b0));
-}
-.md-doc-dot.missing {
-  background: transparent;
-  border: 1.25px solid var(--lw-ink-muted);
-}
-.md-doc-count {
-  font-family: var(--lw-font-ui);
-  font-size: 10px;
-  font-weight: 600;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--lw-ink-secondary);
-}
-body.vscode-light .md-doc-count {
-  background: rgba(15, 23, 42, 0.08);
-  color: #374151;
-}
-body.vscode-high-contrast .md-doc-count,
-body.vscode-high-contrast-light .md-doc-count {
-  background: transparent;
-  border: 1px solid var(--lw-border);
-  color: var(--lw-ink);
-}
-.md-doc-missing-tag {
-  font-family: var(--lw-font-ui);
-  font-size: 10px;
-  color: var(--lw-ink-muted);
 }
 .md-ins-doc-purpose {
   font-family: var(--lw-font-ui);
@@ -1000,7 +881,6 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
       const vscode = globalThis.__skillbaseVsCodeApi || (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi());
       const currentNamespace = ${serializeSafeInlineJson(namespace)};
       const defaultSeg = ${serializeSafeInlineJson(defaultSegment)};
-      const docPresence = ${serializeSafeInlineJson(workspaceDocPresence)};
       const copyResetTimers = new Map();
       const copyOrigLabels = new Map();
 
@@ -1085,17 +965,6 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
             }
           }, 1200);
           copyResetTimers.set(target, timer);
-          return;
-        }
-        const openDocPattern = target.getAttribute('data-open-md-doc');
-        if (openDocPattern !== null) {
-          const info = docPresence[openDocPattern] || { exists: false, matches: [] };
-          vscode.postMessage({
-            type: 'openWorkspaceDoc',
-            pattern: openDocPattern,
-            exists: Boolean(info.exists),
-            matches: Array.isArray(info.matches) ? info.matches : [],
-          });
           return;
         }
         const action = target.getAttribute('data-action');
