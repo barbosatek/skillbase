@@ -4,6 +4,14 @@ function sanitizeMermaidId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_]/g, '_');
 }
 
+function nonEmptyText(value: string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export function formatSkillGraphMermaid(graph: NamespaceSkillGraph): string {
   const lines: string[] = ['flowchart LR'];
 
@@ -90,12 +98,28 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
     for (const journey of graph.journeys) {
       lines.push('');
       lines.push(`### ${journey.title}`);
+      const category = nonEmptyText(journey.category);
+      if (category !== null) {
+        lines.push(`**Category:** ${category}`);
+      }
+      const tagline = nonEmptyText(journey.tagline);
+      if (tagline !== null) {
+        lines.push(`*${tagline}*`);
+      }
+      const userPrompt = nonEmptyText(journey.userPrompt);
+      if (userPrompt !== null) {
+        lines.push(`> "${userPrompt}"`);
+      }
       journey.steps.forEach((step, idx) => {
         const invokesText =
           step.invokes.length > 0
             ? ` *(invokes ${step.invokes.map((s) => `\`/${s}\``).join(', ')})*`
             : '';
         lines.push(`${idx + 1}. **\`/${step.node}\`**${invokesText} — ${step.note}`);
+        const prompt = nonEmptyText(step.prompt);
+        if (prompt !== null) {
+          lines.push(`   - **Prompt:** \`${prompt}\``);
+        }
       });
     }
   }

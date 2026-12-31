@@ -141,11 +141,15 @@ export interface SkillGraphJourneyStep {
   readonly node: string;
   readonly invokes: readonly string[];
   readonly note: string;
+  readonly prompt?: string;
 }
 
 export interface SkillGraphJourney {
   readonly id: string;
   readonly title: string;
+  readonly category?: string;
+  readonly userPrompt?: string;
+  readonly tagline?: string;
   readonly steps: readonly SkillGraphJourneyStep[];
 }
 

@@ -148,6 +148,67 @@ function normalizeEdge(raw: unknown): SkillGraphEdge | null {
   };
 }
 
+function canonicalizeJourneyStep(step: SkillGraphJourneyStep): SkillGraphJourneyStep {
+  const prompt = toOptionalString(step.prompt);
+  return {
+    node: step.node,
+    invokes: [...step.invokes],
+    note: step.note,
+    ...(prompt !== null ? { prompt } : {}),
+  };
+}
+
+function canonicalizeJourney(journey: SkillGraphJourney): SkillGraphJourney {
+  const category = toOptionalString(journey.category);
+  const userPrompt = toOptionalString(journey.userPrompt);
+  const tagline = toOptionalString(journey.tagline);
+  return {
+    id: journey.id,
+    title: journey.title,
+    ...(category !== null ? { category } : {}),
+    ...(userPrompt !== null ? { userPrompt } : {}),
+    ...(tagline !== null ? { tagline } : {}),
+    steps: journey.steps.map(canonicalizeJourneyStep),
+  };
+}
+
+function canonicalizeNamespaceGraph(graph: NamespaceSkillGraph): NamespaceSkillGraph {
+  return {
+    namespace: graph.namespace,
+    authorDisplayName: graph.authorDisplayName,
+    mentalModel: {
+      headline: graph.mentalModel.headline,
+      summary: graph.mentalModel.summary,
+      routerSkill: graph.mentalModel.routerSkill,
+      setupSkill: graph.mentalModel.setupSkill,
+      principles: [...graph.mentalModel.principles],
+    },
+    layers: graph.layers.map((layer) => ({
+      id: layer.id,
+      label: layer.label,
+      band: layer.band,
+      color: layer.color,
+      ...(layer.defaultCollapsed === true ? { defaultCollapsed: true } : {}),
+    })),
+    nodes: graph.nodes.map((node) => ({
+      id: node.id,
+      layer: node.layer,
+      order: node.order,
+      role: node.role,
+    })),
+    edges: graph.edges.map((edge) => ({
+      from: edge.from,
+      to: edge.to,
+      kind: edge.kind,
+      label: edge.label,
+      evidence: edge.evidence,
+    })),
+    journeys: graph.journeys.map(canonicalizeJourney),
+    sourceHash: graph.sourceHash,
+    updatedAt: graph.updatedAt,
+  };
+}
+
 function normalizeJourney(raw: unknown): SkillGraphJourney | null {
   if (!isRecord(raw)) {
     return null;
@@ -157,6 +218,9 @@ function normalizeJourney(raw: unknown): SkillGraphJourney | null {
   if (id === null || title === null || !Array.isArray(raw.steps)) {
     return null;
   }
+  const category = toOptionalString(raw.category);
+  const userPrompt = toOptionalString(raw.userPrompt);
+  const tagline = toOptionalString(raw.tagline);
   const steps: SkillGraphJourneyStep[] = [];
   for (const rawStep of raw.steps) {
     if (!isRecord(rawStep)) {
@@ -166,13 +230,22 @@ function normalizeJourney(raw: unknown): SkillGraphJourney | null {
     if (node === null) {
       continue;
     }
+    const prompt = toOptionalString(rawStep.prompt);
     steps.push({
       node,
       invokes: toStringArray(rawStep.invokes),
       note: toOptionalString(rawStep.note) ?? '',
+      ...(prompt !== null ? { prompt } : {}),
     });
   }
-  return { id, title, steps };
+  return {
+    id,
+    title,
+    ...(category !== null ? { category } : {}),
+    ...(userPrompt !== null ? { userPrompt } : {}),
+    ...(tagline !== null ? { tagline } : {}),
+    steps,
+  };
 }
 
 function normalizeNamespaceGraph(
@@ -245,7 +318,7 @@ export function serializeSkillGraphs(doc: SkillGraphsDocument): string {
   for (const key of Object.keys(doc.namespaces).sort((a, b) => a.localeCompare(b))) {
     const entry = doc.namespaces[key];
     if (entry !== undefined) {
-      sortedNamespaces[key] = entry;
+      sortedNamespaces[key] = canonicalizeNamespaceGraph(entry);
     }
   }
 
@@ -573,6 +646,11 @@ export class SkillGraphStore {
             errors.push(`${prefix}.journeys[${jIdx}] must have a steps array.`);
             continue;
           }
+          for (const field of ['category', 'userPrompt', 'tagline'] as const) {
+            if (rawJourney[field] !== undefined && typeof rawJourney[field] !== 'string') {
+              errors.push(`${prefix}.journeys[${jIdx}].${field} must be a string.`);
+            }
+          }
           for (const [sIdx, rawStep] of rawJourney.steps.entries()) {
             if (!isRecord(rawStep)) {
               errors.push(`${prefix}.journeys[${jIdx}].steps[${sIdx}] must be an object.`);
@@ -590,6 +668,9 @@ export class SkillGraphStore {
                   `${prefix}.journeys[${jIdx}].steps[${sIdx}].invokes references unknown node "${inv}".`,
                 );
               }
+            }
+            if (rawStep.prompt !== undefined && typeof rawStep.prompt !== 'string') {
+              errors.push(`${prefix}.journeys[${jIdx}].steps[${sIdx}].prompt must be a string.`);
             }
           }
         }

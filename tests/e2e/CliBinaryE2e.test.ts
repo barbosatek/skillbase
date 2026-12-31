@@ -441,4 +441,153 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     ).entries[0]!;
     expect(staleEntry.status).toBe('stale');
   });
+
+  it('Given a v1.1.0 skillbase-graphs.json with Learning Journey fields, when running compiled graph validate, markdown, json, and mermaid commands, then optional fields round-trip cleanly and invalid optional types fail validation', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-graph-v11-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill\n',
+    );
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\n---\n# TDD\n',
+    );
+    const envOpts = { cwd: repoDir, homeDir };
+
+    const statusRes = execSkillbase(['graph', '--status', '--scope', 'workspace', '--json'], envOpts);
+    expect(statusRes.exitCode).toBe(0);
+    const sourceHash = (
+      JSON.parse(statusRes.stdout) as { entries: Array<{ sourceHash: string }> }
+    ).entries[0]!.sourceHash;
+
+    const graphsPath = path.join(repoDir, '.agents', 'skillbase-graphs.json');
+    await fs.writeFile(
+      graphsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Interview then test-drive',
+              summary: 'Clarify design before writing tests.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Resolve ambiguities first.'],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' },
+              { id: 'tdd', layer: 'spine', order: 1, role: 'Testing' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'flows-into',
+                label: 'guides tests',
+                evidence: 'Decisions feed TDD.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'idea-to-tests',
+                title: 'Idea to Tested Code',
+                category: '  Core Delivery  ',
+                userPrompt: '  Build a billing webhook handler  ',
+                tagline: '  Clarify requirements, then build with tests.  ',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: [],
+                    note: 'Interview user.',
+                    prompt: '  /grill-me design the webhook handler  ',
+                  },
+                  {
+                    node: 'tdd',
+                    invokes: [],
+                    note: 'Drive implementation with tests.',
+                    prompt: '   ',
+                  },
+                ],
+              },
+            ],
+            sourceHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    // Act
+    const validateRes = execSkillbase(['graph', '--validate', '--scope', 'workspace'], envOpts);
+    const mdRes = execSkillbase(['graph', 'mattpocock', '--scope', 'workspace'], envOpts);
+    const jsonRes = execSkillbase(
+      ['graph', 'mattpocock', '--scope', 'workspace', '--json'],
+      envOpts,
+    );
+    const mermaidRes = execSkillbase(
+      ['graph', 'mattpocock', '--mermaid', '--scope', 'workspace'],
+      envOpts,
+    );
+
+    // Corrupt step prompt to non-string and confirm --validate fails with exitCode 1
+    const invalidDoc = JSON.parse(await fs.readFile(graphsPath, 'utf8')) as {
+      namespaces: Record<string, { journeys: Array<{ steps: Array<Record<string, unknown>> }> }>;
+    };
+    invalidDoc.namespaces['mattpocock/skills']!.journeys[0]!.steps[0]!.prompt = 12345;
+    await fs.writeFile(graphsPath, JSON.stringify(invalidDoc));
+    const invalidRes = execSkillbase(['graph', '--validate', '--scope', 'workspace'], envOpts);
+
+    // Assert
+    expect(validateRes.exitCode).toBe(0);
+    expect(mdRes.exitCode).toBe(0);
+    expect(mdRes.stdout).toContain('**Category:** Core Delivery');
+    expect(mdRes.stdout).toContain('*Clarify requirements, then build with tests.*');
+    expect(mdRes.stdout).toContain('> "Build a billing webhook handler"');
+    expect(mdRes.stdout).toContain('   - **Prompt:** `/grill-me design the webhook handler`');
+
+    expect(jsonRes.exitCode).toBe(0);
+    const parsedJson = JSON.parse(jsonRes.stdout) as {
+      graph: {
+        journeys: Array<{
+          category?: string;
+          userPrompt?: string;
+          tagline?: string;
+          steps: Array<{ prompt?: string }>;
+        }>;
+      };
+    };
+    expect(parsedJson.graph.journeys[0]?.category).toBe('Core Delivery');
+    expect(parsedJson.graph.journeys[0]?.userPrompt).toBe('Build a billing webhook handler');
+    expect(parsedJson.graph.journeys[0]?.tagline).toBe(
+      'Clarify requirements, then build with tests.',
+    );
+    expect(parsedJson.graph.journeys[0]?.steps[0]?.prompt).toBe(
+      '/grill-me design the webhook handler',
+    );
+    expect('prompt' in (parsedJson.graph.journeys[0]?.steps[1] ?? {})).toBe(false);
+
+    expect(mermaidRes.exitCode).toBe(0);
+    expect(mermaidRes.stdout).toContain('flowchart LR');
+    expect(mermaidRes.stdout).toContain('grill_me -->|"flows-into: guides tests"| tdd');
+
+    expect(invalidRes.exitCode).toBe(1);
+    expect(invalidRes.stderr).toContain('steps[0].prompt must be a string.');
+  });
 });
