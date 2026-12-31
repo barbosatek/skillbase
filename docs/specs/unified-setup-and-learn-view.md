@@ -1,5 +1,7 @@
 # Spec: Unified `skillbase-setup` Companion Skill & `[ Learn | Graph | Skills ]` VS Code Experience
 
+> **Superseded in part by [ADR-0010](../adr/0010-workspace-doc-references-and-editorial-learn-ux.md):** See [Workspace Doc References, Pre-Release Schema Cleanup, and Editorial Learn UX](workspace-doc-references-and-editorial-learn-ux.md) for `/skillbase-setup` `v2.0.0` (legacy companion cleanup removed), required **Learning Journey** fields, clickable canvas `.md` doc nodes, `[ ◎ Focus | ⊡ Fit ]` camera HUD, anchored bottom-center stepper (`Play` removed), peek popovers, and the boxless editorial Coach and **Skill Inspector** UX.
+
 ## Problem Statement
 
 Developers who install multi-skill collections (such as 26–60 skills from a single author) face two major friction points in SkillBase today:
