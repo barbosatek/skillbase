@@ -227,7 +227,7 @@ pnpm test:e2e      # Isolated E2E tests against compiled CLI binary and VS Code 
 - [TESTING_STANDARDS.md](TESTING_STANDARDS.md) — Test levels, coverage gates, and regression-test rules.
 - [docs/adr/](docs/adr/) — Accepted Architecture Decision Records (`ADR-0001` through [`ADR-0009`](docs/adr/0009-unified-setup-companion-skill-and-learn-view.md)).
 - [docs/specs/](docs/specs/) — Feature specifications ([SkillBase v1](docs/specs/skillbase-v1.md), [Invocation Filter](docs/specs/invocation-filter.md), [Skill Deletion](docs/specs/skill-deletion.md), [Skill Explanations](docs/specs/skill-explanations.md), [Skill Graphs](docs/specs/skill-graph.md), [VS Code Enhanced Native Workbench](docs/specs/vscode-enhanced-native-workbench.md), [Unified `skillbase-setup` & `[ Learn | Graph | Skills ]`](docs/specs/unified-setup-and-learn-view.md)).
-- [docs/ux-mocks/index.html](docs/ux-mocks/index.html) — Standalone interactive HTML prototypes for Proposal A, Extension v2 (`[ Learn | Graph | Skills ]`), and Proposal D.
+- [docs/ux-mocks/index.html](docs/ux-mocks/index.html) — Standalone 1:1 VS Code extension baseline mock powered directly by the real webview renderers and workspace data (regenerate with `node scripts/generate-ux-baseline.mjs`).
 - [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) — Issue tracker, labels, branch, and PR conventions.
 
 ## License

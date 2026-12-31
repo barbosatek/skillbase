@@ -3,7 +3,13 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', '.agents/**'],
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/node_modules/**',
+      '.agents/**',
+      'docs/ux-mocks/renderers.js',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

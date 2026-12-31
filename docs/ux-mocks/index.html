@@ -1,220 +1,2261 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SkillBase VS Code UX Proposals — Proposal A &amp; Proposal D</title>
+  <title>SkillBase — VS Code Extension Baseline Mock</title>
   <style>
     :root {
-      --bg: #1e1e1e;
-      --surface: #252526;
-      --surface-hover: #2a2d2e;
-      --border: #3c3c3c;
-      --fg: #cccccc;
-      --fg-strong: #ffffff;
-      --fg-muted: #969696;
-      --accent: #007acc;
-      --accent-hover: #118ad8;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --wb-bg: #1e1e1e;
+      --wb-fg: #cccccc;
+      --wb-muted: #8b949e;
+      --wb-titlebar-bg: #252526;
+      --wb-activitybar-bg: #181818;
+      --wb-sidebar-bg: #252526;
+      --wb-tabbar-bg: #252526;
+      --wb-tab-active-bg: #1e1e1e;
+      --wb-tab-inactive-bg: #2d2d2d;
+      --wb-border: #333333;
+      --wb-hover: rgba(255, 255, 255, 0.06);
+      --wb-selected: #04395e;
+      --wb-accent: #0078d4;
+      --wb-accent-hover: #1c8ae6;
+      --wb-statusbar-bg: #007acc;
+      --wb-statusbar-fg: #ffffff;
+      --wb-input-bg: #3c3c3c;
+      --wb-input-border: #555555;
+      --wb-menu-bg: #252526;
+      --wb-menu-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
+      --wb-green: #4ec9b0;
+      --wb-amber: #cca700;
+      --wb-red: #f14c4c;
+      --wb-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      --wb-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
     }
+
+    body.vscode-light {
+      --wb-bg: #ffffff;
+      --wb-fg: #333333;
+      --wb-muted: #6e6e6e;
+      --wb-titlebar-bg: #dddddd;
+      --wb-activitybar-bg: #2c2c2c;
+      --wb-sidebar-bg: #f3f3f3;
+      --wb-tabbar-bg: #ececec;
+      --wb-tab-active-bg: #ffffff;
+      --wb-tab-inactive-bg: #ececec;
+      --wb-border: #e0e0e0;
+      --wb-hover: rgba(0, 0, 0, 0.05);
+      --wb-selected: #d6ebff;
+      --wb-accent: #0066b8;
+      --wb-accent-hover: #005499;
+      --wb-statusbar-bg: #007acc;
+      --wb-statusbar-fg: #ffffff;
+      --wb-input-bg: #ffffff;
+      --wb-input-border: #cecece;
+      --wb-menu-bg: #ffffff;
+      --wb-menu-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+      --wb-green: #16825d;
+      --wb-amber: #b86c00;
+      --wb-red: #c72e0f;
+    }
+
+    body.vscode-high-contrast {
+      --wb-bg: #000000;
+      --wb-fg: #ffffff;
+      --wb-muted: #d4d4d4;
+      --wb-titlebar-bg: #000000;
+      --wb-activitybar-bg: #000000;
+      --wb-sidebar-bg: #000000;
+      --wb-tabbar-bg: #000000;
+      --wb-tab-active-bg: #000000;
+      --wb-tab-inactive-bg: #0a0a0a;
+      --wb-border: #6fc3df;
+      --wb-hover: rgba(255, 255, 255, 0.12);
+      --wb-selected: #003a6b;
+      --wb-accent: #1aebff;
+      --wb-accent-hover: #6fc3df;
+      --wb-statusbar-bg: #000000;
+      --wb-statusbar-fg: #ffffff;
+      --wb-input-bg: #000000;
+      --wb-input-border: #6fc3df;
+      --wb-menu-bg: #000000;
+      --wb-menu-shadow: 0 0 0 1px #6fc3df;
+      --wb-green: #3ff23f;
+      --wb-amber: #ffd33d;
+      --wb-red: #ff6b6b;
+    }
+
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
       height: 100%;
-      background: var(--bg);
-      color: var(--fg);
-      font-family: var(--font);
+      overflow: hidden;
+      background: var(--wb-bg);
+      color: var(--wb-fg);
+      font-family: var(--wb-font);
       font-size: 13px;
+      user-select: none;
+    }
+
+    .workbench {
+      display: grid;
+      grid-template-rows: 34px 1fr 24px;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Title Bar */
+    .titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: var(--wb-titlebar-bg);
+      border-bottom: 1px solid var(--wb-border);
+      font-size: 12px;
+      gap: 12px;
+    }
+    .titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 160px;
+    }
+    .traffic-lights {
+      display: flex;
+      gap: 6px;
+      margin-right: 6px;
+    }
+    .dot { width: 11px; height: 11px; border-radius: 50%; }
+    .dot-r { background: #ff5f56; }
+    .dot-y { background: #ffbd2e; }
+    .dot-g { background: #27c93f; }
+    .titlebar-center {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--wb-muted);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .baseline-pill {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(0, 120, 212, 0.16);
+      color: var(--wb-accent);
+      border: 1px solid rgba(0, 120, 212, 0.35);
+    }
+    .titlebar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tb-btn {
+      background: transparent;
+      color: var(--wb-fg);
+      border: 1px solid var(--wb-border);
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tb-btn:hover { background: var(--wb-hover); }
+    .tb-btn.active {
+      background: var(--wb-accent);
+      color: #ffffff;
+      border-color: var(--wb-accent);
+    }
+    body.vscode-high-contrast .tb-btn.active { color: #000000; }
+
+    /* Main Area */
+    .main {
+      display: flex;
+      min-height: 0;
+      width: 100%;
+    }
+
+    /* Activity Bar */
+    .activitybar {
+      width: 48px;
+      flex: 0 0 48px;
+      background: var(--wb-activitybar-bg);
+      border-right: 1px solid var(--wb-border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 4px;
+      gap: 2px;
+    }
+    .act-item {
+      position: relative;
+      width: 48px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #858585;
+      cursor: pointer;
+      border-left: 2px solid transparent;
+    }
+    .act-item:hover { color: #ffffff; }
+    .act-item.active {
+      color: #ffffff;
+      border-left-color: #ffffff;
+    }
+    .act-badge {
+      position: absolute;
+      right: 7px;
+      bottom: 7px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 8px;
+      background: var(--wb-accent);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .act-badge.warn { background: var(--wb-amber); color: #111111; }
+    .act-badge.err { background: var(--wb-red); color: #ffffff; }
+
+    /* Side Bar */
+    .sidebar {
+      width: 310px;
+      min-width: 220px;
+      max-width: 520px;
+      flex: 0 0 auto;
+      background: var(--wb-sidebar-bg);
+      border-right: 1px solid var(--wb-border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .sidebar-header {
+      height: 35px;
+      padding: 0 12px 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--wb-muted);
+      flex: 0 0 auto;
+    }
+
+    .view-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 24px;
+      border-top: 1px solid var(--wb-border);
+    }
+    .view-pane.skills-pane { flex: 1 1 70%; min-height: 0; }
+    .view-pane.sets-pane { flex: 0 1 30%; min-height: 110px; }
+    .view-pane.collapsed { flex: 0 0 24px !important; min-height: 24px !important; }
+    .view-pane.collapsed .view-body { display: none; }
+
+    .view-header {
+      height: 24px;
+      padding: 0 6px 0 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .view-header:hover { background: var(--wb-hover); }
+    .view-title {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .view-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .icon-btn {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--wb-fg);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      font-size: 13px;
+    }
+    .icon-btn:hover { background: var(--wb-hover); }
+    .icon-btn.active-filter { color: var(--wb-accent); }
+
+    .filter-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 11px;
+      background: rgba(0, 120, 212, 0.12);
+      color: var(--wb-fg);
+      border-bottom: 1px solid var(--wb-border);
+      flex: 0 0 auto;
+    }
+    .filter-banner button {
+      background: none;
+      border: none;
+      color: var(--wb-accent);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+
+    .view-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 2px 0 8px;
+    }
+
+    /* Tree Items */
+    .tree-row {
+      height: 24px;
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      position: relative;
+      font-size: 13px;
+      line-height: 24px;
+    }
+    .tree-row:hover { background: var(--wb-hover); }
+    .tree-row.selected { background: var(--wb-selected); }
+    .tree-row.group-row { padding-left: 6px; font-weight: 500; }
+    .tree-row.skill-row { padding-left: 22px; }
+    .tree-row.disabled-skill .tree-label { opacity: 0.65; }
+
+    .tree-chev {
+      width: 14px;
+      text-align: center;
+      color: var(--wb-muted);
+      font-size: 10px;
+      flex: 0 0 14px;
+    }
+    .tree-check {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--wb-accent);
+      cursor: pointer;
+      flex: 0 0 14px;
+    }
+    .tree-icon {
+      width: 15px;
+      text-align: center;
+      flex: 0 0 15px;
+      font-size: 12px;
+    }
+    .tree-icon.enabled { color: var(--wb-green); }
+    .tree-icon.disabled { color: var(--wb-muted); }
+    .tree-icon.conflict { color: var(--wb-red); }
+    .tree-icon.group { color: var(--wb-muted); }
+
+    .tree-label {
+      flex: 0 1 auto;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tree-desc {
+      flex: 1 1 auto;
+      font-size: 11px;
+      color: var(--wb-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-left: 4px;
+    }
+    .tree-deco {
+      flex: 0 0 auto;
+      font-size: 11px;
+      font-weight: 700;
+      width: 14px;
+      text-align: center;
+      font-family: var(--wb-mono);
+    }
+    .tree-deco.error { color: var(--wb-red); }
+    .tree-deco.warning { color: var(--wb-amber); }
+    .tree-deco.muted { color: var(--wb-muted); }
+
+    .row-actions {
+      display: none;
+      align-items: center;
+      gap: 2px;
+      margin-left: auto;
+      flex: 0 0 auto;
+      background: var(--wb-sidebar-bg);
+      padding-left: 4px;
+    }
+    .tree-row:hover .row-actions { display: inline-flex; }
+    .tree-row.selected .row-actions { background: var(--wb-selected); }
+    .tree-row:hover .tree-deco { display: none; }
+
+    .welcome-box {
+      padding: 12px 14px;
+      font-size: 12px;
+      color: var(--wb-muted);
       line-height: 1.5;
     }
-    .shell { display: flex; flex-direction: column; height: 100vh; }
-    .topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 8px 16px; background: #323233; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    .welcome-btn {
+      display: block;
+      width: 100%;
+      margin-top: 8px;
+      padding: 6px 10px;
+      background: var(--wb-accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 3px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--fg-strong); font-size: 14px; }
-    .brand-badge {
-      font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px;
-      background: rgba(0, 122, 204, 0.25); border: 1px solid rgba(0, 122, 204, 0.55); color: #75beff;
+    .welcome-btn:hover { background: var(--wb-accent-hover); }
+
+    /* Splitter */
+    .splitter {
+      width: 4px;
+      flex: 0 0 4px;
+      cursor: col-resize;
+      background: transparent;
+      transition: background 120ms ease;
     }
-    .tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .tab-btn {
-      background: transparent; color: var(--fg); border: 1px solid var(--border);
-      border-radius: 4px; padding: 5px 11px; font-size: 12px; font-family: inherit; cursor: pointer;
+    .splitter:hover, .splitter.dragging { background: var(--wb-accent); }
+
+    /* Editor Column */
+    .editor-col {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--wb-bg);
     }
-    .tab-btn:hover { background: var(--surface-hover); color: var(--fg-strong); }
-    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
-    .open-link {
-      color: #75beff; text-decoration: none; font-size: 12px; padding: 5px 10px;
-      border: 1px solid rgba(117, 190, 255, 0.35); border-radius: 4px;
+    .tabbar {
+      height: 35px;
+      background: var(--wb-tabbar-bg);
+      border-bottom: 1px solid var(--wb-border);
+      display: flex;
+      align-items: stretch;
+      overflow-x: auto;
+      flex: 0 0 35px;
     }
-    .open-link:hover { background: rgba(117, 190, 255, 0.12); }
-    .open-link.hidden { display: none; }
-    .main { flex: 1; min-height: 0; position: relative; }
-    .overview { height: 100%; overflow: auto; padding: 24px; max-width: 1120px; margin: 0 auto; }
-    .overview.hidden { display: none; }
-    .hero h1 { margin: 0 0 6px; color: var(--fg-strong); font-size: 22px; }
-    .hero p { margin: 0 0 20px; color: var(--fg-muted); max-width: 820px; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 24px; }
-    .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
-      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    .editor-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 10px 0 12px;
+      min-width: 120px;
+      max-width: 240px;
+      font-size: 12.5px;
+      color: var(--wb-muted);
+      background: var(--wb-tab-inactive-bg);
+      border-right: 1px solid var(--wb-border);
+      border-top: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
     }
-    .card.featured { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0, 122, 204, 0.35); }
-    .card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .card h2 { margin: 0; font-size: 15px; color: var(--fg-strong); }
-    .pill {
-      font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #333336;
-      color: var(--fg); font-family: var(--mono);
+    .editor-tab.active {
+      background: var(--wb-tab-active-bg);
+      color: var(--wb-fg);
+      border-top-color: var(--wb-accent);
     }
-    .pill.current {
-      background: rgba(0, 122, 204, 0.25); border: 1px solid rgba(0, 122, 204, 0.6); color: #75beff;
+    .editor-tab-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1 1 auto;
     }
-    .card p { margin: 0; color: var(--fg); font-size: 12.5px; }
-    .card ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--fg-muted); display: flex; flex-direction: column; gap: 4px; }
-    .card-actions { margin-top: auto; padding-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn-primary {
-      background: var(--accent); color: #fff; border: none; border-radius: 4px;
-      padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none;
+    .editor-tab-close {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      opacity: 0.7;
     }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-secondary {
-      background: transparent; color: var(--fg); border: 1px solid var(--border);
-      border-radius: 4px; padding: 6px 12px; font-size: 12px; cursor: pointer; text-decoration: none;
+    .editor-tab-close:hover { background: var(--wb-hover); opacity: 1; }
+
+    .editor-stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
     }
-    .btn-secondary:hover { background: var(--surface-hover); color: var(--fg-strong); }
-    code { font-family: var(--mono); font-size: 11px; background: #1a1a1c; padding: 1px 4px; border-radius: 3px; color: #9cdcfe; }
-    .stage-frame { width: 100%; height: 100%; border: none; display: block; background: var(--bg); }
-    .stage-frame.hidden { display: none; }
+    .webview-frame {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: none;
+      background: var(--wb-bg);
+    }
+    .webview-frame.active { display: block; }
+    .empty-editor {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: var(--wb-muted);
+      text-align: center;
+      padding: 24px;
+    }
+    .empty-editor h2 { margin: 0; font-size: 16px; color: var(--wb-fg); font-weight: 500; }
+    .empty-editor p { margin: 0; font-size: 12.5px; max-width: 420px; }
+
+    /* Status Bar */
+    .statusbar {
+      height: 24px;
+      background: var(--wb-statusbar-bg);
+      color: var(--wb-statusbar-fg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      font-size: 11.5px;
+      border-top: 1px solid var(--wb-border);
+    }
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-item {
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-family: inherit;
+      font-size: 11.5px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .status-item:hover { background: rgba(255, 255, 255, 0.16); }
+    .status-item.warn-pill {
+      background: rgba(255, 211, 61, 0.22);
+      font-weight: 600;
+    }
+
+    /* QuickPick / Modal Overlay */
+    .qp-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.25);
+      z-index: 900;
+      display: none;
+      justify-content: center;
+      align-items: flex-start;
+      padding-top: 44px;
+    }
+    .qp-backdrop.open { display: flex; }
+    .qp-box {
+      width: min(560px, calc(100vw - 32px));
+      background: var(--wb-menu-bg);
+      border: 1px solid var(--wb-border);
+      border-radius: 6px;
+      box-shadow: var(--wb-menu-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .qp-title {
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--wb-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .qp-input-wrap { padding: 8px; border-bottom: 1px solid var(--wb-border); }
+    .qp-input {
+      width: 100%;
+      padding: 6px 9px;
+      background: var(--wb-input-bg);
+      color: var(--wb-fg);
+      border: 1px solid var(--wb-accent);
+      border-radius: 3px;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    .qp-list { max-height: 320px; overflow-y: auto; }
+    .qp-item {
+      padding: 7px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      cursor: pointer;
+    }
+    .qp-item:hover { background: var(--wb-hover); }
+    .qp-item.active { background: var(--wb-selected); }
+    .qp-item-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .qp-item-desc { font-size: 11.5px; color: var(--wb-muted); }
+    .qp-footer {
+      padding: 8px 12px;
+      border-top: 1px solid var(--wb-border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .qp-btn {
+      padding: 5px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--wb-border);
+      background: transparent;
+      color: var(--wb-fg);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .qp-btn.primary {
+      background: var(--wb-accent);
+      color: #ffffff;
+      border-color: var(--wb-accent);
+    }
+    .qp-btn.danger {
+      background: var(--wb-red);
+      color: #ffffff;
+      border-color: var(--wb-red);
+    }
+
+    /* Context Menu */
+    .ctx-menu {
+      position: fixed;
+      z-index: 950;
+      min-width: 210px;
+      background: var(--wb-menu-bg);
+      border: 1px solid var(--wb-border);
+      border-radius: 5px;
+      box-shadow: var(--wb-menu-shadow);
+      padding: 4px 0;
+      display: none;
+    }
+    .ctx-menu.open { display: block; }
+    .ctx-item {
+      padding: 6px 14px;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ctx-item:hover { background: var(--wb-selected); }
+    .ctx-item.danger { color: var(--wb-red); }
+    .ctx-sep { height: 1px; background: var(--wb-border); margin: 4px 0; }
+
+    /* Toast */
+    .toast-stack {
+      position: fixed;
+      right: 16px;
+      bottom: 34px;
+      z-index: 960;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      min-width: 260px;
+      max-width: 420px;
+      padding: 10px 14px;
+      border-radius: 5px;
+      background: var(--wb-menu-bg);
+      color: var(--wb-fg);
+      border: 1px solid var(--wb-border);
+      box-shadow: var(--wb-menu-shadow);
+      font-size: 12.5px;
+      line-height: 1.4;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .toast-icon { color: var(--wb-accent); font-weight: 700; }
   </style>
 </head>
-<body>
-  <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <span>SkillBase — VS Code UX Roadmap</span>
-        <span class="brand-badge">Proposal A (Current Build) &amp; Proposal D (Long-Term Studio)</span>
+<body class="vscode-dark">
+  <div class="workbench">
+    <!-- Title Bar -->
+    <header class="titlebar">
+      <div class="titlebar-left">
+        <div class="traffic-lights">
+          <span class="dot dot-r"></span>
+          <span class="dot dot-y"></span>
+          <span class="dot dot-g"></span>
+        </div>
+        <span style="font-weight: 600;">SkillBase</span>
       </div>
-      <nav class="tabs" aria-label="Proposal Switcher">
-        <button class="tab-btn active" data-view="overview">Overview</button>
-        <button class="tab-btn" data-view="a">★ Proposal A: Enhanced Native Workbench</button>
-        <button class="tab-btn" data-view="ext-v2">★ Extension v2: Unified [ Learn | Graph | Skills ]</button>
-        <button class="tab-btn" data-view="d">Proposal D: Hybrid Studio (Long-Term)</button>
-        <a id="open-standalone" class="open-link hidden" href="#" target="_blank" rel="noopener">Open Standalone ↗</a>
-      </nav>
+      <div class="titlebar-center">
+        <span id="workspace-title">SkillBase — Visual Studio Code</span>
+        <span class="baseline-pill">1:1 Extension Baseline</span>
+      </div>
+      <div class="titlebar-right">
+        <button class="tb-btn active" data-theme-btn="dark" title="VS Code Dark+">Dark</button>
+        <button class="tb-btn" data-theme-btn="light" title="VS Code Light+">Light</button>
+        <button class="tb-btn" data-theme-btn="hc" title="VS Code High Contrast">HC</button>
+      </div>
     </header>
 
-    <main class="main">
-      <section id="overview" class="overview">
-        <div class="hero">
-          <h1>SkillBase VS Code UX Architecture</h1>
-          <p>
-            Proposal A is the active implementation target for daily native VS Code workflows. Proposal D preserves the same native sidebar foundation and charts the long-term evolution toward an on-demand <strong>SkillBase Studio</strong> dashboard.
-          </p>
+    <!-- Main Workbench -->
+    <div class="main">
+      <!-- Activity Bar -->
+      <nav class="activitybar" aria-label="Activity Bar">
+        <div class="act-item" title="Explorer (mock)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h7l2 2h7v14H4z"/></svg>
+        </div>
+        <div class="act-item" title="Search (mock)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        </div>
+        <div class="act-item active" title="SkillBase">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="act-badge" id="activity-badge" style="display: none;">0</span>
+        </div>
+      </nav>
+
+      <!-- Side Bar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <span>SkillBase</span>
         </div>
 
-        <div class="cards">
-          <article class="card featured">
-            <div class="card-header">
-              <h2>★ Proposal A: Enhanced Native Workbench</h2>
-              <span class="pill current">Shipped</span>
+        <!-- Skills View -->
+        <section class="view-pane skills-pane" id="skills-pane">
+          <div class="view-header" data-toggle-pane="skills-pane">
+            <div class="view-title">
+              <span class="pane-chev">▾</span>
+              <span>Skills</span>
+              <span id="skills-group-hint" style="font-weight: 400; color: var(--wb-muted); text-transform: none; margin-left: 4px;"></span>
             </div>
-            <p>100% native VS Code Sidebar APIs paired with interactive Editor <code>WebviewPanel</code> Inspector &amp; Namespace Guide tabs.</p>
-            <ul>
-              <li>Native <code>TreeItemCheckboxState</code> for 1-click toggles + <code>FileDecorationProvider</code> badges (<code>!</code>, <code>~</code>, <code>S</code>)</li>
-              <li>Secondary <strong>Skill Sets</strong> TreeView with <code>TreeDragAndDropController</code> drag-to-assign</li>
-              <li>Interactive Editor <code>WebviewPanel</code> for Explanations, Raw <code>SKILL.md</code>, Conflict Resolver &amp; clickable Namespace Workflows</li>
-              <li>Native <code>Cmd/Ctrl+F</code> tree find, multi-select <code>QuickPick</code>, and zero sidebar webview overhead</li>
-            </ul>
-            <div class="card-actions">
-              <button class="btn-primary" data-launch="a">Preview Proposal A</button>
-              <a class="btn-secondary" href="./proposal-a-native-inspector/index.html" target="_blank">Open Tab ↗</a>
+            <div class="view-actions" data-stop-prop="true">
+              <button class="icon-btn" id="btn-filter-invocation" title="SkillBase: Filter by Invocation">⫯</button>
+              <button class="icon-btn" id="btn-group-by" title="SkillBase: Group By...">≡</button>
+              <button class="icon-btn" id="btn-attention" title="SkillBase: Show Attention Items (Conflicts & Stale)">⚠</button>
+              <button class="icon-btn" id="btn-refresh" title="SkillBase: Refresh Skills">↻</button>
+              <button class="icon-btn" id="btn-more-actions" title="More Actions...">⋯</button>
             </div>
-          </article>
+          </div>
+          <div class="filter-banner" id="filter-banner" style="display: none;">
+            <span id="filter-banner-text"></span>
+            <button id="btn-reset-filter">Reset</button>
+          </div>
+          <div class="view-body" id="skills-tree"></div>
+        </section>
 
-          <article class="card featured">
-            <div class="card-header">
-              <h2>★ Extension v2: Unified [ Learn | Graph | Skills ]</h2>
-              <span class="pill current">Active Reference</span>
+        <!-- Skill Sets View -->
+        <section class="view-pane sets-pane" id="sets-pane">
+          <div class="view-header" data-toggle-pane="sets-pane">
+            <div class="view-title">
+              <span class="pane-chev">▾</span>
+              <span>Skill Sets</span>
             </div>
-            <p>Unified VS Code <strong>Namespace Guide</strong> (<code>[ Learn | Graph | Skills ]</code>) and aligned <strong>Skill Inspector</strong> powered by <code>/skillbase-setup</code>.</p>
-            <ul>
-              <li><strong>Learn View:</strong> Compact Task Picker, Narrative Coach, and progressive 2-tier S-curve SVG constellation with helper popovers and interactive detours</li>
-              <li><strong>Graph View:</strong> Focus Reflow 5-band semantic map, <code>1-Hop</code> / <code>Full Chain</code> tracing, Pivot Inspector drawer, and Mermaid export</li>
-              <li><strong>Skills Directory:</strong> Scannable grouped cards, instant search, invocation filters, collapsible Suggested Workflow, and inline status toggles</li>
-              <li><strong>Live State Sync:</strong> Persists position via <code>vscode.setState()</code> and updates skill status incrementally via <code>postMessage</code></li>
-            </ul>
-            <div class="card-actions">
-              <button class="btn-primary" data-launch="ext-v2">Preview Extension v2</button>
-              <a class="btn-secondary" href="./extension-v2/index.html" target="_blank">Open Tab ↗</a>
+            <div class="view-actions" data-stop-prop="true">
+              <button class="icon-btn" id="btn-create-set" title="SkillBase: Create Skill Set">+</button>
             </div>
-          </article>
+          </div>
+          <div class="view-body" id="sets-tree"></div>
+        </section>
+      </aside>
 
-          <article class="card">
-            <div class="card-header">
-              <h2>Proposal D: Native Workbench + SkillBase Studio</h2>
-              <span class="pill">Long-Term Shift</span>
-            </div>
-            <p>Keeps Proposal A's native Sidebar foundation and adds one reusable full-editor <strong>SkillBase Studio</strong> tab (<code>Catalog</code>, <code>Workflows &amp; Guides</code>, <code>Health &amp; Conflicts</code>) for 100+ skill management.</p>
-            <ul>
-              <li>Zero startup focus theft: starts on normal code tabs with Proposal A's native sidebar</li>
-              <li>5-facet Catalog filtering, Task Group grouping, and Floating Bulk Action Bar</li>
-              <li>Dedicated Health &amp; Conflicts remediation hub + visual Namespace Workflow cards</li>
-              <li>Full live two-way sync between native Sidebar and Studio</li>
-            </ul>
-            <div class="card-actions">
-              <button class="btn-primary" data-launch="d">Preview Proposal D</button>
-              <a class="btn-secondary" href="./proposal-d-hybrid-studio/index.html" target="_blank">Open Tab ↗</a>
-            </div>
-          </article>
+      <div class="splitter" id="sidebar-splitter" title="Resize Sidebar"></div>
+
+      <!-- Editor Area -->
+      <main class="editor-col">
+        <div class="tabbar" id="editor-tabs"></div>
+        <div class="editor-stage" id="editor-stage">
+          <div class="empty-editor" id="empty-editor">
+            <h2>SkillBase Extension Baseline</h2>
+            <p>Click 📖 on any namespace in the Skills sidebar to open its unified [ Learn | Graph | Skills ] Namespace Guide, or click any skill to open its Skill Inspector.</p>
+          </div>
         </div>
-      </section>
+      </main>
+    </div>
 
-      <iframe id="stage-frame" class="stage-frame hidden" title="UX Proposal Interactive Preview"></iframe>
-    </main>
+    <!-- Status Bar -->
+    <footer class="statusbar">
+      <div class="status-group">
+        <button class="status-item" id="sb-summary" title="Click to filter by invocation">SkillBase: 0/0 active</button>
+        <button class="status-item warn-pill" id="sb-attention" style="display: none;" title="Show Attention Items"></button>
+      </div>
+      <div class="status-group">
+        <button class="status-item" id="sim-conflict" title="Toggle a simulated conflict on grill-with-docs">Sim: Conflict</button>
+        <button class="status-item" id="sim-stale" title="Toggle a simulated stale explanation on to-spec">Sim: Stale</button>
+        <button class="status-item" id="sim-reset" title="Reset baseline workspace state">Reset</button>
+      </div>
+    </footer>
   </div>
 
+  <!-- QuickPick / Modal -->
+  <div class="qp-backdrop" id="qp-backdrop">
+    <div class="qp-box" id="qp-box"></div>
+  </div>
+
+  <!-- Context Menu -->
+  <div class="ctx-menu" id="ctx-menu"></div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script src="./renderers.js"></script>
+  <script src="./workspace-data.js"></script>
   <script>
     (function () {
-      const SOURCES = {
-        a: "./proposal-a-native-inspector/index.html",
-        "ext-v2": "./extension-v2/index.html",
-        d: "./proposal-d-hybrid-studio/index.html",
-      };
-      const overviewEl = document.getElementById("overview");
-      const frameEl = document.getElementById("stage-frame");
-      const openLink = document.getElementById("open-standalone");
-      const tabButtons = document.querySelectorAll(".tab-btn");
+      'use strict';
 
-      function selectView(view) {
-        tabButtons.forEach((btn) => {
-          btn.classList.toggle("active", btn.getAttribute("data-view") === view);
-        });
-        if (view === "overview") {
-          overviewEl.classList.remove("hidden");
-          frameEl.classList.add("hidden");
-          openLink.classList.add("hidden");
-          return;
-        }
-        const src = SOURCES[view];
-        if (!src) return;
-        overviewEl.classList.add("hidden");
-        frameEl.classList.remove("hidden");
-        if (frameEl.getAttribute("src") !== src) {
-          frameEl.setAttribute("src", src);
-        }
-        openLink.setAttribute("href", src);
-        openLink.classList.remove("hidden");
+      const RENDERERS = globalThis.SKILLBASE_RENDERERS;
+      const RAW_DATA = globalThis.SKILLBASE_WORKSPACE_DATA;
+      if (!RENDERERS || !RAW_DATA) {
+        document.getElementById('empty-editor').innerHTML =
+          '<h2>Missing baseline assets</h2><p>Run <code>node scripts/generate-ux-baseline.mjs</code> to build renderers.js and workspace-data.js.</p>';
+        return;
       }
 
-      tabButtons.forEach((btn) => {
-        btn.addEventListener("click", () => selectView(btn.getAttribute("data-view")));
+      const THEME_VARS = {
+        dark: {
+          bodyClass: 'vscode-dark',
+          vars: {
+            '--vscode-editor-background': '#1e1e1e',
+            '--vscode-editor-foreground': '#d4d4d4',
+            '--vscode-sideBar-background': '#252526',
+            '--vscode-editorWidget-background': '#252526',
+            '--vscode-panel-border': '#333333',
+            '--vscode-widget-border': '#454545',
+            '--vscode-descriptionForeground': '#9d9d9d',
+            '--vscode-disabledForeground': '#6e6e6e',
+            '--vscode-textLink-foreground': '#3794ff',
+            '--vscode-button-background': '#0e639c',
+            '--vscode-button-hoverBackground': '#1177bb',
+            '--vscode-button-foreground': '#ffffff',
+            '--vscode-button-secondaryBackground': '#3a3d41',
+            '--vscode-button-secondaryForeground': '#ffffff',
+            '--vscode-input-background': '#3c3c3c',
+            '--vscode-input-border': '#4c4c4c',
+            '--vscode-input-foreground': '#cccccc',
+            '--vscode-list-hoverBackground': '#2a2d2e',
+            '--vscode-badge-background': '#4d4d4d',
+            '--vscode-badge-foreground': '#ffffff',
+            '--vscode-focusBorder': '#007fd4',
+            '--vscode-textCodeBlock-background': 'rgba(255, 255, 255, 0.06)',
+            '--vscode-testing-iconPassed': '#73c991',
+            '--vscode-charts-green': '#89d185',
+            '--vscode-charts-blue': '#75beff',
+            '--vscode-charts-orange': '#d18616',
+            '--vscode-charts-yellow': '#cca700',
+            '--vscode-charts-purple': '#b180d7',
+            '--vscode-charts-red': '#f14c4c',
+            '--vscode-editorWarning-foreground': '#cca700',
+            '--vscode-editorError-foreground': '#f14c4c',
+            '--vscode-font-family': '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif',
+            '--vscode-editor-font-family': '"SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace',
+          },
+        },
+        light: {
+          bodyClass: 'vscode-light',
+          vars: {
+            '--vscode-editor-background': '#ffffff',
+            '--vscode-editor-foreground': '#1f2328',
+            '--vscode-sideBar-background': '#f3f3f3',
+            '--vscode-editorWidget-background': '#f8f8f8',
+            '--vscode-panel-border': '#e1e4e8',
+            '--vscode-widget-border': '#d0d7de',
+            '--vscode-descriptionForeground': '#57606a',
+            '--vscode-disabledForeground': '#8c959f',
+            '--vscode-textLink-foreground': '#0066b8',
+            '--vscode-button-background': '#007acc',
+            '--vscode-button-hoverBackground': '#0062a3',
+            '--vscode-button-foreground': '#ffffff',
+            '--vscode-button-secondaryBackground': '#e8e8e8',
+            '--vscode-button-secondaryForeground': '#1f2328',
+            '--vscode-input-background': '#ffffff',
+            '--vscode-input-border': '#cecece',
+            '--vscode-input-foreground': '#1f2328',
+            '--vscode-list-hoverBackground': '#eaeef2',
+            '--vscode-badge-background': '#d0d7de',
+            '--vscode-badge-foreground': '#1f2328',
+            '--vscode-focusBorder': '#0066b8',
+            '--vscode-textCodeBlock-background': 'rgba(0, 0, 0, 0.04)',
+            '--vscode-testing-iconPassed': '#16825d',
+            '--vscode-charts-green': '#16825d',
+            '--vscode-charts-blue': '#0066b8',
+            '--vscode-charts-orange': '#b86c00',
+            '--vscode-charts-yellow': '#a66f00',
+            '--vscode-charts-purple': '#7c3aed',
+            '--vscode-charts-red': '#c72e0f',
+            '--vscode-editorWarning-foreground': '#b86c00',
+            '--vscode-editorError-foreground': '#c72e0f',
+            '--vscode-font-family': '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif',
+            '--vscode-editor-font-family': '"SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace',
+          },
+        },
+        hc: {
+          bodyClass: 'vscode-high-contrast',
+          vars: {
+            '--vscode-editor-background': '#000000',
+            '--vscode-editor-foreground': '#ffffff',
+            '--vscode-sideBar-background': '#000000',
+            '--vscode-editorWidget-background': '#0a0a0a',
+            '--vscode-panel-border': '#6fc3df',
+            '--vscode-widget-border': '#6fc3df',
+            '--vscode-descriptionForeground': '#d4d4d4',
+            '--vscode-disabledForeground': '#999999',
+            '--vscode-textLink-foreground': '#3794ff',
+            '--vscode-button-background': '#000000',
+            '--vscode-button-hoverBackground': '#1c1c1c',
+            '--vscode-button-foreground': '#ffffff',
+            '--vscode-button-secondaryBackground': '#111111',
+            '--vscode-button-secondaryForeground': '#ffffff',
+            '--vscode-input-background': '#000000',
+            '--vscode-input-border': '#6fc3df',
+            '--vscode-input-foreground': '#ffffff',
+            '--vscode-list-hoverBackground': '#1a1a1a',
+            '--vscode-badge-background': '#000000',
+            '--vscode-badge-foreground': '#ffffff',
+            '--vscode-focusBorder': '#f38518',
+            '--vscode-textCodeBlock-background': '#111111',
+            '--vscode-testing-iconPassed': '#3ff23f',
+            '--vscode-charts-green': '#3ff23f',
+            '--vscode-charts-blue': '#6fc3df',
+            '--vscode-charts-orange': '#ffd33d',
+            '--vscode-charts-yellow': '#ffd33d',
+            '--vscode-charts-purple': '#d2a8ff',
+            '--vscode-charts-red': '#ff6b6b',
+            '--vscode-editorWarning-foreground': '#ffd33d',
+            '--vscode-editorError-foreground': '#ff6b6b',
+            '--vscode-font-family': '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif',
+            '--vscode-editor-font-family': '"SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace',
+          },
+        },
+      };
+
+      const clone = (val) => JSON.parse(JSON.stringify(val));
+
+      const state = {
+        theme: 'dark',
+        groupMode: 'namespace',
+        invocationFilter: 'all',
+        collapsedGroups: new Set(),
+        selectedRowId: null,
+        skills: [],
+        sets: [],
+        guidesByNamespace: {},
+        graphsByNamespace: {},
+        rawMarkdownByKey: {},
+        tabs: [], // { id, kind: 'namespace'|'skill', title, namespace?, scopeId?, skillName?, initialTab?, frameEl }
+        activeTabId: null,
+        webviewStates: new Map(),
+      };
+
+      function initFromBaseline() {
+        state.skills = clone(RAW_DATA.skills);
+        state.guidesByNamespace = clone(RAW_DATA.guidesByNamespace);
+        state.graphsByNamespace = clone(RAW_DATA.graphsByNamespace);
+        state.rawMarkdownByKey = clone(RAW_DATA.rawMarkdownByKey);
+
+        // Seed realistic Skill Sets if workspace has none yet so Skill Sets view is demonstrable
+        if (Array.isArray(RAW_DATA.sets) && RAW_DATA.sets.length > 0) {
+          state.sets = clone(RAW_DATA.sets);
+        } else {
+          const daily = ['grill-with-docs', 'to-spec', 'to-tickets', 'implement-spec', 'code-review', 'pr']
+            .filter((n) => state.skills.some((s) => s.name === n));
+          const debug = ['diagnosing-bugs', 'debugging-and-error-recovery', 'retro']
+            .filter((n) => state.skills.some((s) => s.name === n));
+          state.sets = [];
+          if (daily.length > 0) {
+            state.sets.push({ name: 'Daily Feature Flow', skills: daily });
+          }
+          if (debug.length > 0) {
+            state.sets.push({ name: 'Bug Triage', skills: debug });
+          }
+          syncSkillSetMemberships();
+        }
+      }
+
+      function syncSkillSetMemberships() {
+        const setsBySkill = new Map();
+        for (const setObj of state.sets) {
+          for (const skillName of setObj.skills) {
+            if (!setsBySkill.has(skillName)) {
+              setsBySkill.set(skillName, []);
+            }
+            setsBySkill.get(skillName).push(setObj.name);
+          }
+        }
+        for (const skill of state.skills) {
+          skill.sets = (setsBySkill.get(skill.name) || []).slice().sort((a, b) => a.localeCompare(b));
+        }
+      }
+
+      function matchesFilter(skill) {
+        if (state.invocationFilter === 'all') return true;
+        if (state.invocationFilter === 'user-invocable') {
+          return skill.invocationMode === 'user-only' || skill.invocationMode === 'both';
+        }
+        if (state.invocationFilter === 'model-only') {
+          return skill.invocationMode === 'model-only';
+        }
+        return true;
+      }
+
+      function formatFilterLabel(filter) {
+        if (filter === 'user-invocable') return 'User-invocable';
+        if (filter === 'model-only') return 'Model-only';
+        return 'All';
+      }
+
+      function esc(text) {
+        return String(text ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function showToast(message) {
+        const stack = document.getElementById('toast-stack');
+        const el = document.createElement('div');
+        el.className = 'toast';
+        el.innerHTML = `<span class="toast-icon">ⓘ</span><span>${esc(message)}</span>`;
+        stack.appendChild(el);
+        globalThis.setTimeout(() => {
+          el.remove();
+        }, 3200);
+      }
+
+      function buildThemeCss(themeKey) {
+        const t = THEME_VARS[themeKey] || THEME_VARS.dark;
+        const lines = Object.entries(t.vars).map(([k, v]) => `  ${k}: ${v};`);
+        return `:root {\n${lines.join('\n')}\n}`;
+      }
+
+      function decorateWebviewHtml(rawHtml, panelId) {
+        const nonceMatch = rawHtml.match(/nonce="([^"]+)"/);
+        const nonce = nonceMatch ? nonceMatch[1] : '';
+        const themeCfg = THEME_VARS[state.theme] || THEME_VARS.dark;
+        const initialState = state.webviewStates.get(panelId);
+        const serializedState = JSON.stringify(initialState ?? null).replace(/</g, '\\u003c');
+        const serializedPanelId = JSON.stringify(panelId).replace(/</g, '\\u003c');
+
+        const themeStyle = `<style id="mock-vscode-theme">${buildThemeCss(state.theme)}</style>`;
+        const bridgeScript = `<script${nonce ? ` nonce="${nonce}"` : ''}>
+(function () {
+  var __panelId = ${serializedPanelId};
+  var __state = ${serializedState};
+  globalThis.acquireVsCodeApi = function () {
+    return {
+      postMessage: function (payload) {
+        globalThis.parent.postMessage({ __skillbaseMockFromFrame: __panelId, payload: payload }, '*');
+      },
+      getState: function () {
+        return __state;
+      },
+      setState: function (next) {
+        __state = next;
+        globalThis.parent.postMessage({ __skillbaseMockState: __panelId, state: next }, '*');
+      }
+    };
+  };
+  globalThis.addEventListener('message', function (ev) {
+    var msg = ev.data;
+    if (msg && msg.__skillbaseMockTheme) {
+      var styleEl = document.getElementById('mock-vscode-theme');
+      if (styleEl) styleEl.textContent = msg.css;
+      document.body.classList.remove('vscode-dark', 'vscode-light', 'vscode-high-contrast');
+      document.body.classList.add(msg.bodyClass);
+    }
+  });
+})();
+<\/script>`;
+
+        let out = rawHtml.replace('<body', `<body class="${themeCfg.bodyClass}"`);
+        out = out.replace('</head>', `${themeStyle}\n${bridgeScript}\n</head>`);
+        return out;
+      }
+
+      function getNamespaceDisplayName(namespace) {
+        const guideRes = state.guidesByNamespace[namespace];
+        const graphRes = state.graphsByNamespace[namespace];
+        return guideRes?.guide?.authorDisplayName || graphRes?.graph?.authorDisplayName || namespace;
+      }
+
+      function buildGuideResultForNamespace(namespace) {
+        const base = state.guidesByNamespace[namespace];
+        const nsSkills = state.skills.filter((s) => s.namespace === namespace);
+        if (base) {
+          return {
+            ...base,
+            skills: nsSkills,
+          };
+        }
+        return {
+          namespace,
+          guide: null,
+          skills: nsSkills,
+        };
+      }
+
+      function buildGraphResultForNamespace(namespace) {
+        const base = state.graphsByNamespace[namespace];
+        const nsSkills = state.skills.filter((s) => s.namespace === namespace);
+        if (!base) {
+          return {
+            namespace,
+            status: 'missing',
+            sourceHash: '',
+            graphsPath: '',
+            graph: null,
+            skills: nsSkills,
+          };
+        }
+        return {
+          ...base,
+          skills: nsSkills,
+        };
+      }
+
+      function makeNonce() {
+        return `mocknonce${Math.random().toString(36).slice(2, 12)}`;
+      }
+
+      function renderPanelHtml(tab) {
+        const nonce = makeNonce();
+        if (tab.kind === 'namespace') {
+          const guideResult = buildGuideResultForNamespace(tab.namespace);
+          const graphResult = buildGraphResultForNamespace(tab.namespace);
+          const raw = RENDERERS.renderNamespaceGuideHtml({
+            guideResult,
+            graphResult,
+            allSkills: state.skills,
+            invocationFilter: state.invocationFilter,
+            nonce,
+          });
+          return decorateWebviewHtml(raw, tab.id);
+        }
+        const skill = state.skills.find((s) => s.scopeId === tab.scopeId && s.name === tab.skillName);
+        if (!skill) {
+          return decorateWebviewHtml('<!doctype html><html><body><p>Skill deleted.</p></body></html>', tab.id);
+        }
+        const key = `${skill.scopeId}:${skill.name}`;
+        const rawMarkdown = state.rawMarkdownByKey[key] || `# ${skill.name}`;
+        const graph = skill.namespace ? state.graphsByNamespace[skill.namespace]?.graph : null;
+        const graphNode = graph?.nodes?.find((n) => n.id === skill.name);
+        const raw = RENDERERS.renderSkillInspectorHtml({
+          skill,
+          rawMarkdown,
+          shadowsLowerScopes: [],
+          role: graphNode?.role || null,
+          nonce,
+        });
+        return decorateWebviewHtml(raw, tab.id);
+      }
+
+      function openNamespaceGuide(namespace) {
+        const id = `namespace:${namespace}`;
+        let tab = state.tabs.find((t) => t.id === id);
+        if (!tab) {
+          const displayName = getNamespaceDisplayName(namespace);
+          const frame = document.createElement('iframe');
+          frame.className = 'webview-frame';
+          frame.setAttribute('title', `Namespace Guide: ${displayName}`);
+          document.getElementById('editor-stage').appendChild(frame);
+          tab = {
+            id,
+            kind: 'namespace',
+            title: `📖 ${displayName}`,
+            namespace,
+            frameEl: frame,
+          };
+          frame.srcdoc = renderPanelHtml(tab);
+          state.tabs.push(tab);
+        }
+        activateTab(id);
+      }
+
+      function openSkillInspector(scopeId, skillName, initialTab = 'explanation') {
+        const id = `skill:${scopeId}:${skillName}`;
+        let tab = state.tabs.find((t) => t.id === id);
+        if (!tab) {
+          const frame = document.createElement('iframe');
+          frame.className = 'webview-frame';
+          frame.setAttribute('title', `Skill Inspector: ${skillName}`);
+          document.getElementById('editor-stage').appendChild(frame);
+          tab = {
+            id,
+            kind: 'skill',
+            title: `📄 ${skillName}`,
+            scopeId,
+            skillName,
+            initialTab,
+            frameEl: frame,
+          };
+          frame.srcdoc = renderPanelHtml(tab);
+          state.tabs.push(tab);
+        } else if (tab.initialTab !== initialTab) {
+          tab.initialTab = initialTab;
+          state.webviewStates.set(id, { activeTab: initialTab });
+          tab.frameEl.srcdoc = renderPanelHtml(tab);
+        }
+        activateTab(id);
+      }
+
+      function activateTab(tabId) {
+        state.activeTabId = tabId;
+        for (const t of state.tabs) {
+          t.frameEl.classList.toggle('active', t.id === tabId);
+        }
+        document.getElementById('empty-editor').style.display = state.tabs.length > 0 ? 'none' : 'flex';
+        renderTabs();
+      }
+
+      function closeTab(tabId) {
+        const idx = state.tabs.findIndex((t) => t.id === tabId);
+        if (idx === -1) return;
+        const [removed] = state.tabs.splice(idx, 1);
+        removed.frameEl.remove();
+        if (state.activeTabId === tabId) {
+          const next = state.tabs[idx] || state.tabs[idx - 1] || null;
+          state.activeTabId = next ? next.id : null;
+        }
+        activateTab(state.activeTabId);
+      }
+
+      function renderTabs() {
+        const container = document.getElementById('editor-tabs');
+        container.innerHTML = state.tabs
+          .map(
+            (t) =>
+              `<div class="editor-tab${t.id === state.activeTabId ? ' active' : ''}" data-tab-id="${esc(t.id)}">` +
+              `<span class="editor-tab-title">${esc(t.title)}</span>` +
+              `<button class="editor-tab-close" data-close-tab="${esc(t.id)}" title="Close">×</button>` +
+              `</div>`,
+          )
+          .join('');
+      }
+
+      /**
+       * Mirrors Ticket #20 live incremental status sync:
+       * Sends `skillsStatusUpdated` postMessage to open Namespace Guide tabs
+       * WITHOUT replacing srcdoc (preserving Learn step and Graph camera/zoom).
+       */
+      function broadcastStatusSync(affectedNamespaces, affectedSkillKeys, fullMetadataReload = false) {
+        for (const tab of state.tabs) {
+          if (tab.kind === 'namespace') {
+            if (affectedNamespaces && !affectedNamespaces.has(tab.namespace)) continue;
+            if (fullMetadataReload) {
+              tab.frameEl.srcdoc = renderPanelHtml(tab);
+            } else {
+              const nsSkills = state.skills
+                .filter((s) => s.namespace === tab.namespace)
+                .map((s) => ({
+                  name: s.name,
+                  scopeId: s.scopeId,
+                  scopeKind: s.scopeKind,
+                  scopeLabel: s.scopeLabel,
+                  status: s.status,
+                  sets: s.sets,
+                }));
+              const enabledCount = nsSkills.filter((s) => s.status === 'enabled').length;
+              tab.frameEl.contentWindow?.postMessage(
+                {
+                  type: 'skillsStatusUpdated',
+                  namespace: tab.namespace,
+                  enabledCount,
+                  totalCount: nsSkills.length,
+                  skills: nsSkills,
+                },
+                '*',
+              );
+            }
+          } else if (tab.kind === 'skill') {
+            const key = `${tab.scopeId}:${tab.skillName}`;
+            if (!affectedSkillKeys || affectedSkillKeys.has(key) || fullMetadataReload) {
+              const exists = state.skills.some((s) => s.scopeId === tab.scopeId && s.name === tab.skillName);
+              if (!exists) {
+                closeTab(tab.id);
+              } else {
+                tab.frameEl.srcdoc = renderPanelHtml(tab);
+              }
+            }
+          }
+        }
+      }
+
+      function toggleSkillStatus(scopeId, skillName, explicitNextStatus) {
+        const skill = state.skills.find((s) => s.scopeId === scopeId && s.name === skillName);
+        if (!skill) return;
+        if (skill.status === 'conflict' && !explicitNextStatus) {
+          openResolveConflictQuickPick(skill);
+          return;
+        }
+        skill.status = explicitNextStatus || (skill.status === 'enabled' ? 'disabled' : 'enabled');
+        renderSidebarAndStatus();
+        const nsSet = skill.namespace ? new Set([skill.namespace]) : null;
+        broadcastStatusSync(nsSet, new Set([`${skill.scopeId}:${skill.name}`]), false);
+      }
+
+      function setGroupSkillsStatus(skillsList, targetStatus) {
+        const affectedNs = new Set();
+        const affectedKeys = new Set();
+        let changed = 0;
+        let skippedConflicts = 0;
+        for (const s of skillsList) {
+          if (s.status === 'conflict') {
+            skippedConflicts++;
+            continue;
+          }
+          if (s.status !== targetStatus) {
+            s.status = targetStatus;
+            changed++;
+            if (s.namespace) affectedNs.add(s.namespace);
+            affectedKeys.add(`${s.scopeId}:${s.name}`);
+          }
+        }
+        renderSidebarAndStatus();
+        if (changed > 0) {
+          broadcastStatusSync(affectedNs, affectedKeys, false);
+        }
+        const suffix = skippedConflicts > 0 ? ` (${skippedConflicts} conflict skipped)` : '';
+        showToast(`${targetStatus === 'enabled' ? 'Enabled' : 'Disabled'} ${changed} skill(s)${suffix}.`);
+      }
+
+      function deleteSkills(skillsToDelete) {
+        const keySet = new Set(skillsToDelete.map((s) => `${s.scopeId}:${s.name}`));
+        const nsSet = new Set(skillsToDelete.map((s) => s.namespace).filter(Boolean));
+        state.skills = state.skills.filter((s) => !keySet.has(`${s.scopeId}:${s.name}`));
+        for (const setObj of state.sets) {
+          setObj.skills = setObj.skills.filter((name) => state.skills.some((s) => s.name === name));
+        }
+        syncSkillSetMemberships();
+        renderSidebarAndStatus();
+        broadcastStatusSync(nsSet, keySet, true);
+        showToast(`Deleted ${skillsToDelete.length} skill(s) from mock workspace.`);
+      }
+
+      function buildSidebarGroups() {
+        const visible = state.skills.filter(matchesFilter);
+        const groups = new Map();
+        for (const skill of visible) {
+          if (state.groupMode === 'namespace') {
+            const key = skill.namespace || 'unassigned';
+            const label = skill.namespace ? getNamespaceDisplayName(skill.namespace) : key;
+            if (!groups.has(key)) groups.set(key, { groupType: 'namespace', groupKey: key, label, skills: [] });
+            groups.get(key).skills.push(skill);
+          } else if (state.groupMode === 'scope') {
+            const key = skill.scopeId;
+            const label = skill.scopeLabel;
+            if (!groups.has(key)) groups.set(key, { groupType: 'scope', groupKey: key, label, skills: [] });
+            groups.get(key).skills.push(skill);
+          } else {
+            const membership = skill.sets.length > 0 ? skill.sets : ['(no set)'];
+            for (const setName of membership) {
+              if (!groups.has(setName)) {
+                groups.set(setName, { groupType: 'set', groupKey: setName, label: setName, skills: [] });
+              }
+              groups.get(setName).skills.push(skill);
+            }
+          }
+        }
+        const sorted = [...groups.values()].sort((a, b) => {
+          const aSentinel = a.groupKey === 'unassigned' || a.groupKey === '(no set)';
+          const bSentinel = b.groupKey === 'unassigned' || b.groupKey === '(no set)';
+          if (aSentinel !== bSentinel) return aSentinel ? 1 : -1;
+          return a.label.localeCompare(b.label);
+        });
+        for (const g of sorted) {
+          g.skills.sort((a, b) => a.name.localeCompare(b.name));
+        }
+        return sorted;
+      }
+
+      function getSkillDecoration(skill) {
+        if (skill.status === 'conflict') {
+          return { badge: '!', cls: 'error', title: 'Conflict: present in both active and disabled directories' };
+        }
+        if (skill.explanationStatus === 'stale') {
+          return { badge: '~', cls: 'warning', title: `Stale explanation — run /skillbase-setup ${skill.name}` };
+        }
+        if (skill.shadowedBy) {
+          return { badge: 'S', cls: 'muted', title: `Shadowed by ${skill.shadowedBy.shadowedByScopeLabel}` };
+        }
+        return null;
+      }
+
+      function buildSkillDescription(skill) {
+        const parts = [skill.scopeLabel];
+        if (skill.invocationMode !== 'both') parts.push(skill.invocationMode);
+        if (skill.sets.length > 0) parts.push(`sets: ${skill.sets.join(', ')}`);
+        if (skill.shadowedBy) parts.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
+        if (skill.explanationStatus === 'stale') parts.push('stale');
+        else if (skill.explanationStatus === 'missing') parts.push('no explanation');
+        if (skill.status === 'conflict') parts.push('CONFLICT');
+        return parts.join(' • ');
+      }
+
+      function renderSkillsTree() {
+        const container = document.getElementById('skills-tree');
+        const filterBanner = document.getElementById('filter-banner');
+        const filterText = document.getElementById('filter-banner-text');
+        const groupHint = document.getElementById('skills-group-hint');
+
+        groupHint.textContent = `(${state.groupMode})`;
+        document.getElementById('btn-filter-invocation').classList.toggle('active-filter', state.invocationFilter !== 'all');
+
+        if (state.invocationFilter !== 'all') {
+          filterBanner.style.display = 'flex';
+          filterText.textContent = `Filter: ${formatFilterLabel(state.invocationFilter)}`;
+        } else {
+          filterBanner.style.display = 'none';
+        }
+
+        const groups = buildSidebarGroups();
+        if (groups.length === 0) {
+          container.innerHTML =
+            '<div class="welcome-box">No skills match the current filter.' +
+            '<button class="welcome-btn" id="welcome-reset-filter">Reset Invocation Filter</button></div>';
+          const resetBtn = document.getElementById('welcome-reset-filter');
+          if (resetBtn) {
+            resetBtn.addEventListener('click', () => {
+              state.invocationFilter = 'all';
+              renderSidebarAndStatus();
+            });
+          }
+          return;
+        }
+
+        const rows = [];
+        for (const g of groups) {
+          const gId = `group:${g.groupType}:${g.groupKey}`;
+          const collapsed = state.collapsedGroups.has(gId);
+          const enabledCount = g.skills.filter((s) => s.status === 'enabled').length;
+          const conflictCount = g.skills.filter((s) => s.status === 'conflict').length;
+          const desc = `${enabledCount}/${g.skills.length} active${conflictCount > 0 ? ` • ${conflictCount} conflict` : ''}`;
+          const icon = g.groupType === 'namespace' ? '⊞' : g.groupType === 'set' ? '◫' : '▤';
+          const isRealNs = g.groupType === 'namespace' && g.groupKey !== 'unassigned';
+          const canToggleGroup = g.groupType === 'namespace' || (g.groupType === 'set' && g.groupKey !== '(no set)');
+
+          rows.push(
+            `<div class="tree-row group-row" data-group-id="${esc(gId)}" data-group-type="${esc(g.groupType)}" data-group-key="${esc(g.groupKey)}">` +
+              `<span class="tree-chev">${collapsed ? '▸' : '▾'}</span>` +
+              `<span class="tree-icon group">${icon}</span>` +
+              `<span class="tree-label">${esc(g.label)}</span>` +
+              `<span class="tree-desc">${esc(desc)}</span>` +
+              `<span class="row-actions" data-stop-prop="true">` +
+                (isRealNs ? `<button class="icon-btn" data-open-guide="${esc(g.groupKey)}" title="View Namespace Guide">📖</button>` : '') +
+                (canToggleGroup ? `<button class="icon-btn" data-enable-group="${esc(gId)}" title="Enable All in Group">✓</button>` : '') +
+                (canToggleGroup ? `<button class="icon-btn" data-disable-group="${esc(gId)}" title="Disable All in Group">⊘</button>` : '') +
+              `</span>` +
+            `</div>`,
+          );
+
+          if (!collapsed) {
+            for (const s of g.skills) {
+              const rowId = `skill:${s.scopeId}:${s.name}`;
+              const deco = getSkillDecoration(s);
+              const iconChar = s.status === 'enabled' ? '✓' : s.status === 'disabled' ? '○' : '⚠';
+              const tooltip = `${s.namespace || 'unassigned'}/${s.name} [${s.status}] — ${s.explanation?.summary || s.description || 'No explanation'}`;
+              rows.push(
+                `<div class="tree-row skill-row${s.status === 'disabled' ? ' disabled-skill' : ''}${state.selectedRowId === rowId ? ' selected' : ''}" ` +
+                  `data-skill-scope="${esc(s.scopeId)}" data-skill-name="${esc(s.name)}" data-row-id="${esc(rowId)}" title="${esc(tooltip)}">` +
+                  `<input type="checkbox" class="tree-check" data-check-scope="${esc(s.scopeId)}" data-check-name="${esc(s.name)}" ${s.status === 'enabled' ? 'checked' : ''} />` +
+                  `<span class="tree-icon ${esc(s.status)}">${iconChar}</span>` +
+                  `<span class="tree-label">${esc(s.name)}</span>` +
+                  `<span class="tree-desc">${esc(buildSkillDescription(s))}</span>` +
+                  (deco ? `<span class="tree-deco ${deco.cls}" title="${esc(deco.title)}">${deco.badge}</span>` : '') +
+                  `<span class="row-actions" data-stop-prop="true">` +
+                    (s.status === 'conflict' ? `<button class="icon-btn" data-resolve-scope="${esc(s.scopeId)}" data-resolve-name="${esc(s.name)}" title="Resolve Conflict">⚠</button>` : '') +
+                    `<button class="icon-btn" data-raw-scope="${esc(s.scopeId)}" data-raw-name="${esc(s.name)}" title="Open Raw SKILL.md">&lt;/&gt;</button>` +
+                  `</span>` +
+                `</div>`,
+              );
+            }
+          }
+        }
+        container.innerHTML = rows.join('');
+      }
+
+      function renderSetsTree() {
+        const container = document.getElementById('sets-tree');
+        if (state.sets.length === 0) {
+          container.innerHTML =
+            '<div class="welcome-box">No skill sets defined yet. Create a set to group skills across namespaces.' +
+            '<button class="welcome-btn" id="welcome-create-set">Create Skill Set</button></div>';
+          const btn = document.getElementById('welcome-create-set');
+          if (btn) btn.addEventListener('click', openCreateSetModal);
+          return;
+        }
+        const rows = [];
+        for (const setObj of state.sets) {
+          const members = state.skills.filter((s) => setObj.skills.includes(s.name));
+          const enabled = members.filter((s) => s.status === 'enabled').length;
+          const setKey = `setview:${setObj.name}`;
+          const collapsed = state.collapsedGroups.has(setKey);
+          rows.push(
+            `<div class="tree-row group-row" data-set-group="${esc(setObj.name)}" data-group-id="${esc(setKey)}">` +
+              `<span class="tree-chev">${collapsed ? '▸' : '▾'}</span>` +
+              `<span class="tree-icon group">◫</span>` +
+              `<span class="tree-label">${esc(setObj.name)}</span>` +
+              `<span class="tree-desc">${enabled}/${members.length} active</span>` +
+              `<span class="row-actions" data-stop-prop="true">` +
+                `<button class="icon-btn" data-enable-set="${esc(setObj.name)}" title="Enable All in Set">✓</button>` +
+                `<button class="icon-btn" data-disable-set="${esc(setObj.name)}" title="Disable All in Set">⊘</button>` +
+                `<button class="icon-btn" data-delete-set="${esc(setObj.name)}" title="Delete Skill Set (Keep Files)">×</button>` +
+              `</span>` +
+            `</div>`,
+          );
+          if (!collapsed) {
+            for (const s of members) {
+              const iconChar = s.status === 'enabled' ? '✓' : s.status === 'disabled' ? '○' : '⚠';
+              rows.push(
+                `<div class="tree-row skill-row${s.status === 'disabled' ? ' disabled-skill' : ''}" data-skill-scope="${esc(s.scopeId)}" data-skill-name="${esc(s.name)}">` +
+                  `<input type="checkbox" class="tree-check" data-check-scope="${esc(s.scopeId)}" data-check-name="${esc(s.name)}" ${s.status === 'enabled' ? 'checked' : ''} />` +
+                  `<span class="tree-icon ${esc(s.status)}">${iconChar}</span>` +
+                  `<span class="tree-label">${esc(s.name)}</span>` +
+                  `<span class="tree-desc">${esc(s.namespace || 'unassigned')}</span>` +
+                `</div>`,
+              );
+            }
+          }
+        }
+        container.innerHTML = rows.join('');
+      }
+
+      function renderStatusBar() {
+        const enabled = state.skills.filter((s) => s.status === 'enabled').length;
+        const conflicts = state.skills.filter((s) => s.status === 'conflict').length;
+        const stale = state.skills.filter((s) => s.explanationStatus === 'stale').length;
+        const attention = conflicts + stale;
+
+        const filterSuffix = state.invocationFilter !== 'all' ? ` • ${formatFilterLabel(state.invocationFilter)}` : '';
+        document.getElementById('sb-summary').textContent = `SkillBase: ${enabled}/${state.skills.length} active${filterSuffix}`;
+
+        const sbAtt = document.getElementById('sb-attention');
+        const badge = document.getElementById('activity-badge');
+        if (attention > 0) {
+          sbAtt.style.display = 'inline-flex';
+          sbAtt.textContent = `⚠ ${attention} attention (${conflicts} conflict, ${stale} stale)`;
+          badge.style.display = 'flex';
+          badge.textContent = String(attention);
+          badge.className = `act-badge ${conflicts > 0 ? 'err' : 'warn'}`;
+        } else {
+          sbAtt.style.display = 'none';
+          badge.style.display = 'none';
+        }
+      }
+
+      function renderSidebarAndStatus() {
+        renderSkillsTree();
+        renderSetsTree();
+        renderStatusBar();
+      }
+
+      /* QuickPick & Modals */
+      function closeQuickPick() {
+        document.getElementById('qp-backdrop').classList.remove('open');
+      }
+
+      function openQuickPick(title, items, onPick) {
+        const box = document.getElementById('qp-box');
+        box.innerHTML =
+          `<div class="qp-title"><span>${esc(title)}</span><button class="icon-btn" id="qp-close">×</button></div>` +
+          `<div class="qp-input-wrap"><input class="qp-input" id="qp-filter" placeholder="Type to filter..." /></div>` +
+          `<div class="qp-list" id="qp-list"></div>`;
+        document.getElementById('qp-close').addEventListener('click', closeQuickPick);
+        const input = document.getElementById('qp-filter');
+        const list = document.getElementById('qp-list');
+
+        function renderList(q) {
+          const ql = q.trim().toLowerCase();
+          const filtered = items.filter(
+            (it) => !ql || it.label.toLowerCase().includes(ql) || (it.description || '').toLowerCase().includes(ql),
+          );
+          if (filtered.length === 0) {
+            list.innerHTML = '<div class="qp-item"><span class="qp-item-desc">No matching items</span></div>';
+            return;
+          }
+          list.innerHTML = filtered
+            .map(
+              (it, idx) =>
+                `<div class="qp-item${it.active ? ' active' : ''}" data-qp-idx="${idx}">` +
+                  `<div class="qp-item-top"><span>${esc(it.label)}</span><span class="qp-item-desc">${esc(it.right || '')}</span></div>` +
+                  (it.description ? `<div class="qp-item-desc">${esc(it.description)}</div>` : '') +
+                `</div>`,
+            )
+            .join('');
+          list.querySelectorAll('.qp-item[data-qp-idx]').forEach((el) => {
+            el.addEventListener('click', () => {
+              const picked = filtered[Number(el.getAttribute('data-qp-idx'))];
+              closeQuickPick();
+              onPick(picked);
+            });
+          });
+        }
+
+        renderList('');
+        input.addEventListener('input', () => renderList(input.value));
+        document.getElementById('qp-backdrop').classList.add('open');
+        input.focus();
+      }
+
+      function openConfirmModal(title, message, confirmLabel, danger, onConfirm) {
+        const box = document.getElementById('qp-box');
+        box.innerHTML =
+          `<div class="qp-title"><span>${esc(title)}</span><button class="icon-btn" id="qp-close">×</button></div>` +
+          `<div style="padding: 14px; font-size: 13px; line-height: 1.5;">${esc(message)}</div>` +
+          `<div class="qp-footer">` +
+            `<button class="qp-btn" id="qp-cancel">Cancel</button>` +
+            `<button class="qp-btn ${danger ? 'danger' : 'primary'}" id="qp-ok">${esc(confirmLabel)}</button>` +
+          `</div>`;
+        document.getElementById('qp-close').addEventListener('click', closeQuickPick);
+        document.getElementById('qp-cancel').addEventListener('click', closeQuickPick);
+        document.getElementById('qp-ok').addEventListener('click', () => {
+          closeQuickPick();
+          onConfirm();
+        });
+        document.getElementById('qp-backdrop').classList.add('open');
+      }
+
+      function openCreateSetModal() {
+        const box = document.getElementById('qp-box');
+        box.innerHTML =
+          `<div class="qp-title"><span>Create Skill Set</span><button class="icon-btn" id="qp-close">×</button></div>` +
+          `<div class="qp-input-wrap"><input class="qp-input" id="new-set-name" placeholder="e.g. Frontend Polish" /></div>` +
+          `<div class="qp-footer"><button class="qp-btn" id="qp-cancel">Cancel</button><button class="qp-btn primary" id="qp-ok">Create</button></div>`;
+        document.getElementById('qp-close').addEventListener('click', closeQuickPick);
+        document.getElementById('qp-cancel').addEventListener('click', closeQuickPick);
+        const input = document.getElementById('new-set-name');
+        const submit = () => {
+          const name = input.value.trim();
+          if (!name) return;
+          if (state.sets.some((s) => s.name === name)) {
+            showToast(`Skill set "${name}" already exists.`);
+            return;
+          }
+          state.sets.push({ name, skills: [] });
+          closeQuickPick();
+          renderSidebarAndStatus();
+          showToast(`Created skill set "${name}".`);
+        };
+        document.getElementById('qp-ok').addEventListener('click', submit);
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submit();
+        });
+        document.getElementById('qp-backdrop').classList.add('open');
+        input.focus();
+      }
+
+      function openResolveConflictQuickPick(skill) {
+        openQuickPick(
+          `Resolve Conflict: ${skill.name}`,
+          [
+            { id: 'enabled', label: 'Keep Active Copy (Enabled)', description: 'Discard disabled copy and keep the skill enabled.' },
+            { id: 'disabled', label: 'Keep Disabled Copy (Disabled)', description: 'Discard active copy and keep the skill disabled.' },
+            { id: 'inspect', label: 'Open in Skill Inspector', description: 'Inspect explanation and raw SKILL.md first.' },
+          ],
+          (pick) => {
+            if (pick.id === 'inspect') {
+              openSkillInspector(skill.scopeId, skill.name, 'explanation');
+            } else {
+              toggleSkillStatus(skill.scopeId, skill.name, pick.id);
+              showToast(`Resolved conflict for ${skill.name} (${pick.id}).`);
+            }
+          },
+        );
+      }
+
+      function openAttentionQuickPick() {
+        const items = [];
+        for (const s of state.skills) {
+          if (s.status === 'conflict') {
+            items.push({
+              kind: 'conflict',
+              skill: s,
+              label: `⚠ Conflict: ${s.name}`,
+              right: s.scopeLabel,
+              description: 'Present in both active and disabled directories — click to resolve.',
+            });
+          } else if (s.explanationStatus === 'stale') {
+            items.push({
+              kind: 'stale',
+              skill: s,
+              label: `~ Stale Explanation: ${s.name}`,
+              right: s.scopeLabel,
+              description: `Run /skillbase-setup ${s.name} to refresh.`,
+            });
+          }
+        }
+        if (items.length === 0) {
+          showToast('No conflicts or stale explanations found.');
+          return;
+        }
+        openQuickPick('Attention Items (Conflicts & Stale)', items, (pick) => {
+          if (pick.kind === 'conflict') {
+            openResolveConflictQuickPick(pick.skill);
+          } else {
+            openSkillInspector(pick.skill.scopeId, pick.skill.name, 'explanation');
+          }
+        });
+      }
+
+      /* Context Menu */
+      function closeContextMenu() {
+        document.getElementById('ctx-menu').classList.remove('open');
+      }
+
+      function openContextMenu(x, y, entries) {
+        const menu = document.getElementById('ctx-menu');
+        menu.innerHTML = entries
+          .map((e, i) =>
+            e.sep
+              ? '<div class="ctx-sep"></div>'
+              : `<div class="ctx-item${e.danger ? ' danger' : ''}" data-ctx-idx="${i}"><span>${esc(e.label)}</span></div>`,
+          )
+          .join('');
+        menu.style.left = `${Math.min(x, globalThis.innerWidth - 230)}px`;
+        menu.style.top = `${Math.min(y, globalThis.innerHeight - 260)}px`;
+        menu.classList.add('open');
+        menu.querySelectorAll('.ctx-item[data-ctx-idx]').forEach((el) => {
+          el.addEventListener('click', () => {
+            const entry = entries[Number(el.getAttribute('data-ctx-idx'))];
+            closeContextMenu();
+            if (entry && entry.action) entry.action();
+          });
+        });
+      }
+
+      /* Theme Switching */
+      function applyTheme(themeKey) {
+        state.theme = themeKey;
+        const cfg = THEME_VARS[themeKey] || THEME_VARS.dark;
+        document.body.classList.remove('vscode-dark', 'vscode-light', 'vscode-high-contrast');
+        document.body.classList.add(cfg.bodyClass);
+        document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-theme-btn') === themeKey);
+        });
+        const css = buildThemeCss(themeKey);
+        for (const tab of state.tabs) {
+          tab.frameEl.contentWindow?.postMessage(
+            { __skillbaseMockTheme: true, css, bodyClass: cfg.bodyClass },
+            '*',
+          );
+        }
+      }
+
+      /* Wire Up Events */
+      document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => applyTheme(btn.getAttribute('data-theme-btn')));
       });
-      document.querySelectorAll("[data-launch]").forEach((btn) => {
-        btn.addEventListener("click", () => selectView(btn.getAttribute("data-launch")));
+
+      document.querySelectorAll('[data-toggle-pane]').forEach((header) => {
+        header.addEventListener('click', (e) => {
+          if (e.target.closest('[data-stop-prop]')) return;
+          const pane = document.getElementById(header.getAttribute('data-toggle-pane'));
+          pane.classList.toggle('collapsed');
+          header.querySelector('.pane-chev').textContent = pane.classList.contains('collapsed') ? '▸' : '▾';
+        });
       });
+
+      document.getElementById('btn-filter-invocation').addEventListener('click', () => {
+        openQuickPick(
+          'Filter Skills by Invocation Mode',
+          [
+            { id: 'all', label: 'All Skills', description: 'Show user-invocable and model-only skills.', active: state.invocationFilter === 'all' },
+            { id: 'user-invocable', label: 'User-invocable Only', description: 'Show skills you can invoke directly via slash command.', active: state.invocationFilter === 'user-invocable' },
+            { id: 'model-only', label: 'Model-only (Internal)', description: 'Show internal skills invoked automatically by the model.', active: state.invocationFilter === 'model-only' },
+          ],
+          (pick) => {
+            state.invocationFilter = pick.id;
+            renderSidebarAndStatus();
+          },
+        );
+      });
+      document.getElementById('sb-summary').addEventListener('click', () => {
+        document.getElementById('btn-filter-invocation').click();
+      });
+      document.getElementById('btn-reset-filter').addEventListener('click', () => {
+        state.invocationFilter = 'all';
+        renderSidebarAndStatus();
+      });
+
+      document.getElementById('btn-group-by').addEventListener('click', () => {
+        openQuickPick(
+          'Group Skills By',
+          [
+            { id: 'namespace', label: 'Namespace', description: 'Group by author / repository namespace.', active: state.groupMode === 'namespace' },
+            { id: 'set', label: 'Skill Set', description: 'Group by custom skill sets.', active: state.groupMode === 'set' },
+            { id: 'scope', label: 'Scope', description: 'Group by workspace vs global scope.', active: state.groupMode === 'scope' },
+          ],
+          (pick) => {
+            state.groupMode = pick.id;
+            renderSidebarAndStatus();
+          },
+        );
+      });
+
+      document.getElementById('btn-attention').addEventListener('click', openAttentionQuickPick);
+      document.getElementById('sb-attention').addEventListener('click', openAttentionQuickPick);
+      document.getElementById('btn-refresh').addEventListener('click', () => {
+        renderSidebarAndStatus();
+        broadcastStatusSync(null, null, false);
+        showToast('Refreshed SkillBase workspace snapshot.');
+      });
+      document.getElementById('btn-more-actions').addEventListener('click', (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        openContextMenu(rect.left - 160, rect.bottom + 4, [
+          {
+            label: 'Install / Update Companion Skill (/skillbase-setup)',
+            action: () => showToast('Companion skill skillbase-setup v1.0.0 is up to date (~/.agents/skills/skillbase-setup/SKILL.md).'),
+          },
+        ]);
+      });
+      document.getElementById('btn-create-set').addEventListener('click', openCreateSetModal);
+
+      /* Sidebar Click & Context Delegation */
+      document.getElementById('skills-tree').addEventListener('click', (e) => {
+        const target = e.target;
+        if (target.matches('input.tree-check')) {
+          e.stopPropagation();
+          toggleSkillStatus(target.getAttribute('data-check-scope'), target.getAttribute('data-check-name'));
+          return;
+        }
+        const openGuideBtn = target.closest('[data-open-guide]');
+        if (openGuideBtn) {
+          e.stopPropagation();
+          openNamespaceGuide(openGuideBtn.getAttribute('data-open-guide'));
+          return;
+        }
+        const enableGrpBtn = target.closest('[data-enable-group]');
+        if (enableGrpBtn) {
+          e.stopPropagation();
+          const gid = enableGrpBtn.getAttribute('data-enable-group');
+          const grp = buildSidebarGroups().find((g) => `group:${g.groupType}:${g.groupKey}` === gid);
+          if (grp) setGroupSkillsStatus(grp.skills, 'enabled');
+          return;
+        }
+        const disableGrpBtn = target.closest('[data-disable-group]');
+        if (disableGrpBtn) {
+          e.stopPropagation();
+          const gid = disableGrpBtn.getAttribute('data-disable-group');
+          const grp = buildSidebarGroups().find((g) => `group:${g.groupType}:${g.groupKey}` === gid);
+          if (grp) setGroupSkillsStatus(grp.skills, 'disabled');
+          return;
+        }
+        const rawBtn = target.closest('[data-raw-scope]');
+        if (rawBtn) {
+          e.stopPropagation();
+          openSkillInspector(rawBtn.getAttribute('data-raw-scope'), rawBtn.getAttribute('data-raw-name'), 'raw');
+          return;
+        }
+        const resolveBtn = target.closest('[data-resolve-scope]');
+        if (resolveBtn) {
+          e.stopPropagation();
+          const skill = state.skills.find(
+            (s) => s.scopeId === resolveBtn.getAttribute('data-resolve-scope') && s.name === resolveBtn.getAttribute('data-resolve-name'),
+          );
+          if (skill) openResolveConflictQuickPick(skill);
+          return;
+        }
+        const groupRow = target.closest('.tree-row.group-row');
+        if (groupRow) {
+          const gid = groupRow.getAttribute('data-group-id');
+          if (state.collapsedGroups.has(gid)) state.collapsedGroups.delete(gid);
+          else state.collapsedGroups.add(gid);
+          renderSkillsTree();
+          return;
+        }
+        const skillRow = target.closest('.tree-row.skill-row');
+        if (skillRow) {
+          state.selectedRowId = skillRow.getAttribute('data-row-id');
+          renderSkillsTree();
+          openSkillInspector(skillRow.getAttribute('data-skill-scope'), skillRow.getAttribute('data-skill-name'), 'explanation');
+        }
+      });
+
+      document.getElementById('skills-tree').addEventListener('contextmenu', (e) => {
+        const skillRow = e.target.closest('.tree-row.skill-row');
+        if (skillRow) {
+          e.preventDefault();
+          const skill = state.skills.find(
+            (s) => s.scopeId === skillRow.getAttribute('data-skill-scope') && s.name === skillRow.getAttribute('data-skill-name'),
+          );
+          if (!skill) return;
+          const items = [
+            {
+              label: skill.status === 'enabled' ? 'Disable Skill' : 'Enable Skill',
+              action: () => toggleSkillStatus(skill.scopeId, skill.name),
+            },
+            { label: 'Open Explanation', action: () => openSkillInspector(skill.scopeId, skill.name, 'explanation') },
+            { label: 'Open Raw SKILL.md', action: () => openSkillInspector(skill.scopeId, skill.name, 'raw') },
+          ];
+          if (skill.status === 'conflict') {
+            items.unshift({ label: 'Resolve Skill Conflict...', action: () => openResolveConflictQuickPick(skill) });
+          }
+          items.push(
+            { sep: true },
+            {
+              label: 'Manage Skill Sets...',
+              action: () => {
+                if (state.sets.length === 0) {
+                  openCreateSetModal();
+                  return;
+                }
+                openQuickPick(
+                  `Toggle Skill Set Membership: ${skill.name}`,
+                  state.sets.map((setObj) => ({
+                    id: setObj.name,
+                    label: `${setObj.skills.includes(skill.name) ? '✓ ' : '○ '}${setObj.name}`,
+                    description: setObj.skills.includes(skill.name) ? 'Click to remove from set' : 'Click to add to set',
+                  })),
+                  (pick) => {
+                    const targetSet = state.sets.find((s) => s.name === pick.id);
+                    if (!targetSet) return;
+                    if (targetSet.skills.includes(skill.name)) {
+                      targetSet.skills = targetSet.skills.filter((n) => n !== skill.name);
+                    } else {
+                      targetSet.skills.push(skill.name);
+                    }
+                    syncSkillSetMemberships();
+                    renderSidebarAndStatus();
+                  },
+                );
+              },
+            },
+            { sep: true },
+            {
+              label: 'Delete Skill...',
+              danger: true,
+              action: () =>
+                openConfirmModal(
+                  `Delete Skill: ${skill.name}`,
+                  `Delete "${skill.name}" from ${skill.scopeLabel}? (Simulated in baseline mock.)`,
+                  'Delete Skill',
+                  true,
+                  () => deleteSkills([skill]),
+                ),
+            },
+          );
+          openContextMenu(e.clientX, e.clientY, items);
+          return;
+        }
+        const groupRow = e.target.closest('.tree-row.group-row');
+        if (groupRow) {
+          e.preventDefault();
+          const gid = groupRow.getAttribute('data-group-id');
+          const grp = buildSidebarGroups().find((g) => `group:${g.groupType}:${g.groupKey}` === gid);
+          if (!grp) return;
+          const items = [];
+          if (grp.groupType === 'namespace' && grp.groupKey !== 'unassigned') {
+            items.push({ label: 'View Namespace Guide', action: () => openNamespaceGuide(grp.groupKey) });
+          }
+          items.push(
+            { label: 'Enable All in Group', action: () => setGroupSkillsStatus(grp.skills, 'enabled') },
+            { label: 'Disable All in Group', action: () => setGroupSkillsStatus(grp.skills, 'disabled') },
+            { sep: true },
+            {
+              label: `Delete All ${grp.skills.length} Skills in Group...`,
+              danger: true,
+              action: () =>
+                openConfirmModal(
+                  `Delete Group: ${grp.label}`,
+                  `Delete ${grp.skills.length} skill(s) in "${grp.label}"? (Simulated in baseline mock.)`,
+                  'Delete Group',
+                  true,
+                  () => deleteSkills(grp.skills),
+                ),
+            },
+          );
+          openContextMenu(e.clientX, e.clientY, items);
+        }
+      });
+
+      document.getElementById('sets-tree').addEventListener('click', (e) => {
+        const target = e.target;
+        if (target.matches('input.tree-check')) {
+          e.stopPropagation();
+          toggleSkillStatus(target.getAttribute('data-check-scope'), target.getAttribute('data-check-name'));
+          return;
+        }
+        const enBtn = target.closest('[data-enable-set]');
+        if (enBtn) {
+          e.stopPropagation();
+          const setObj = state.sets.find((s) => s.name === enBtn.getAttribute('data-enable-set'));
+          if (setObj) setGroupSkillsStatus(state.skills.filter((s) => setObj.skills.includes(s.name)), 'enabled');
+          return;
+        }
+        const disBtn = target.closest('[data-disable-set]');
+        if (disBtn) {
+          e.stopPropagation();
+          const setObj = state.sets.find((s) => s.name === disBtn.getAttribute('data-disable-set'));
+          if (setObj) setGroupSkillsStatus(state.skills.filter((s) => setObj.skills.includes(s.name)), 'disabled');
+          return;
+        }
+        const delBtn = target.closest('[data-delete-set]');
+        if (delBtn) {
+          e.stopPropagation();
+          const name = delBtn.getAttribute('data-delete-set');
+          state.sets = state.sets.filter((s) => s.name !== name);
+          syncSkillSetMemberships();
+          renderSidebarAndStatus();
+          showToast(`Deleted skill set "${name}" (skill files kept).`);
+          return;
+        }
+        const grpRow = target.closest('.tree-row.group-row');
+        if (grpRow) {
+          const gid = grpRow.getAttribute('data-group-id');
+          if (state.collapsedGroups.has(gid)) state.collapsedGroups.delete(gid);
+          else state.collapsedGroups.add(gid);
+          renderSetsTree();
+          return;
+        }
+        const skillRow = target.closest('.tree-row.skill-row');
+        if (skillRow) {
+          openSkillInspector(skillRow.getAttribute('data-skill-scope'), skillRow.getAttribute('data-skill-name'), 'explanation');
+        }
+      });
+
+      /* Tab Bar Delegation */
+      document.getElementById('editor-tabs').addEventListener('click', (e) => {
+        const closeBtn = e.target.closest('[data-close-tab]');
+        if (closeBtn) {
+          e.stopPropagation();
+          closeTab(closeBtn.getAttribute('data-close-tab'));
+          return;
+        }
+        const tabEl = e.target.closest('.editor-tab[data-tab-id]');
+        if (tabEl) {
+          activateTab(tabEl.getAttribute('data-tab-id'));
+        }
+      });
+
+      /* Webview postMessage Bridge (Real Extension Message Protocol) */
+      globalThis.addEventListener('message', (ev) => {
+        const data = ev.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.__skillbaseMockState) {
+          state.webviewStates.set(data.__skillbaseMockState, data.state);
+          return;
+        }
+        if (!data.__skillbaseMockFromFrame) return;
+        const sourceTab = state.tabs.find((t) => t.id === data.__skillbaseMockFromFrame);
+        const msg = data.payload;
+        if (!msg || typeof msg !== 'object') return;
+
+        const targetScopeId = msg.scopeId || sourceTab?.scopeId;
+        const targetSkillName = msg.skillName || sourceTab?.skillName;
+        const targetNamespace = msg.namespace || sourceTab?.namespace;
+
+        switch (msg.type) {
+          case 'toggle':
+          case 'toggleSkill': {
+            if (targetScopeId && targetSkillName) {
+              toggleSkillStatus(targetScopeId, targetSkillName);
+            }
+            break;
+          }
+          case 'enableNamespace':
+          case 'enableGroup': {
+            const members = state.skills.filter((s) => s.namespace === targetNamespace);
+            setGroupSkillsStatus(members, 'enabled');
+            break;
+          }
+          case 'disableNamespace':
+          case 'disableGroup': {
+            const members = state.skills.filter((s) => s.namespace === targetNamespace);
+            setGroupSkillsStatus(members, 'disabled');
+            break;
+          }
+          case 'openNamespaceGuide': {
+            if (targetNamespace) openNamespaceGuide(targetNamespace);
+            break;
+          }
+          case 'openSkillInspector':
+          case 'openSkill': {
+            const match = state.skills.find(
+              (s) => (targetScopeId ? s.scopeId === targetScopeId : true) && s.name === targetSkillName,
+            );
+            if (match) openSkillInspector(match.scopeId, match.name, 'explanation');
+            break;
+          }
+          case 'openRaw':
+          case 'openRawSkillFile': {
+            const match = state.skills.find(
+              (s) => (targetScopeId ? s.scopeId === targetScopeId : true) && s.name === targetSkillName,
+            );
+            if (match) openSkillInspector(match.scopeId, match.name, 'raw');
+            break;
+          }
+          case 'resolveConflict': {
+            const match = state.skills.find((s) => s.scopeId === targetScopeId && s.name === targetSkillName);
+            if (match) {
+              if (msg.keep === 'active') {
+                toggleSkillStatus(match.scopeId, match.name, 'enabled');
+                showToast(`Resolved conflict for ${match.name} (kept active copy).`);
+              } else if (msg.keep === 'disabled') {
+                toggleSkillStatus(match.scopeId, match.name, 'disabled');
+                showToast(`Resolved conflict for ${match.name} (kept disabled copy).`);
+              } else {
+                openResolveConflictQuickPick(match);
+              }
+            }
+            break;
+          }
+          case 'copyText':
+          case 'copyCommand': {
+            if (globalThis.navigator?.clipboard?.writeText && typeof msg.text === 'string') {
+              globalThis.navigator.clipboard.writeText(msg.text).catch(() => {});
+            }
+            showToast(`Copied to clipboard: ${msg.text}`);
+            break;
+          }
+          case 'deleteSkill': {
+            const match = state.skills.find((s) => s.scopeId === targetScopeId && s.name === targetSkillName);
+            if (match) {
+              openConfirmModal(
+                `Delete Skill: ${match.name}`,
+                `Delete "${match.name}" from ${match.scopeLabel}? (Simulated in baseline mock.)`,
+                'Delete Skill',
+                true,
+                () => deleteSkills([match]),
+              );
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      });
+
+      /* Simulation Controls for Rapid Prototyping */
+      document.getElementById('sim-conflict').addEventListener('click', () => {
+        const target = state.skills.find((s) => s.name === 'grill-with-docs') || state.skills[0];
+        if (!target) return;
+        target.status = target.status === 'conflict' ? 'enabled' : 'conflict';
+        renderSidebarAndStatus();
+        broadcastStatusSync(target.namespace ? new Set([target.namespace]) : null, new Set([`${target.scopeId}:${target.name}`]), false);
+        showToast(
+          target.status === 'conflict'
+            ? `Simulated conflict on ${target.name} (check ! badge, Attention Items, and Skills card pill).`
+            : `Cleared simulated conflict on ${target.name}.`,
+        );
+      });
+
+      document.getElementById('sim-stale').addEventListener('click', () => {
+        const target = state.skills.find((s) => s.name === 'to-spec') || state.skills[1];
+        if (!target) return;
+        target.explanationStatus = target.explanationStatus === 'stale' ? 'fresh' : 'stale';
+        renderSidebarAndStatus();
+        broadcastStatusSync(target.namespace ? new Set([target.namespace]) : null, new Set([`${target.scopeId}:${target.name}`]), true);
+        showToast(
+          target.explanationStatus === 'stale'
+            ? `Simulated stale explanation on ${target.name} (check ~ badge and Skill Inspector banner).`
+            : `Cleared simulated stale state on ${target.name}.`,
+        );
+      });
+
+      document.getElementById('sim-reset').addEventListener('click', () => {
+        state.invocationFilter = 'all';
+        state.groupMode = 'namespace';
+        state.collapsedGroups.clear();
+        state.webviewStates.clear();
+        initFromBaseline();
+        renderSidebarAndStatus();
+        for (const tab of [...state.tabs]) {
+          tab.frameEl.srcdoc = renderPanelHtml(tab);
+        }
+        showToast('Reset baseline workspace to clean snapshot.');
+      });
+
+      /* Sidebar Resizer */
+      const splitter = document.getElementById('sidebar-splitter');
+      const sidebar = document.getElementById('sidebar');
+      let resizing = false;
+      splitter.addEventListener('mousedown', () => {
+        resizing = true;
+        splitter.classList.add('dragging');
+      });
+      globalThis.addEventListener('mousemove', (e) => {
+        if (!resizing) return;
+        const w = Math.max(220, Math.min(520, e.clientX - 48));
+        sidebar.style.width = `${w}px`;
+      });
+      globalThis.addEventListener('mouseup', () => {
+        if (!resizing) return;
+        resizing = false;
+        splitter.classList.remove('dragging');
+      });
+
+      /* Global Dismissals */
+      document.getElementById('qp-backdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'qp-backdrop') closeQuickPick();
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#ctx-menu') && !e.target.closest('#btn-more-actions')) {
+          closeContextMenu();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeQuickPick();
+          closeContextMenu();
+        }
+      });
+
+      /* Boot */
+      initFromBaseline();
+      document.getElementById('workspace-title').textContent = `${RAW_DATA.workspaceName} — Visual Studio Code`;
+      renderSidebarAndStatus();
+
+      const defaultNs = state.guidesByNamespace['mattpocock/skills']
+        ? 'mattpocock/skills'
+        : RAW_DATA.namespaces[0];
+      if (defaultNs) {
+        openNamespaceGuide(defaultNs);
+      }
     })();
   </script>
 </body>
