@@ -1521,6 +1521,25 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
     });
   });
 
+  globalThis.addEventListener('message', (event) => {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
+    if (msg.namespace && msg.namespace !== graph.namespace) return;
+    if (!Array.isArray(msg.skills)) return;
+
+    for (const item of msg.skills) {
+      if (!item || typeof item.name !== 'string' || typeof item.status !== 'string') continue;
+      const meta = graph.skills[item.name];
+      if (!meta) continue;
+      if (item.scopeId && meta.scopeId && meta.scopeId !== item.scopeId) continue;
+      meta.status = item.status;
+      const nodeEl = nodeDomMap.get(item.name);
+      if (nodeEl) {
+        nodeEl.setAttribute('data-sg-status', item.status);
+      }
+    }
+  });
+
   if (typeof MutationObserver === 'function') {
     const themeObserver = new MutationObserver(() => renderGraph({ instantNodes: true, autoFit: false }));
     themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });

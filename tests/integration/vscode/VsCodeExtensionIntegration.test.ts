@@ -45,6 +45,8 @@ function createRealWatchedVsCodeHost(
   const quickPickQueue: Array<string | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
   const panelHtmlById = new Map<string, string>();
+  const panelHtmlAssignCountById = new Map<string, number>();
+  const panelPostedMessagesById = new Map<string, unknown[]>();
   const panelOnMessageById = new Map<string, (msg: unknown) => Promise<void> | void>();
   const checkboxListenersByView = new Map<
     string,
@@ -150,13 +152,21 @@ function createRealWatchedVsCodeHost(
     openVirtualMarkdownPreview: async () => {},
     openWebviewPanel: (panelId, _title, html, onMessage) => {
       panelHtmlById.set(panelId, html);
+      panelHtmlAssignCountById.set(panelId, 1);
+      panelPostedMessagesById.set(panelId, []);
       panelOnMessageById.set(panelId, onMessage);
       return {
         update: (_nextTitle, nextHtml) => {
           panelHtmlById.set(panelId, nextHtml);
+          panelHtmlAssignCountById.set(panelId, (panelHtmlAssignCountById.get(panelId) ?? 0) + 1);
         },
         reveal: () => {},
-        postMessage: async () => {},
+        postMessage: async (msg) => {
+          const list = panelPostedMessagesById.get(panelId);
+          if (list !== undefined) {
+            list.push(msg);
+          }
+        },
         onDidDispose: () => ({ dispose: () => {} }),
         dispose: () => {
           panelHtmlById.delete(panelId);
@@ -192,6 +202,8 @@ function createRealWatchedVsCodeHost(
     quickPickQueue,
     modalQueue,
     panelHtmlById,
+    panelHtmlAssignCountById,
+    panelPostedMessagesById,
     panelOnMessageById,
     checkboxListenersByView,
     dndByView,
@@ -819,5 +831,203 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(dupDisabledContent).toBe(dupDisabledMd);
     expect(dupInspectorHtml).toContain('Active / Disabled Conflict');
     expect(dupInspectorHtml).toContain('Conflicted helper');
+  });
+
+  it('Given an open Namespace Guide on real disk with WorkspaceWatcher active, when toggling a skill and then editing skillbase-graphs.json and skillbase-explanations.json on disk, then toggle sends incremental postMessage without replacing HTML while store edits trigger full live HTML refreshes', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-live-sync-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const tddMd = '---\nname: tdd\n---\n# TDD\n';
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'), tddMd);
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+      { name: 'tdd', contentHash: computeSkillContentHash(tddMd, null) },
+    ]);
+    const graphsFile = path.join(repoDir, '.agents', 'skillbase-graphs.json');
+    await fs.writeFile(
+      graphsFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Initial Spine Headline',
+              summary: 'Structured delivery.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Clarify first.'],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' },
+              { id: 'tdd', layer: 'spine', order: 1, role: 'Red-green loop' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'invokes',
+                label: 'runs TDD',
+                evidence: 'Verified.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'ship',
+                title: 'Idea -> Ship',
+                steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const nsPanelId = 'namespace:mattpocock/skills';
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+    expect(watched.panelHtmlAssignCountById.get(nsPanelId)).toBe(1);
+
+    // Act 1: Toggle grill-me via sidebar checkbox -> real disk move + debounced watcher still must NOT replace HTML
+    const children = await ext.treeProvider.getChildren(mpGroup);
+    const grillNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
+    for (const listener of watched.checkboxListenersByView.get('skillbase.skillsView') ?? []) {
+      await listener([{ node: grillNode, checked: false }]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const grillDisabledOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const assignCountAfterToggle = watched.panelHtmlAssignCountById.get(nsPanelId);
+    const postedAfterToggle = [...(watched.panelPostedMessagesById.get(nsPanelId) ?? [])];
+
+    // Act 2: Modify skillbase-graphs.json on real disk -> WorkspaceWatcher triggers full HTML re-render
+    await fs.writeFile(
+      graphsFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Watched Updated Graph Headline',
+              summary: 'Updated by /skillbase-setup on disk.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Clarify first.'],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' },
+              { id: 'tdd', layer: 'spine', order: 1, role: 'Red-green loop' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'invokes',
+                label: 'runs TDD',
+                evidence: 'Verified.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'ship',
+                title: 'Idea -> Ship Fast',
+                steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-31T01:00:00.000Z',
+          },
+        },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const assignCountAfterGraphEdit = watched.panelHtmlAssignCountById.get(nsPanelId);
+    const htmlAfterGraphEdit = watched.panelHtmlById.get(nsPanelId) ?? '';
+
+    // Act 3: Write skillbase-explanations.json on real disk -> WorkspaceWatcher triggers full HTML re-render
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-explanations.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Live explanation written on disk.',
+            produces: 'Decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            examples: ['/grill-me'],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T02:00:00.000Z',
+          },
+        },
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['1. /grill-me'],
+            updatedAt: '2026-12-31T02:00:00.000Z',
+          },
+        },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const assignCountAfterExplanationsEdit = watched.panelHtmlAssignCountById.get(nsPanelId);
+    const htmlAfterExplanationsEdit = watched.panelHtmlById.get(nsPanelId) ?? '';
+
+    ext.dispose();
+
+    // Assert
+    expect(grillDisabledOnDisk).toBe(true);
+    expect(assignCountAfterToggle).toBe(1);
+    expect(postedAfterToggle.length).toBeGreaterThanOrEqual(1);
+    expect(postedAfterToggle[0]).toEqual({
+      type: 'skillsStatusUpdated',
+      namespace: 'mattpocock/skills',
+      enabledCount: 1,
+      totalCount: 2,
+      skills: expect.arrayContaining([
+        expect.objectContaining({ name: 'grill-me', status: 'disabled' }),
+        expect.objectContaining({ name: 'tdd', status: 'enabled' }),
+      ]),
+    });
+
+    expect(assignCountAfterGraphEdit).toBe(2);
+    expect(htmlAfterGraphEdit).toContain('Watched Updated Graph Headline');
+    expect(htmlAfterGraphEdit).toContain('Idea → Ship Fast');
+
+    expect(assignCountAfterExplanationsEdit).toBe(3);
+    expect(htmlAfterExplanationsEdit).toContain('Live explanation written on disk.');
   });
 });

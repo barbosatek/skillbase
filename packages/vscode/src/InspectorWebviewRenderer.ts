@@ -726,6 +726,42 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
           skillName: target.getAttribute('data-skill-name') || undefined,
         });
       });
+
+      globalThis.addEventListener('message', (event) => {
+        const msg = event && event.data;
+        if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
+        if (msg.namespace && msg.namespace !== currentNamespace) return;
+
+        const metaEl = document.querySelector('.ns-meta');
+        if (metaEl && typeof msg.enabledCount === 'number' && typeof msg.totalCount === 'number') {
+          metaEl.textContent = msg.enabledCount + '/' + msg.totalCount + ' active';
+        }
+
+        if (Array.isArray(msg.skills)) {
+          const statusByKey = new Map();
+          for (const item of msg.skills) {
+            if (item && typeof item.scopeId === 'string' && typeof item.name === 'string') {
+              statusByKey.set(item.scopeId + '::' + item.name, item);
+            }
+          }
+          document.querySelectorAll('.workflow-chip[data-scope-id][data-skill-name]').forEach((chip) => {
+            const key = chip.getAttribute('data-scope-id') + '::' + chip.getAttribute('data-skill-name');
+            const updated = statusByKey.get(key);
+            if (!updated) return;
+            const dot = chip.querySelector('.status-dot');
+            if (dot) {
+              dot.className =
+                'status-dot ' +
+                (updated.status === 'enabled'
+                  ? 'dot-enabled'
+                  : updated.status === 'conflict'
+                    ? 'dot-conflict'
+                    : 'dot-disabled');
+            }
+            chip.setAttribute('title', 'Inspect ' + updated.name + ' (' + updated.status + ')');
+          });
+        }
+      });
     })();
   </script>
   ${renderLearnFlowScript(effectiveGraphResult, nonce)}

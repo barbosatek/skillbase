@@ -30,7 +30,9 @@ export {
 export {
   activateSkillBaseExtension,
   type ActivateExtensionOptions,
+  type NamespaceGuideStatusSkillUpdate,
   type SkillBaseExtensionHandle,
+  type SkillsStatusUpdatedMessage,
 } from './SkillBaseExtension.js';
 export {
   buildSkillResourceUri,

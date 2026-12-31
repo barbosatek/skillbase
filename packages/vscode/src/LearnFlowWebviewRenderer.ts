@@ -1056,6 +1056,8 @@ svg.flow-svg { width: 100%; height: 100%; display: block; user-select: none; tou
 .lw-svg-node.is-active .lw-card-bg { stroke: var(--lw-node-active-border); stroke-width: 2; }
 .lw-svg-node.is-helper .lw-card-bg { fill: var(--lw-node-bg); stroke: var(--lw-helper-border); stroke-width: 1.5; }
 .lw-svg-node.is-detour .lw-card-bg { fill: var(--lw-node-bg); stroke: var(--lw-detour-stroke); stroke-width: 1.9; }
+.lw-svg-node[data-lw-skill-status="disabled"] .lw-card-bg { opacity: 0.72; }
+.lw-svg-node[data-lw-skill-status="conflict"] .lw-card-bg { stroke: var(--vscode-errorForeground, #f14c4c); }
 
 .lw-step-badge { fill: var(--lw-surface-muted); }
 .lw-svg-node.is-active .lw-step-badge { fill: var(--lw-accent); }
@@ -1844,6 +1846,7 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
         transform: 'translate(' + m.cx + ', ' + m.cy + ')',
         'data-jump-step': m.index,
         'data-step-skill': m.step.node,
+        'data-lw-skill-status': (data.skills[m.step.node] && data.skills[m.step.node].status) || 'enabled',
       });
       const inner = lwSvgEl('g', { class: 'lw-svg-node-inner' });
       const x = -m.w / 2;
@@ -1892,6 +1895,7 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
           class: 'lw-svg-node is-helper' + (entering ? ' is-entering' : ''),
           transform: 'translate(' + h.cx + ', ' + h.cy + ')',
           'data-peek-helper': h.id,
+          'data-lw-skill-status': (data.skills[h.id] && data.skills[h.id].status) || 'enabled',
         });
         const inner = lwSvgEl('g', { class: 'lw-svg-node-inner' });
         if (entering) inner.style.animationDelay = 40 + idx * 45 + 'ms';
@@ -1926,6 +1930,7 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
         class: 'lw-svg-node is-detour' + (entering ? ' is-entering' : ''),
         transform: 'translate(' + dn.cx + ', ' + dn.cy + ')',
         'data-learn-open-skill': dn.target,
+        'data-lw-skill-status': (data.skills[dn.target] && data.skills[dn.target].status) || 'enabled',
       });
       const inner = lwSvgEl('g', { class: 'lw-svg-node-inner' });
       const x = -dn.w / 2;
@@ -2429,6 +2434,36 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
     if (ev && ev.detail && ev.detail.segment !== 'learn') {
       stopPlay();
     }
+  });
+
+  globalThis.addEventListener('message', (event) => {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
+    if (msg.namespace && msg.namespace !== data.namespace) return;
+    if (!Array.isArray(msg.skills)) return;
+
+    const statusByName = new Map();
+    for (const item of msg.skills) {
+      if (!item || typeof item.name !== 'string' || typeof item.status !== 'string') continue;
+      const meta = data.skills[item.name];
+      if (!meta) continue;
+      if (item.scopeId && meta.scopeId && meta.scopeId !== item.scopeId) continue;
+      meta.status = item.status;
+      statusByName.set(item.name, item.status);
+    }
+
+    if (statusByName.size === 0) return;
+    root.querySelectorAll('.lw-svg-node').forEach((nodeEl) => {
+      const skillId =
+        nodeEl.getAttribute('data-step-skill') ||
+        nodeEl.getAttribute('data-peek-helper') ||
+        nodeEl.getAttribute('data-learn-open-skill');
+      if (!skillId) return;
+      const nextStatus = statusByName.get(skillId);
+      if (nextStatus) {
+        nodeEl.setAttribute('data-lw-skill-status', nextStatus);
+      }
+    });
   });
 
   render();

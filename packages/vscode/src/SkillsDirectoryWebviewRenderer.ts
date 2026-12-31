@@ -833,6 +833,51 @@ export function renderSkillsDirectoryScript(
     }
   });
 
+  globalThis.addEventListener('message', (event) => {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
+    if (msg.namespace && msg.namespace !== data.namespace) return;
+    if (!Array.isArray(msg.skills)) return;
+
+    const updatesByKey = new Map();
+    for (const item of msg.skills) {
+      if (item && typeof item.scopeId === 'string' && typeof item.name === 'string' && typeof item.status === 'string') {
+        updatesByKey.set(item.scopeId + '::' + item.name, item);
+      }
+    }
+    if (updatesByKey.size === 0) return;
+
+    for (const item of data.skills) {
+      const next = updatesByKey.get(item.scopeId + '::' + item.name);
+      if (!next) continue;
+      item.status = next.status;
+      if (Array.isArray(next.sets)) {
+        item.sets = next.sets;
+      }
+    }
+
+    gridBody.querySelectorAll('.sk-card[data-scope-id][data-skill-name]').forEach((card) => {
+      const key = card.getAttribute('data-scope-id') + '::' + card.getAttribute('data-skill-name');
+      const next = updatesByKey.get(key);
+      if (!next) return;
+      card.classList.toggle('is-disabled', next.status === 'disabled');
+      const pill = card.querySelector('.sk-status-pill');
+      if (pill) {
+        const statusCls = next.status === 'conflict' ? 'conflict' : next.status === 'enabled' ? 'enabled' : '';
+        const statusTxt = next.status === 'conflict' ? 'Conflict' : next.status === 'enabled' ? 'Enabled' : 'Disabled';
+        const statusAction = next.status === 'conflict' ? 'openSkillInspector' : 'toggleSkill';
+        const statusTitle =
+          next.status === 'conflict'
+            ? 'Resolve active/disabled conflict in Skill Inspector'
+            : 'Click to toggle enabled/disabled';
+        pill.className = 'sk-status-pill' + (statusCls ? ' ' + statusCls : '');
+        pill.setAttribute('data-action', statusAction);
+        pill.setAttribute('title', statusTitle);
+        pill.innerHTML = '<span class="status-dot ' + esc(next.status) + '"></span>' + statusTxt;
+      }
+    });
+  });
+
   if (saved) {
     syncControls();
     renderGrid();

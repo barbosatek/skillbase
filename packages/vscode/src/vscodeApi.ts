@@ -78,7 +78,7 @@ export interface MultiQuickPickItem {
 export interface WebviewPanelHandle extends Disposable {
   update(title: string, html: string): void;
   reveal(): void;
-  postMessage(message: unknown): Promise<void>;
+  postMessage(message: unknown): Promise<boolean | void> | boolean | void;
   onDidDispose(listener: () => void): Disposable;
 }
 
