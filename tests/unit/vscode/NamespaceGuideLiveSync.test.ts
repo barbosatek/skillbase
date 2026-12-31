@@ -729,10 +729,23 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
           this.append(defs, vp);
         } else if (this.id === 'learn-root' && val.includes('learn-svg')) {
           this.children.length = 0;
-          const wrap = new FakeElement('div', { id: 'learn-canvas-wrap' });
+          const focusClass = val.includes('learn-canvas-wrap md-focus-mode')
+            ? 'learn-canvas-wrap md-focus-mode'
+            : 'learn-canvas-wrap';
+          const wrap = new FakeElement('div', { id: 'learn-canvas-wrap', class: focusClass });
           const svg = new FakeElement('svg', { id: 'learn-svg' });
+          const legend = new FakeElement('div', { id: 'learn-legend', class: 'canvas-legend' });
+          const toggle = new FakeElement('button', {
+            id: 'learn-docs-toggle',
+            class: 'md-docs-canvas-toggle',
+          });
           const pop = new FakeElement('div', { id: 'helper-popover', class: 'helper-popover' });
-          wrap.append(svg, pop);
+          const canvasPop = new FakeElement('div', {
+            id: 'canvas-popover',
+            class: 'md-docs-popover',
+            hidden: '',
+          });
+          wrap.append(legend, svg, toggle, pop, canvasPop);
           this.append(wrap);
         } else if (this.id === 'learn-svg') {
           this.children.length = 0;
@@ -742,6 +755,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
           });
           vp.append(
             new FakeElement('g', { id: 'lw-edges' }),
+            new FakeElement('g', { id: 'lw-docs', class: 'md-svg-doc-layer' }),
             new FakeElement('g', { id: 'lw-pulses' }),
             new FakeElement('g', { id: 'lw-nodes' }),
           );
@@ -942,6 +956,8 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       stepIndex: 0,
       maxRevealed: 0,
       activeHelper: 'tdd',
+      cameraMode: 'focus',
+      showCanvasDocs: false,
     };
     const postedByWebview: unknown[] = [];
 
@@ -1058,6 +1074,11 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     expect(lwTdd.getAttribute('data-lw-skill-status')).toBe('conflict');
     expect(lwViewport.getAttribute('transform')).toBe('translate(77, 88) scale(1.15)');
     expect(helperPopoverBefore.hasAttribute('hidden')).toBe(false);
+    expect(persistedState.cameraMode).toBe('focus');
+    expect(persistedState.showCanvasDocs).toBe(false);
+    expect(docRoot.querySelector('#learn-canvas-wrap')!.classList.contains('md-focus-mode')).toBe(
+      true,
+    );
 
     // Act 2: Resolve conflict back to enabled, and verify foreign namespace message is ignored
     dispatchMessage({

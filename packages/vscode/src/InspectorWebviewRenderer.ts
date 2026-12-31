@@ -1000,6 +1000,7 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
       const vscode = globalThis.__skillbaseVsCodeApi || (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi());
       const currentNamespace = ${serializeSafeInlineJson(namespace)};
       const defaultSeg = ${serializeSafeInlineJson(defaultSegment)};
+      const docPresence = ${serializeSafeInlineJson(workspaceDocPresence)};
       const copyResetTimers = new Map();
       const copyOrigLabels = new Map();
 

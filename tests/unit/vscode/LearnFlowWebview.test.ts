@@ -5,6 +5,7 @@ import type {
   NamespaceSkillGraph,
   Skill,
   SkillGraphJourney,
+  WorkspaceDocPresence,
 } from '@skillbase/core';
 import {
   buildLearnFlowPayload,
@@ -463,7 +464,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     );
     expect(html).not.toContain('</script><script>alert(1)');
 
-    // Assert: Learn script has persistence, Replay, popover-first helper peek, detour return, and NO Copy button in Learn coach
+    // Assert: Learn script has persistence, Replay, popover-first active step & helper peeks, detour return, Focus/Fit, Docs toggle, and NO Play / Copy / Accordion
     const learnScriptHtml = renderLearnFlowScript(resultWithInjection, 'strict-nonce-42');
     expect(learnScriptHtml).toContain('vscodeApi.getState');
     expect(learnScriptHtml).toContain('vscodeApi.setState');
@@ -472,8 +473,23 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(learnScriptHtml).toContain('Open in Skill Inspector ↗');
     expect(learnScriptHtml).toContain('data-peek-helper');
     expect(learnScriptHtml).toContain('lw-example-box');
+    expect(learnScriptHtml).toContain('Alternative Paths');
+    expect(learnScriptHtml).toContain('← All workflows');
+    expect(learnScriptHtml).toContain('Inspect ↗');
+    expect(learnScriptHtml).toContain('md-canvas-stepper');
+    expect(learnScriptHtml).toContain('md-docs-canvas-toggle');
+    expect(learnScriptHtml).toContain('data-learn-cam-mode="focus"');
+    expect(learnScriptHtml).toContain('data-learn-cam-mode="fit"');
+    expect(learnScriptHtml).toContain('openWorkspaceDoc');
     expect(learnScriptHtml).not.toContain('Copy Command');
     expect(learnScriptHtml).not.toContain('data-copy=');
+    expect(learnScriptHtml).not.toContain('data-step-play');
+    expect(learnScriptHtml).not.toContain('lw-transport-bar');
+    expect(learnScriptHtml).not.toContain('playTimer');
+    expect(learnScriptHtml).not.toContain('data-toggle-details');
+    expect(learnScriptHtml).not.toContain('lw-produces-callout');
+    expect(learnScriptHtml).not.toContain('lw-internal-row');
+    expect(learnScriptHtml).not.toContain('What if?');
 
     // Assert: Every emitted <script> block compiles cleanly with vm.Script
     const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
@@ -616,6 +632,181 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     }
   });
 
+  it('computeProgressiveConstellationLayout_WithWorkspaceDocs_PlacesBelowByDefaultAboveWhenActiveHasHelpersCapsInFitAndExpandsRowsInFocus', () => {
+    // Arrange
+    const journey = makeSixStepJourney();
+    const richDocsSkills = {
+      'grill-me': {
+        docsRead: [
+          { path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' },
+          { path: 'AGENTS.md', purpose: 'Reads repo constraints.' },
+          { path: 'CODING_STANDARDS.md', purpose: 'Checks standards.' },
+        ],
+        docsWritten: [
+          { path: 'docs/specs/*.md', purpose: 'Writes feature specs.' },
+          { path: 'GLOSSARY.md', purpose: 'Updates new domain terms.' },
+        ],
+      },
+      'write-a-prd': {
+        docsRead: [
+          { path: 'GLOSSARY.md', purpose: 'Aligns glossary.' },
+          { path: 'AGENTS.md', purpose: 'Checks project rules.' },
+          { path: 'TESTING_STANDARDS.md', purpose: 'Checks test standards.' },
+        ],
+        docsWritten: [
+          { path: 'docs/specs/feature.md', purpose: 'Writes PRD document.' },
+          { path: 'docs/adr/*.md', purpose: 'Records architecture decisions.' },
+        ],
+      },
+    };
+    const presence: Record<string, WorkspaceDocPresence> = {
+      'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+      'AGENTS.md': { exists: true, matches: ['AGENTS.md'] },
+      'CODING_STANDARDS.md': { exists: true, matches: ['CODING_STANDARDS.md'] },
+      'TESTING_STANDARDS.md': { exists: false, matches: [] },
+      'docs/specs/*.md': { exists: true, matches: ['docs/specs/a.md', 'docs/specs/b.md'] },
+      'docs/specs/feature.md': { exists: false, matches: [] },
+      'docs/adr/*.md': { exists: true, matches: ['docs/adr/0001.md'] },
+    };
+
+    // Act 1: Step 1 (write-a-prd) has helper (domain-modeling) below -> active step docs go ABOVE; Step 0 (grill-me) has no helpers -> docs go BELOW; Fit caps at 2 + overflow
+    const fitLayout = computeProgressiveConstellationLayout(journey, {
+      stepIndex: 1,
+      maxRevealed: 1,
+      activeDetour: null,
+      cameraMode: 'fit',
+      showCanvasDocs: true,
+      skills: richDocsSkills,
+      workspaceDocPresence: presence,
+    });
+
+    // Act 2: Focus mode expands ALL 5 deduplicated docs on active step into centered rows of <= 3 (NO overflow pill!)
+    const focusLayout = computeProgressiveConstellationLayout(journey, {
+      stepIndex: 1,
+      maxRevealed: 1,
+      activeDetour: null,
+      cameraMode: 'focus',
+      showCanvasDocs: true,
+      skills: richDocsSkills,
+      workspaceDocPresence: presence,
+    });
+
+    // Act 3: Docs hidden -> zero docNodes
+    const hiddenLayout = computeProgressiveConstellationLayout(journey, {
+      stepIndex: 1,
+      maxRevealed: 1,
+      activeDetour: null,
+      cameraMode: 'fit',
+      showCanvasDocs: false,
+      skills: richDocsSkills,
+      workspaceDocPresence: presence,
+    });
+
+    // Assert 1: Deduplication & Fit placement (zero overlaps)
+    const step0Main = fitLayout.mainNodes[0]!;
+    const step1Main = fitLayout.mainNodes[1]!;
+    const step0Docs = fitLayout.docNodes.filter((d) => d.skillId === 'grill-me');
+    const step1Docs = fitLayout.docNodes.filter((d) => d.skillId === 'write-a-prd');
+
+    expect(step0Docs).toHaveLength(3); // 2 docs + 1 overflow (+2)
+    expect(step0Docs[0]?.direction).toBe('write');
+    expect(step0Docs[0]?.pattern).toBe('docs/specs/*.md');
+    expect(step0Docs[1]?.direction).toBe('rw');
+    expect(step0Docs[1]?.pattern).toBe('GLOSSARY.md');
+    expect(step0Docs[2]?.kind).toBe('overflow');
+    expect(step0Docs[2]?.label).toBe('+2');
+    for (const d of step0Docs) {
+      expect(d.placedAbove).toBe(false);
+      expect(d.cy).toBeGreaterThan(step0Main.cy + step0Main.h / 2);
+    }
+
+    expect(step1Docs).toHaveLength(3); // 2 docs + 1 overflow (+3)
+    expect(step1Docs[2]?.kind).toBe('overflow');
+    expect(step1Docs[2]?.label).toBe('+3');
+    for (const d of step1Docs) {
+      expect(d.placedAbove).toBe(true);
+      expect(d.cy).toBeLessThan(step1Main.cy - step1Main.h / 2);
+    }
+
+    // Zero bounding-box overlap between all main, helper, and doc boxes in Fit mode
+    const fitBoxes: ProgressiveLayoutBox[] = [
+      ...fitLayout.mainNodes,
+      ...fitLayout.helperNodes,
+      ...fitLayout.docNodes,
+    ];
+    for (let i = 0; i < fitBoxes.length; i++) {
+      for (let j = i + 1; j < fitBoxes.length; j++) {
+        expect(boxesOverlap(fitBoxes[i]!, fitBoxes[j]!, 2)).toBe(false);
+      }
+    }
+
+    // Assert 2: Focus mode expands ALL 5 active docs across 2 rows (<= 3 per row, 28px pitch, NO overflow)
+    const focusActiveDocs = focusLayout.docNodes.filter((d) => d.skillId === 'write-a-prd');
+    expect(focusActiveDocs).toHaveLength(5);
+    expect(focusActiveDocs.some((d) => d.kind === 'overflow')).toBe(false);
+    const row0 = focusActiveDocs.filter((d) => d.row === 0);
+    const row1 = focusActiveDocs.filter((d) => d.row === 1);
+    expect(row0.length).toBeLessThanOrEqual(3);
+    expect(row1.length).toBeLessThanOrEqual(3);
+    expect(row0.length + row1.length).toBe(5);
+    expect(Math.abs(row0[0]!.cy - row1[0]!.cy)).toBe(28);
+    expect(focusActiveDocs.every((d) => d.placedAbove)).toBe(true);
+
+    // Assert 3: Hidden docs emits none
+    expect(hiddenLayout.docNodes).toHaveLength(0);
+
+    // Act 4: Multi-tier S-curve (Step 4 on Row 1 with helpers -> docs above; Row 0 steps -> docs below; long path compacting & duplicate path dedupe)
+    const multiTierSkills = {
+      ...richDocsSkills,
+      'prd-to-issues': {
+        docsRead: [
+          {
+            path: 'docs/architecture/deep-directory/very-long-specification-filename.md',
+            purpose: 'Reads long path.',
+          },
+        ],
+        docsWritten: [],
+      },
+      'implement-issue': {
+        docsRead: [
+          { path: 'GLOSSARY.md', purpose: 'Reads glossary.' },
+          { path: 'GLOSSARY.md', purpose: 'Duplicate glossary read.' },
+          { path: 'AGENTS.md', purpose: 'Reads agent rules.' },
+          { path: 'CODING_STANDARDS.md', purpose: 'Reads coding standards.' },
+        ],
+        docsWritten: [
+          { path: 'docs/adr/0010-editorial-learn.md', purpose: 'Writes ADR.' },
+          { path: 'docs/adr/0010-editorial-learn.md', purpose: 'Updates ADR details.' },
+        ],
+      },
+    };
+    const multiTierFocus = computeProgressiveConstellationLayout(journey, {
+      stepIndex: 3,
+      maxRevealed: 5,
+      activeDetour: null,
+      cameraMode: 'focus',
+      showCanvasDocs: true,
+      skills: multiTierSkills,
+      workspaceDocPresence: presence,
+    });
+    const tierBoxes: ProgressiveLayoutBox[] = [
+      ...multiTierFocus.mainNodes,
+      ...multiTierFocus.helperNodes,
+      ...multiTierFocus.docNodes,
+    ];
+    for (let i = 0; i < tierBoxes.length; i++) {
+      for (let j = i + 1; j < tierBoxes.length; j++) {
+        expect(boxesOverlap(tierBoxes[i]!, tierBoxes[j]!, 2)).toBe(false);
+      }
+    }
+    const longPathDoc = multiTierFocus.docNodes.find((d) => d.skillId === 'prd-to-issues');
+    expect(longPathDoc?.label.endsWith('…')).toBe(true);
+    const dedupedActiveDocs = multiTierFocus.docNodes.filter(
+      (d) => d.skillId === 'implement-issue',
+    );
+    expect(dedupedActiveDocs).toHaveLength(4);
+  });
+
   it('renderLearnFlowScript_ClickRevealedStepCardAfterBackgroundPan_ActivatesImmediatelyWhileStillSuppressingDragClick', () => {
     // Arrange
     const harness = runLearnScriptInHarness(makeGraphResult(), {
@@ -626,7 +817,8 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       maxRevealed: 1,
       activeDetour: null,
       activeHelper: null,
-      detailsOpen: false,
+      cameraMode: 'fit',
+      showCanvasDocs: true,
     });
 
     const wrap = harness.getById('learn-canvas-wrap')!;
@@ -655,11 +847,11 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(harness.getPersistedState().stepIndex).toBe(0);
   });
 
-  it('renderLearnFlowScript_RestoreSavedState_DropsStaleOrIncompatibleDetourAndHelperWhilePreservingValidOnes', () => {
+  it('renderLearnFlowScript_RestoreSavedState_DropsStaleOrIncompatibleDetourAndHelperWhilePreservingCameraModeAndShowCanvasDocs', () => {
     // Arrange
     const graphResult = makeGraphResult();
 
-    // Act 1: Saved state references removed/non-existent detour target and removed helper
+    // Act 1: Saved state references removed/non-existent detour target and removed helper, plus focus mode & docs off
     const staleRemoved = runLearnScriptInHarness(graphResult, {
       namespace: 'mattpocock/skills',
       journeyId: 'feature-delivery',
@@ -667,7 +859,8 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       maxRevealed: 3,
       activeDetour: { target: 'deleted-skill', label: 'old detour', kind: 'detour' },
       activeHelper: 'deleted-helper',
-      detailsOpen: false,
+      cameraMode: 'focus',
+      showCanvasDocs: false,
     });
 
     // Act 2: Saved state references existing graph nodes that do NOT match step 3's detour edges or invokes list
@@ -678,7 +871,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       maxRevealed: 3,
       activeDetour: { target: 'grill-me', label: 'not a detour from step 3', kind: 'detour' },
       activeHelper: 'domain-modeling',
-      detailsOpen: false,
     });
 
     // Act 3: Valid detour on step 3 (implement-issue -> prototype)
@@ -693,7 +885,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
         kind: 'detour',
       },
       activeHelper: null,
-      detailsOpen: false,
     });
 
     // Act 4: Valid helper on step 3 (implement-issue invokes tdd)
@@ -704,17 +895,23 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       maxRevealed: 3,
       activeDetour: null,
       activeHelper: 'tdd',
-      detailsOpen: false,
     });
 
     // Assert
     expect(staleRemoved.getPersistedState().activeDetour).toBeNull();
     expect(staleRemoved.getPersistedState().activeHelper).toBeNull();
+    expect(staleRemoved.getPersistedState().cameraMode).toBe('focus');
+    expect(staleRemoved.getPersistedState().showCanvasDocs).toBe(false);
+    expect(staleRemoved.getById('learn-canvas-wrap')!.classList.contains('md-focus-mode')).toBe(
+      true,
+    );
     expect(staleRemoved.getById('learn-root')!.innerHTML).not.toContain('lw-detour-banner');
     expect(staleRemoved.getById('helper-popover')!.hasAttribute('hidden')).toBe(true);
 
     expect(incompatibleExisting.getPersistedState().activeDetour).toBeNull();
     expect(incompatibleExisting.getPersistedState().activeHelper).toBeNull();
+    expect(incompatibleExisting.getPersistedState().cameraMode).toBe('fit');
+    expect(incompatibleExisting.getPersistedState().showCanvasDocs).toBe(true);
     expect(incompatibleExisting.getById('learn-root')!.innerHTML).not.toContain('lw-detour-banner');
     expect(incompatibleExisting.getById('helper-popover')!.hasAttribute('hidden')).toBe(true);
 
@@ -729,70 +926,335 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(validHelper.getById('helper-popover')!.innerHTML).toContain('/tdd');
   });
 
-  it('renderLearnFlowScript_ToggleDetailsAccordion_UpdatesDomAndPersistsInPlaceWithoutRebuildingSvgOrResettingCamera', () => {
-    // Arrange
-    const harness = runLearnScriptInHarness(makeGraphResult(), {
-      namespace: 'mattpocock/skills',
-      journeyId: 'feature-delivery',
-      stepIndex: 0,
-      maxRevealed: 0,
-      activeDetour: null,
-      activeHelper: null,
-      detailsOpen: false,
+  it('renderLearnFlowScript_BoxlessEditorialCoachAndAnchoredStepper_RendersNarrativeOnlyWithInlineCodeReplayAndNoSpacePlay', () => {
+    // Arrange: Step 3 (implement-issue) has invokes, detour fork, and prose with inline backticks & raw HTML
+    const baseResult = makeGraphResult();
+    const richSkills = baseResult.skills.map((s) =>
+      s.name === 'implement-issue'
+        ? makeSkill({
+            ...s,
+            explanation: {
+              ...s.explanation!,
+              summary: 'Implements slice using `tdd` & `<script>alert(1)</script>`.',
+              howItWorks: [
+                'Reads `GLOSSARY.md` and writes `docs/specs/slice.md`.',
+                'Escapes <b>raw</b> tags.',
+              ],
+              whenToUse: ['When implementing an issue with `pnpm test:unit`.'],
+              docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+              docsWritten: [{ path: 'docs/specs/slice.md', purpose: 'Updates slice notes.' }],
+            },
+          })
+        : s,
+    );
+    const harness = runLearnScriptInHarness(
+      { ...baseResult, skills: richSkills },
+      {
+        namespace: 'mattpocock/skills',
+        journeyId: 'feature-delivery',
+        stepIndex: 3,
+        maxRevealed: 5,
+      },
+    );
+
+    // Assert 1: Boxless editorial Coach markup
+    const html = harness.getById('learn-root')!.innerHTML;
+    expect(html).toContain('class="md-coach-top-back"');
+    expect(html).toContain('← All workflows');
+    expect(html).toContain('class="md-inspect-head-btn"');
+    expect(html).toContain('Inspect ↗');
+    expect(html).toContain('Alternative Paths');
+    expect(html).toContain('How It Works');
+    expect(html).toContain('When to Use');
+    expect(html).toContain('<code class="md-inline-code">GLOSSARY.md</code>');
+    expect(html).toContain('<code class="md-inline-code">pnpm test:unit</code>');
+    expect(html).toContain('&lt;b&gt;raw&lt;/b&gt;');
+    expect(html).not.toContain('<b>raw</b>');
+    expect(html).not.toContain('What if?');
+    expect(html).not.toContain('Calls internally');
+    expect(html).not.toContain('External writes');
+    expect(html).not.toContain('lw-produces-callout');
+    expect(html).not.toContain('data-toggle-details');
+    expect(html).not.toContain('lw-transport-bar');
+    expect(html).not.toContain('data-step-play');
+    expect(html).toContain('class="md-canvas-stepper"');
+    expect(html).toContain('4 / 6');
+    expect(html).toContain('Next →');
+
+    // Act 1: Space key must NOT start play or change steps
+    harness.dispatchGlobal('keydown', { key: ' ', preventDefault: () => {} });
+    expect(harness.getPersistedState().stepIndex).toBe(3);
+
+    // Act 2: Advance to last step (Step 6 of 6) via ArrowRight twice -> button switches to Replay ↺
+    harness.dispatchGlobal('keydown', { key: 'ArrowRight' });
+    harness.dispatchGlobal('keydown', { key: 'ArrowRight' });
+    expect(harness.getPersistedState().stepIndex).toBe(5);
+    expect(harness.getById('learn-root')!.innerHTML).toContain('6 / 6');
+    expect(harness.getById('learn-root')!.innerHTML).toContain('Replay ↺');
+
+    // Act 3: Click Replay ↺ -> resets to step 0
+    const nextBtn = harness.querySelector('[data-step-next]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: nextBtn });
+    expect(harness.getPersistedState().stepIndex).toBe(0);
+    expect(harness.getPersistedState().maxRevealed).toBe(0);
+  });
+
+  it('renderLearnFlowScript_CanvasDocNodesFocusFitAndDocsToggle_RendersTooltipsExpandsInFocusPersistsStateAndPreservesCameraOnDocsToggle', () => {
+    // Arrange: Step 1 (write-a-prd) has 4 unique docs + helper below; Step 0 (grill-me) has 1 doc + no helper
+    const baseResult = makeGraphResult();
+    const richSkills = baseResult.skills.map((s) => {
+      if (s.name === 'write-a-prd') {
+        return makeSkill({
+          ...s,
+          explanation: {
+            ...s.explanation!,
+            docsRead: [
+              { path: 'GLOSSARY.md', purpose: 'Loads canonical vocabulary.' },
+              { path: 'AGENTS.md', purpose: 'Checks hard constraints.' },
+              { path: 'TESTING_STANDARDS.md', purpose: 'Checks test rules.' },
+            ],
+            docsWritten: [
+              { path: 'docs/specs/*.md', purpose: 'Writes feature PRD.' },
+              { path: 'GLOSSARY.md', purpose: 'Adds newly defined terms.' },
+            ],
+          },
+        });
+      }
+      return s;
+    });
+    const presence: Record<string, WorkspaceDocPresence> = {
+      'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+      'AGENTS.md': { exists: true, matches: ['AGENTS.md'] },
+      'TESTING_STANDARDS.md': { exists: false, matches: [] },
+      'docs/specs/*.md': { exists: true, matches: ['docs/specs/a.md', 'docs/specs/b.md'] },
+    };
+
+    const harness = runLearnScriptInHarness(
+      { ...baseResult, skills: richSkills },
+      {
+        namespace: 'mattpocock/skills',
+        journeyId: 'feature-delivery',
+        stepIndex: 1,
+        maxRevealed: 1,
+        cameraMode: 'fit',
+        showCanvasDocs: true,
+      },
+      presence,
+    );
+
+    // Assert 1: Fit mode renders doc nodes above active step (has helper) and caps at 2 + "+2" overflow pill
+    const activeDocNodesFit = harness
+      .querySelectorAll('[data-open-md-doc]')
+      .filter((el) => el.getAttribute('data-doc-step') === '1');
+    const overflowPill = harness.querySelector('[data-open-docs-popover="write-a-prd"]');
+    expect(activeDocNodesFit).toHaveLength(2);
+    expect(activeDocNodesFit[0]!.getAttribute('data-doc-placed')).toBe('above');
+    expect(overflowPill).not.toBeNull();
+    const firstTitle = activeDocNodesFit[0]!.querySelector('title');
+    expect(firstTitle?.textContent).toContain('Writes docs/specs/*.md');
+    expect(firstTitle?.textContent).toContain('Writes feature PRD.');
+
+    // Assert 2: Clicking a canvas doc node fires openWorkspaceDoc without changing steps
+    harness.getById('learn-root')!.dispatch('click', {
+      target: activeDocNodesFit[0]!,
+      stopPropagation: () => {},
+    });
+    expect(harness.getPersistedState().stepIndex).toBe(1);
+    expect(harness.postedMessages).toContainEqual({
+      type: 'openWorkspaceDoc',
+      pattern: 'docs/specs/*.md',
+      exists: true,
+      matches: ['docs/specs/a.md', 'docs/specs/b.md'],
     });
 
-    const svgBefore = harness.getById('learn-svg')!;
-    const vpBefore = harness.getById('learn-vp')!;
-    const wrap = harness.getById('learn-canvas-wrap')!;
+    // Act 3: Click +N overflow pill -> opens Docs Popover listing all reads & writes
+    harness.getById('learn-root')!.dispatch('click', {
+      target: overflowPill!,
+      stopPropagation: () => {},
+    });
+    const canvasPopover = harness.getById('canvas-popover')!;
+    expect(canvasPopover.hasAttribute('hidden')).toBe(false);
+    expect(canvasPopover.innerHTML).toContain('/write-a-prd');
+    expect(canvasPopover.innerHTML).toContain('TESTING_STANDARDS.md');
+    expect(canvasPopover.innerHTML).toContain('not in repo');
 
-    // Apply manual pan + zoom to move camera away from auto-fit default
+    // Act 4: Switch to Focus mode -> closes popover, adds md-focus-mode, expands ALL 4 docs (zero overflow), persists cameraMode: 'focus'
+    const focusBtn = harness.querySelector('[data-learn-cam-mode="focus"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: focusBtn });
+    expect(harness.getPersistedState().cameraMode).toBe('focus');
+    expect(harness.getById('learn-canvas-wrap')!.classList.contains('md-focus-mode')).toBe(true);
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(true);
+    const activeDocNodesFocus = harness
+      .querySelectorAll('[data-open-md-doc]')
+      .filter((el) => el.getAttribute('data-doc-step') === '1');
+    expect(activeDocNodesFocus).toHaveLength(4);
+    expect(harness.querySelector('[data-open-docs-popover="write-a-prd"]')).toBeNull();
+    expect(
+      activeDocNodesFocus.some(
+        (el) =>
+          el.getAttribute('data-open-md-doc') === 'TESTING_STANDARDS.md' &&
+          el.classList.contains('is-missing'),
+      ),
+    ).toBe(true);
+
+    // Act 4b: Advance Next → while in Focus mode -> glides onto Step 2, keeps cameraMode: 'focus', and collapses Step 1 back to 2 + '+2'
+    const transformBeforeStep = harness.getById('learn-vp')!.getAttribute('transform');
+    const nextBtn = harness.querySelector('[data-step-next]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: nextBtn });
+    expect(harness.getPersistedState().stepIndex).toBe(2);
+    expect(harness.getPersistedState().cameraMode).toBe('focus');
+    expect(harness.getById('learn-canvas-wrap')!.classList.contains('md-focus-mode')).toBe(true);
+    expect(harness.getById('learn-vp')!.getAttribute('transform')).not.toBe(transformBeforeStep);
+    expect(harness.querySelector('[data-open-docs-popover="write-a-prd"]')).not.toBeNull();
+    // Step back to Step 1 in Focus mode so Step 1 re-expands cleanly
+    const prevBtn = harness.querySelector('[data-step-prev]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: prevBtn });
+    expect(harness.getPersistedState().stepIndex).toBe(1);
+    expect(harness.getPersistedState().cameraMode).toBe('focus');
+    expect(harness.querySelector('[data-open-docs-popover="write-a-prd"]')).toBeNull();
+
+    // Act 5: Switch back to Fit mode, verify pan-then-click on doc node, then toggle Docs Off/On preserving manual camera transform
+    const fitBtn = harness.querySelector('[data-learn-cam-mode="fit"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: fitBtn });
+    expect(harness.getPersistedState().cameraMode).toBe('fit');
+    expect(harness.getById('learn-canvas-wrap')!.classList.contains('md-focus-mode')).toBe(false);
+
+    const wrap = harness.getById('learn-canvas-wrap')!;
+    const docNodeAfterFit = harness.querySelector('[data-open-md-doc="docs/specs/*.md"]')!;
+    const msgCountBeforePan = harness.postedMessages.length;
+    // Pan background then deliberate click on doc node (mousedown on doc -> mouseup -> click on doc) -> fires openWorkspaceDoc immediately
+    wrap.dispatch('mousedown', { target: wrap, clientX: 100, clientY: 100 });
+    harness.dispatchGlobal('mousemove', { clientX: 140, clientY: 100 });
+    harness.dispatchGlobal('mouseup', {});
+    wrap.dispatch('mousedown', { target: docNodeAfterFit, clientX: 140, clientY: 100 });
+    harness.dispatchGlobal('mouseup', {});
+    harness.getById('learn-root')!.dispatch('click', {
+      target: docNodeAfterFit,
+      stopPropagation: () => {},
+    });
+    expect(harness.postedMessages.length).toBe(msgCountBeforePan + 1);
+
+    const vpBefore = harness.getById('learn-vp')!;
     wrap.dispatch('wheel', {
       deltaY: -120,
       clientX: 300,
       clientY: 200,
       preventDefault: () => {},
     });
-    wrap.dispatch('mousedown', { target: wrap, clientX: 200, clientY: 200 });
-    harness.dispatchGlobal('mousemove', { clientX: 280, clientY: 250 });
-    harness.dispatchGlobal('mouseup', {});
     const manualTransform = vpBefore.getAttribute('transform');
-    expect(manualTransform).toBeTruthy();
+    const docsToggle = harness.querySelector('[data-toggle-canvas-docs]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: docsToggle });
 
-    const detailsCard = harness.querySelector('.lw-details-card')!;
-    const detailsToggle = harness.querySelector('[data-toggle-details]')!;
-    const detailsContent = harness.querySelector('.lw-details-content')!;
-    expect(detailsCard.classList.contains('is-open')).toBe(false);
-    expect(detailsToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(detailsContent.hasAttribute('hidden')).toBe(true);
-
-    // Act 1: Open details accordion
-    harness.getById('learn-root')!.dispatch('click', { target: detailsToggle });
-
-    // Assert 1: Accordion opens in place, state persisted, SVG element and camera transform preserved
-    expect(detailsCard.classList.contains('is-open')).toBe(true);
-    expect(detailsToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(detailsContent.hasAttribute('hidden')).toBe(false);
-    expect(harness.getPersistedState().detailsOpen).toBe(true);
-    expect(harness.getById('learn-svg')).toBe(svgBefore);
-    expect(harness.getById('learn-vp')).toBe(vpBefore);
+    expect(harness.getPersistedState().showCanvasDocs).toBe(false);
+    expect(harness.getById('lw-docs')!.children).toHaveLength(0);
+    expect(harness.querySelector('.canvas-legend')!.innerHTML).not.toContain('md-leg-sep');
     expect(harness.getById('learn-vp')!.getAttribute('transform')).toBe(manualTransform);
 
-    // Act 2: Close details accordion
-    harness.getById('learn-root')!.dispatch('click', { target: detailsToggle });
-
-    // Assert 2: Accordion closes in place without touching SVG or camera
-    expect(detailsCard.classList.contains('is-open')).toBe(false);
-    expect(detailsToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(detailsContent.hasAttribute('hidden')).toBe(true);
-    expect(harness.getPersistedState().detailsOpen).toBe(false);
-    expect(harness.getById('learn-svg')).toBe(svgBefore);
+    // Act 6: Toggle Docs back On -> restores doc nodes & legend keys while keeping manual camera transform!
+    harness.getById('learn-root')!.dispatch('click', { target: docsToggle });
+    expect(harness.getPersistedState().showCanvasDocs).toBe(true);
+    expect(harness.getById('lw-docs')!.children.length).toBeGreaterThan(0);
+    expect(harness.querySelector('.canvas-legend')!.innerHTML).toContain('md-leg-sep');
     expect(harness.getById('learn-vp')!.getAttribute('transform')).toBe(manualTransform);
+  });
+
+  it('renderLearnFlowScript_ActiveStepHelperAndDocsPopovers_EnforcesPeekFirstMutualExclusionAndOutsideClickOrEscDismissal', () => {
+    // Arrange: Step 1 (write-a-prd) has helper (domain-modeling) and 3 docs (+1 overflow)
+    const baseResult = makeGraphResult();
+    const richSkills = baseResult.skills.map((s) =>
+      s.name === 'write-a-prd'
+        ? makeSkill({
+            ...s,
+            explanation: {
+              ...s.explanation!,
+              docsRead: [
+                { path: 'GLOSSARY.md', purpose: 'Reads terms.' },
+                { path: 'AGENTS.md', purpose: 'Reads rules.' },
+              ],
+              docsWritten: [{ path: 'docs/specs/feature.md', purpose: 'Writes PRD.' }],
+            },
+          })
+        : s,
+    );
+    const harness = runLearnScriptInHarness(
+      { ...baseResult, skills: richSkills },
+      {
+        namespace: 'mattpocock/skills',
+        journeyId: 'feature-delivery',
+        stepIndex: 1,
+        maxRevealed: 1,
+        cameraMode: 'fit',
+        showCanvasDocs: true,
+      },
+      {
+        'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+        'AGENTS.md': { exists: true, matches: ['AGENTS.md'] },
+        'docs/specs/feature.md': { exists: false, matches: [] },
+      },
+    );
+
+    const activeCard = harness.querySelector('[data-jump-step="1"]')!;
+    const helperCard = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
+    const overflowPill = harness.querySelector('[data-open-docs-popover="write-a-prd"]')!;
+    const wrap = harness.getById('learn-canvas-wrap')!;
+
+    // Act 1: Click active step card -> opens Active Step peek popover, does NOT open Skill Inspector directly
+    harness.getById('learn-root')!.dispatch('click', { target: activeCard });
+    expect(harness.postedMessages).toHaveLength(0);
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(false);
+    expect(harness.getById('canvas-popover')!.innerHTML).toContain('Active step');
+    expect(harness.getById('canvas-popover')!.innerHTML).toContain('/write-a-prd');
+    expect(harness.getById('canvas-popover')!.innerHTML).toContain('Open in Skill Inspector ↗');
+    expect(harness.getById('canvas-popover')!.innerHTML).toContain('GLOSSARY.md');
+
+    // Act 2: Opening Runtime Helper closes Active Step popover (mutual exclusion)
+    harness.getById('learn-root')!.dispatch('click', { target: helperCard });
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(true);
+    expect(harness.getById('helper-popover')!.hasAttribute('hidden')).toBe(false);
+    expect(harness.getById('helper-popover')!.innerHTML).toContain('/domain-modeling');
+
+    // Act 3: Opening +N Docs Popover closes Runtime Helper popover (mutual exclusion)
+    harness.getById('learn-root')!.dispatch('click', {
+      target: overflowPill,
+      stopPropagation: () => {},
+    });
+    expect(harness.getById('helper-popover')!.hasAttribute('hidden')).toBe(true);
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(false);
+    expect(harness.getById('canvas-popover')!.innerHTML).toContain('All workspace Markdown docs');
+
+    // Act 4: Outside click on canvas dismisses +N Docs Popover
+    harness.getById('learn-root')!.dispatch('click', { target: wrap });
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(true);
+
+    // Act 5: Outside click on canvas dismisses Runtime Helper popover
+    harness.getById('learn-root')!.dispatch('click', { target: helperCard });
+    expect(harness.getById('helper-popover')!.hasAttribute('hidden')).toBe(false);
+    harness.getById('learn-root')!.dispatch('click', { target: wrap });
+    expect(harness.getById('helper-popover')!.hasAttribute('hidden')).toBe(true);
+
+    // Act 6: Escape dismisses Active Step popover
+    harness.getById('learn-root')!.dispatch('click', { target: activeCard });
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(false);
+    harness.dispatchGlobal('keydown', { key: 'Escape' });
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(true);
+
+    // Act 7: Re-open Active Step popover and click explicit Open in Skill Inspector ↗ -> posts openSkillInspector
+    harness.getById('learn-root')!.dispatch('click', { target: activeCard });
+    const inspectBtn = harness.getById('canvas-popover')!.querySelector('[data-learn-open-skill]')!;
+    expect(inspectBtn).not.toBeNull();
+    harness.getById('learn-root')!.dispatch('click', { target: inspectBtn });
+    expect(harness.postedMessages).toContainEqual({
+      type: 'openSkillInspector',
+      scopeId: 'workspace:agent-skills:/repo',
+      skillName: 'write-a-prd',
+    });
   });
 });
 
 interface LearnDomElement {
   readonly tagName: string;
   readonly id: string;
+  readonly children: readonly LearnDomElement[];
   readonly classList: {
     add(...tokens: string[]): void;
     remove(...tokens: string[]): void;
@@ -805,14 +1267,21 @@ interface LearnDomElement {
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   hasAttribute(name: string): boolean;
+  querySelector(selector: string): LearnDomElement | null;
+  querySelectorAll(selector: string): LearnDomElement[];
   dispatch(type: string, event: Record<string, unknown>): void;
 }
 
 function runLearnScriptInHarness(
   graphResult: NamespaceGraphResult,
   initialSavedState: Record<string, unknown>,
+  workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>> = {},
 ) {
-  const scriptHtml = renderLearnFlowScript(graphResult, 'nonce-learn-harness');
+  const scriptHtml = renderLearnFlowScript(
+    graphResult,
+    'nonce-learn-harness',
+    workspaceDocPresence,
+  );
   const scriptSource = scriptHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
 
   class FakeClassList {
@@ -853,6 +1322,22 @@ function runLearnScriptInHarness(
     }
   }
 
+  function extractButtonsFromHtml(html: string): FakeEl[] {
+    const out: FakeEl[] = [];
+    const btnRegex = /<button\b([^>]*)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = btnRegex.exec(html)) !== null) {
+      const attrs: Record<string, string> = {};
+      const attrRegex = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+      let am: RegExpExecArray | null;
+      while ((am = attrRegex.exec(m[1]!)) !== null) {
+        attrs[am[1]!] = am[2] ?? '';
+      }
+      out.push(new FakeEl('button', attrs));
+    }
+    return out;
+  }
+
   class FakeEl implements LearnDomElement {
     readonly tagName: string;
     readonly attrs = new Map<string, string>();
@@ -875,6 +1360,10 @@ function runLearnScriptInHarness(
       return this.attrs.get('id') ?? '';
     }
 
+    get firstChild(): FakeEl | null {
+      return this.children[0] ?? null;
+    }
+
     get innerHTML(): string {
       return this._innerHTML;
     }
@@ -883,23 +1372,36 @@ function runLearnScriptInHarness(
       this._innerHTML = val;
       if (this.id === 'learn-root' && val.includes('learn-svg')) {
         this.children.length = 0;
-        const detailsOpen = val.includes('class="lw-details-card is-open"');
-        const detailsCard = new FakeEl('div', {
-          class: detailsOpen ? 'lw-details-card is-open' : 'lw-details-card',
-        });
-        const detailsToggle = new FakeEl('button', {
-          class: 'lw-details-toggle',
-          'data-toggle-details': '1',
-          'aria-expanded': detailsOpen ? 'true' : 'false',
-        });
-        const detailsContent = new FakeEl('div', {
-          class: 'lw-details-content',
-          ...(detailsOpen ? {} : { hidden: '' }),
-        });
-        detailsCard.append(detailsToggle, detailsContent);
+        const focusClass = val.includes('learn-canvas-wrap md-focus-mode')
+          ? 'learn-canvas-wrap md-focus-mode'
+          : 'learn-canvas-wrap';
+        const wrap = new FakeEl('div', { id: 'learn-canvas-wrap', class: focusClass });
+        const hudTop = new FakeEl('div', { class: 'lw-hud-top' });
+        const camControls = new FakeEl('div', { class: 'lw-cam-controls' });
+        camControls.append(
+          new FakeEl('button', { class: 'md-cam-seg-btn', 'data-learn-cam-mode': 'focus' }),
+          new FakeEl('button', {
+            class: 'md-cam-seg-btn',
+            'data-learn-cam-mode': 'fit',
+            'data-learn-zoom': 'fit',
+          }),
+          new FakeEl('button', { class: 'md-cam-step-btn', 'data-learn-zoom': 'out' }),
+          new FakeEl('button', { class: 'md-cam-step-btn', 'data-learn-zoom': 'in' }),
+        );
+        hudTop.append(camControls);
 
-        const wrap = new FakeEl('div', { id: 'learn-canvas-wrap', class: 'learn-canvas-wrap' });
         const svg = new FakeEl('svg', { id: 'learn-svg', class: 'flow-svg' });
+        const legend = new FakeEl('div', { id: 'learn-legend', class: 'canvas-legend' });
+        const stepper = new FakeEl('div', { class: 'md-canvas-stepper' });
+        stepper.append(
+          new FakeEl('button', { class: 'md-stepper-btn', 'data-step-prev': '1' }),
+          new FakeEl('button', { class: 'md-stepper-btn primary', 'data-step-next': '1' }),
+        );
+        const docsToggle = new FakeEl('button', {
+          id: 'learn-docs-toggle',
+          class: 'md-docs-canvas-toggle',
+          'data-toggle-canvas-docs': '1',
+        });
         const pop = new FakeEl('div', {
           id: 'helper-popover',
           class: 'helper-popover',
@@ -907,17 +1409,30 @@ function runLearnScriptInHarness(
             ? { hidden: '' }
             : {}),
         });
-        wrap.append(svg, pop);
-        this.append(detailsCard, wrap);
+        const canvasPop = new FakeEl('div', {
+          id: 'canvas-popover',
+          class: 'md-docs-popover',
+          hidden: '',
+        });
+        wrap.append(hudTop, svg, legend, stepper, docsToggle, pop, canvasPop);
+        this.append(wrap);
       } else if (this.id === 'learn-svg') {
         this.children.length = 0;
         const vp = new FakeEl('g', { id: 'learn-vp', transform: 'translate(0, 0) scale(1)' });
         vp.append(
           new FakeEl('g', { id: 'lw-edges' }),
+          new FakeEl('g', { id: 'lw-docs', class: 'md-svg-doc-layer' }),
           new FakeEl('g', { id: 'lw-pulses' }),
           new FakeEl('g', { id: 'lw-nodes' }),
         );
         this.append(vp);
+      } else if (this.id === 'canvas-popover' || this.id === 'helper-popover') {
+        this.children.length = 0;
+        for (const btn of extractButtonsFromHtml(val)) {
+          this.append(btn);
+        }
+      } else {
+        this.children.length = 0;
       }
     }
 
@@ -926,6 +1441,23 @@ function runLearnScriptInHarness(
         node.parent = this;
         this.children.push(node);
       }
+    }
+
+    appendChild(node: FakeEl) {
+      this.append(node);
+      return node;
+    }
+
+    insertBefore(node: FakeEl, ref: FakeEl | null) {
+      node.parent = this;
+      if (!ref) {
+        this.children.push(node);
+        return node;
+      }
+      const idx = this.children.indexOf(ref);
+      if (idx === -1) this.children.push(node);
+      else this.children.splice(idx, 0, node);
+      return node;
     }
 
     remove() {
@@ -973,6 +1505,12 @@ function runLearnScriptInHarness(
     }
 
     matches(selector: string): boolean {
+      if (selector.includes(',')) {
+        return selector.split(',').some((part) => this.matches(part.trim()));
+      }
+      const tagMatch = selector.match(/^([a-zA-Z]+)$/);
+      if (tagMatch) return this.tagName === tagMatch[1]!.toUpperCase();
+
       const idMatch = selector.match(/^#([a-zA-Z0-9_-]+)$/);
       if (idMatch) return this.id === idMatch[1];
 
@@ -1027,7 +1565,10 @@ function runLearnScriptInHarness(
       getElementById: (id: string) => docRoot.querySelector(`#${id}`),
       querySelector: (sel: string) => docRoot.querySelector(sel),
       querySelectorAll: (sel: string) => docRoot.querySelectorAll(sel),
+      createElement: (tag: string) => new FakeEl(tag),
       createElementNS: (_ns: string, tag: string) => new FakeEl(tag),
+      addEventListener: (type: string, fn: (ev: unknown) => void) =>
+        docRoot.addEventListener(type, fn),
     },
     acquireVsCodeApi: () => ({
       postMessage: (msg: unknown) => postedMessages.push(msg),
@@ -1061,6 +1602,7 @@ function runLearnScriptInHarness(
   return {
     getById: (id: string) => docRoot.querySelector(`#${id}`),
     querySelector: (sel: string) => docRoot.querySelector(sel),
+    querySelectorAll: (sel: string) => docRoot.querySelectorAll(sel),
     getPersistedState: () => persistedState,
     postedMessages,
     dispatchGlobal: (type: string, event: Record<string, unknown>) => {
