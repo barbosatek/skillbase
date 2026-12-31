@@ -68,13 +68,11 @@ export {
 } from './domain/types.js';
 export {
   BUNDLED_COMPANION_SKILLS,
-  COMPANION_SKILL_NAME,
-  COMPANION_SKILL_VERSION,
   extractCompanionSkillVersion,
-  GRAPH_COMPANION_SKILL_NAME,
-  GRAPH_COMPANION_SKILL_VERSION,
-  renderCompanionSkillMarkdown,
-  renderGraphCompanionSkillMarkdown,
+  LEGACY_COMPANION_SKILL_NAMES,
+  renderSetupCompanionSkillMarkdown,
+  SETUP_COMPANION_SKILL_NAME,
+  SETUP_COMPANION_SKILL_VERSION,
   type BundledCompanionSkillDefinition,
 } from './explanations/CompanionSkill.js';
 export {

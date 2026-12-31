@@ -196,7 +196,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       tooltipLines.push(skill.explanation.summary);
       if (skill.explanationStatus === 'stale') {
         tooltipLines.push(
-          `Stale explanation — run /skillbase-explain ${skill.name} to refresh.`,
+          `Stale explanation — run /skillbase-setup ${skill.name} to refresh.`,
         );
       }
     } else {
@@ -204,7 +204,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
         tooltipLines.push(skill.description);
       }
       tooltipLines.push(
-        `No SkillBase explanation yet — run /skillbase-explain ${skill.name}.`,
+        `No SkillBase explanation yet — run /skillbase-setup ${skill.name}.`,
       );
     }
     if (skill.shadowedBy !== null) {

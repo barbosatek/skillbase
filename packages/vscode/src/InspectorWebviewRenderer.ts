@@ -169,7 +169,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
   const { skill, rawMarkdown, shadowsLowerScopes, nonce } = ctx;
   const nsLabel = skill.namespace ?? 'unassigned';
   const defaultToRaw = skill.explanation === null;
-  const explainCmd = `/skillbase-explain ${skill.name}`;
+  const explainCmd = `/skillbase-setup ${skill.name}`;
 
   const conflictBanner =
     skill.status === 'conflict'
@@ -367,7 +367,7 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
   const { guideResult, graphResult, allSkills, invocationFilter, nonce } = ctx;
   const { namespace, guide, skills } = guideResult;
   const heading = guide?.authorDisplayName ?? graphResult?.graph?.authorDisplayName ?? namespace;
-  const explainCmd = `/skillbase-explain ${namespace}`;
+  const explainCmd = `/skillbase-setup ${namespace}`;
   const effectiveGraphResult: NamespaceGraphResult = graphResult ?? {
     namespace,
     status: 'missing',

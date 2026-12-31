@@ -405,12 +405,33 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(refreshedSkill?.explanation?.summary).toBe('Runs a structured interview.');
   });
 
-  it('Given a clean home directory on disk and default autoInstallCompanionSkill enabled, when VS Code extension activates, then both companion skills install automatically on disk', async () => {
+  it('Given a home directory with legacy managed and custom companion skills and default autoInstallCompanionSkill enabled, when VS Code extension activates, then skillbase-setup installs, managed legacy skills are removed, and custom skills remain on disk', async () => {
     // Arrange
     const root = await createTempDir('skillbase-vscode-auto-install-');
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
     await fs.mkdir(path.join(repoDir, '.agents', 'skills'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'skillbase-explain'), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph'), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'skillbase-graph'), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md'),
+      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy\n',
+    );
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph', 'SKILL.md'),
+      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled\n',
+    );
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md'),
+      '---\nname: skillbase-graph\ndescription: Custom user skill\n---\nkeep me\n',
+    );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
     const watched = createRealWatchedVsCodeHost(repoDir, { config: {} });
@@ -419,23 +440,37 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    const explainPath = path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md');
-    const graphPath = path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md');
-    const explainExists = await fs
-      .access(explainPath)
+    const setupPath = path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md');
+    const explainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
+    const disabledGraphDir = path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph');
+    const customGraphPath = path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md');
+
+    const setupExists = await fs
+      .access(setupPath)
       .then(() => true)
       .catch(() => false);
-    const graphExists = await fs
-      .access(graphPath)
+    const explainExists = await fs
+      .access(explainDir)
+      .then(() => true)
+      .catch(() => false);
+    const disabledGraphExists = await fs
+      .access(disabledGraphDir)
+      .then(() => true)
+      .catch(() => false);
+    const customGraphExists = await fs
+      .access(customGraphPath)
       .then(() => true)
       .catch(() => false);
     const discoveredNames = ext.treeProvider.getSnapshot().skills.map((s) => s.name);
     ext.dispose();
 
     // Assert
-    expect(explainExists).toBe(true);
-    expect(graphExists).toBe(true);
-    expect(discoveredNames).toContain('skillbase-explain');
+    expect(setupExists).toBe(true);
+    expect(explainExists).toBe(false);
+    expect(disabledGraphExists).toBe(false);
+    expect(customGraphExists).toBe(true);
+    expect(discoveredNames).toContain('skillbase-setup');
+    expect(discoveredNames).not.toContain('skillbase-explain');
     expect(discoveredNames).toContain('skillbase-graph');
   });
 

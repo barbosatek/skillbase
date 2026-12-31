@@ -5,6 +5,7 @@ import {
   isInvocationFilter,
   type BatchDeleteOptions,
   type BatchToggleOptions,
+  type CompanionSkillInstallResult,
   type ConflictResolution,
   type InvocationFilter,
   type Skill,
@@ -913,33 +914,9 @@ export function activateSkillBaseExtension(
 
     host.registerCommand('skillbase.setupCompanionSkill', async () => {
       const results = await service.installAllCompanionSkills();
-      const installed = results.filter((r) => r.action === 'installed');
-      const updated = results.filter((r) => r.action === 'updated');
-
-      if (installed.length > 0 && updated.length === 0) {
-        const summary = installed
-          .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-          .join(', ');
-        host.showInformationMessage(`SkillBase: Installed companion skills (${summary}).`);
-      } else if (updated.length > 0 && installed.length === 0) {
-        const summary = updated
-          .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-          .join(', ');
-        host.showInformationMessage(`SkillBase: Updated companion skills (${summary}).`);
-      } else if (installed.length > 0 || updated.length > 0) {
-        const parts: string[] = [];
-        if (installed.length > 0) {
-          parts.push(`installed ${installed.map((r) => r.status.name).join(', ')}`);
-        }
-        if (updated.length > 0) {
-          parts.push(`updated ${updated.map((r) => r.status.name).join(', ')}`);
-        }
-        host.showInformationMessage(`SkillBase: Companion skills synced (${parts.join('; ')}).`);
-      } else {
-        const names = results.map((r) => r.status.name).join(', ');
-        host.showInformationMessage(
-          `SkillBase: Companion skills (${names}) are already up-to-date.`,
-        );
+      const message = formatCompanionSyncMessage(results, true);
+      if (message !== null) {
+        host.showInformationMessage(message);
       }
       await refresh();
     }),
@@ -1121,27 +1098,11 @@ export function activateSkillBaseExtension(
     if (isDisposed) {
       return;
     }
-    const installed = results.filter((r) => r.action === 'installed');
-    const updated = results.filter((r) => r.action === 'updated');
-    if (installed.length === 0 && updated.length === 0) {
+    const message = formatCompanionSyncMessage(results, false);
+    if (message === null) {
       return;
     }
-    if (installed.length > 0 && updated.length === 0) {
-      const summary = installed
-        .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-        .join(', ');
-      host.showInformationMessage(`SkillBase: Installed companion skills (${summary}).`);
-    } else if (updated.length > 0 && installed.length === 0) {
-      const summary = updated
-        .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-        .join(', ');
-      host.showInformationMessage(`SkillBase: Updated companion skills (${summary}).`);
-    } else {
-      const summary = [...installed, ...updated]
-        .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-        .join(', ');
-      host.showInformationMessage(`SkillBase: Installed and updated companion skills (${summary}).`);
-    }
+    host.showInformationMessage(message);
     await refresh();
   };
 
@@ -1166,4 +1127,39 @@ export function activateSkillBaseExtension(
       }
     },
   };
+}
+
+function formatCompanionSyncMessage(
+  results: readonly CompanionSkillInstallResult[],
+  includeUpToDate: boolean,
+): string | null {
+  const installed = results.filter((r) => r.action === 'installed');
+  const updated = results.filter((r) => r.action === 'updated');
+  const removedLegacy = [
+    ...new Set(results.flatMap((r) => r.removedLegacySkills ?? [])),
+  ].sort((a, b) => a.localeCompare(b));
+  const legacySuffix =
+    removedLegacy.length > 0 ? `; removed legacy ${removedLegacy.join(', ')}` : '';
+
+  if (installed.length > 0) {
+    const summary = installed
+      .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+      .join(', ');
+    return `SkillBase: Installed companion skill (${summary})${legacySuffix}.`;
+  }
+  if (updated.length > 0) {
+    const summary = updated
+      .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
+      .join(', ');
+    return `SkillBase: Updated companion skill (${summary})${legacySuffix}.`;
+  }
+  if (removedLegacy.length > 0) {
+    const names = results.map((r) => r.status.name).join(', ');
+    return `SkillBase: Companion skill (${names}) is up-to-date${legacySuffix}.`;
+  }
+  if (!includeUpToDate) {
+    return null;
+  }
+  const names = results.map((r) => r.status.name).join(', ');
+  return `SkillBase: Companion skill (${names}) is already up-to-date.`;
 }

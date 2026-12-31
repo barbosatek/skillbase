@@ -57,7 +57,7 @@ export class SkillDecorationProvider implements FileDecorationProviderLike {
       return {
         badge: '~',
         colorId: 'warning',
-        tooltip: `Stale explanation — run /skillbase-explain ${skill.name}`,
+        tooltip: `Stale explanation — run /skillbase-setup ${skill.name}`,
       };
     }
 

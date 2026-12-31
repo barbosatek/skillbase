@@ -3,12 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  COMPANION_SKILL_NAME,
   computeNamespaceGraphHash,
   computeSkillContentHash,
-  GRAPH_COMPANION_SKILL_NAME,
-  GRAPH_COMPANION_SKILL_VERSION,
   NodeFileSystem,
+  SETUP_COMPANION_SKILL_NAME,
+  SETUP_COMPANION_SKILL_VERSION,
   SkillBaseService,
   type NamespaceSkillGraph,
 } from '@skillbase/core';
@@ -28,8 +27,8 @@ afterEach(async () => {
   }
 });
 
-describe('Skill Graph Store and Dual Companion Skill integration (real filesystem)', () => {
-  it('Given a real workspace and clean home dir, when installing companion skills, writing skillbase-graphs.json, editing a skill, and deleting a skill, then install, validation, staleness, and pruning work end-to-end on disk', async () => {
+describe('Skill Graph Store and Unified Companion Skill integration (real filesystem)', () => {
+  it('Given a real workspace and clean home dir, when installing companion skill, writing skillbase-graphs.json, editing a skill, and deleting a skill, then install, validation, staleness, and pruning work end-to-end on disk', async () => {
     // Arrange
     const root = await createTempDir('skillbase-graph-int-');
     const homeDir = path.join(root, 'home');
@@ -54,10 +53,10 @@ describe('Skill Graph Store and Dual Companion Skill integration (real filesyste
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
 
-    // Act — 1. Install both bundled companion skills to real disk
+    // Act — 1. Install bundled companion skill to real disk
     const installed = await service.installAllCompanionSkills();
-    const graphSkillContent = await fs.readFile(
-      path.join(homeDir, '.agents', 'skills', GRAPH_COMPANION_SKILL_NAME, 'SKILL.md'),
+    const setupSkillContent = await fs.readFile(
+      path.join(homeDir, '.agents', 'skills', SETUP_COMPANION_SKILL_NAME, 'SKILL.md'),
       'utf8',
     );
 
@@ -131,10 +130,11 @@ describe('Skill Graph Store and Dual Companion Skill integration (real filesyste
 
     // Assert
     expect(installed.map((r) => [r.status.name, r.action])).toEqual([
-      [COMPANION_SKILL_NAME, 'installed'],
-      [GRAPH_COMPANION_SKILL_NAME, 'installed'],
+      [SETUP_COMPANION_SKILL_NAME, 'installed'],
     ]);
-    expect(graphSkillContent).toContain(`skillbase-companion-version: ${GRAPH_COMPANION_SKILL_VERSION}`);
+    expect(setupSkillContent).toContain(
+      `skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`,
+    );
     expect(validated.ok).toBe(true);
     if (validated.ok) {
       expect(validated.value[0]?.valid).toBe(true);

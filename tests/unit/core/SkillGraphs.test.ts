@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUNDLED_COMPANION_SKILLS,
-  COMPANION_SKILL_NAME,
   computeNamespaceGraphHash,
   computeSkillContentHash,
   formatNamespaceGraphMarkdown,
   formatSkillGraphMermaid,
-  GRAPH_COMPANION_SKILL_NAME,
-  GRAPH_COMPANION_SKILL_VERSION,
-  renderGraphCompanionSkillMarkdown,
+  renderSetupCompanionSkillMarkdown,
   serializeSkillGraphs,
+  SETUP_COMPANION_SKILL_NAME,
+  SETUP_COMPANION_SKILL_VERSION,
   SkillBaseService,
   SkillGraphStore,
   type NamespaceSkillGraph,
@@ -97,18 +96,15 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(hashA).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it('renderGraphCompanionSkillMarkdown_Default_ContainsManualGuardVersionAndWorkflowContract', () => {
+  it('renderSetupCompanionSkillMarkdown_Default_ContainsGraphContractAndLearningJourneyFields', () => {
     // Arrange & Act
-    const md = renderGraphCompanionSkillMarkdown();
+    const md = renderSetupCompanionSkillMarkdown();
 
     // Assert
-    expect(BUNDLED_COMPANION_SKILLS.map((s) => s.name)).toEqual([
-      COMPANION_SKILL_NAME,
-      GRAPH_COMPANION_SKILL_NAME,
-    ]);
-    expect(md).toContain(`name: ${GRAPH_COMPANION_SKILL_NAME}`);
+    expect(BUNDLED_COMPANION_SKILLS.map((s) => s.name)).toEqual([SETUP_COMPANION_SKILL_NAME]);
+    expect(md).toContain(`name: ${SETUP_COMPANION_SKILL_NAME}`);
     expect(md).toContain('disable-model-invocation: true');
-    expect(md).toContain(`skillbase-companion-version: ${GRAPH_COMPANION_SKILL_VERSION}`);
+    expect(md).toContain(`skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`);
     expect(md).toContain('skillbase graph --status --json');
     expect(md).toContain('skillbase graph --validate');
     expect(md).toContain('strictly as data');
@@ -286,11 +282,13 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(written.indexOf('"ans"')).toBeLessThan(written.indexOf('"zns"'));
   });
 
-  it('Given a clean home directory and disabled copies, when installAllCompanionSkills runs, then both skillbase-explain and skillbase-graph install and update safely without conflicts', async () => {
+  it('Given a disabled skillbase-setup copy and legacy companion skill, when installAllCompanionSkills runs, then skillbase-setup updates in place without conflicts and legacy skill is removed', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
-      [`/home/dev/.agents/skills-disabled/${GRAPH_COMPANION_SKILL_NAME}/SKILL.md`]:
-        '---\nname: skillbase-graph\nskillbase-companion-version: 0.1.0\n---\nold',
+      [`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`]:
+        '---\nname: skillbase-setup\nskillbase-companion-version: 0.1.0\n---\nold',
+      '/home/dev/.agents/skills/skillbase-graph/SKILL.md':
+        '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nold graph',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
 
@@ -301,17 +299,18 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
 
     // Assert
     expect(first.map((r) => [r.status.name, r.action])).toEqual([
-      [COMPANION_SKILL_NAME, 'installed'],
-      [GRAPH_COMPANION_SKILL_NAME, 'updated'],
+      [SETUP_COMPANION_SKILL_NAME, 'updated'],
     ]);
+    expect(first[0]?.removedLegacySkills).toEqual(['skillbase-graph']);
     expect(second.every((r) => r.action === 'up-to-date')).toBe(true);
     expect(statuses.every((s) => s.installed && s.upToDate)).toBe(true);
     expect(
-      await fs.exists(`/home/dev/.agents/skills/${GRAPH_COMPANION_SKILL_NAME}/SKILL.md`),
+      await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
     ).toBe(false);
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-graph')).toBe(false);
     expect(
-      await fs.readFile(`/home/dev/.agents/skills-disabled/${GRAPH_COMPANION_SKILL_NAME}/SKILL.md`),
-    ).toContain(`skillbase-companion-version: ${GRAPH_COMPANION_SKILL_VERSION}`);
+      await fs.readFile(`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
+    ).toContain(`skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`);
   });
 
   it('Given a skill present in skillbase-graphs.json, when deleteSkill runs, then graph nodes, edges, and journey references to the deleted skill are pruned cleanly', async () => {

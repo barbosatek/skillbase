@@ -507,8 +507,8 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(fake.treeViews.get('skillbase.skillsView')?.revealed.length).toBeGreaterThan(0);
 
     // 5. Interactive WebviewPanel messages (copyText, toggleSkill, openNamespaceGuide, enable/disableNamespace, deleteSkill)
-    await stalePanel!.sendMessage({ type: 'copyText', text: '/skillbase-explain stale-one' });
-    expect(fake.clipboardHistory).toContain('/skillbase-explain stale-one');
+    await stalePanel!.sendMessage({ type: 'copyText', text: '/skillbase-setup stale-one' });
+    expect(fake.clipboardHistory).toContain('/skillbase-setup stale-one');
 
     await stalePanel!.sendMessage({ type: 'toggleSkill' });
     expect(await fs.exists('/repo/.agents/skills-disabled/stale-one/SKILL.md')).toBe(true);

@@ -221,6 +221,7 @@ export interface CompanionSkillStatus {
 export interface CompanionSkillInstallResult {
   readonly action: 'installed' | 'updated' | 'up-to-date';
   readonly status: CompanionSkillStatus;
+  readonly removedLegacySkills?: readonly string[];
 }
 
 export interface ExplanationStatusEntry {

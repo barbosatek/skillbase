@@ -441,7 +441,7 @@ describe('Interactive Ink TUI', () => {
     expect(freshDetailFrame).toContain('When to use: Before writing a spec');
     expect(freshDetailFrame).toContain('Resolved design decisions');
     expect(freshDetailFrame).toContain('/grill-me design a CLI');
-    expect(missingDetailFrame).toContain('/skillbase-explain missing-skill');
+    expect(missingDetailFrame).toContain('/skillbase-setup missing-skill');
     expect(missingDetailFrame).toContain('Missing skill frontmatter');
     expect(staleDetailFrame).toContain('Stale explanation');
     expect(scopeDetailFrame).toContain('Select an individual skill');

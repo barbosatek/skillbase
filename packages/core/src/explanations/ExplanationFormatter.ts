@@ -13,7 +13,7 @@ export function formatSkillExplanationMarkdown(skill: Skill): string {
   if (skill.explanationStatus === 'missing' || skill.explanation === null) {
     lines.push('');
     lines.push(
-      '> No SkillBase explanation is stored for this skill yet. Run `/skillbase-explain ' +
+      '> No SkillBase explanation is stored for this skill yet. Run `/skillbase-setup ' +
         `${skill.name}\` in your agent harness to generate one.`,
     );
     if (skill.description !== null) {
@@ -26,7 +26,7 @@ export function formatSkillExplanationMarkdown(skill: Skill): string {
   if (skill.explanationStatus === 'stale') {
     lines.push('');
     lines.push(
-      `> **Stale explanation:** \`SKILL.md\` changed since this explanation was generated. Run \`/skillbase-explain ${skill.name}\` to refresh.`,
+      `> **Stale explanation:** \`SKILL.md\` changed since this explanation was generated. Run \`/skillbase-setup ${skill.name}\` to refresh.`,
     );
   }
 
@@ -107,7 +107,7 @@ export function formatNamespaceGuideMarkdown(result: NamespaceGuideResult): stri
   if (missingCount > 0 || staleCount > 0) {
     lines.push('');
     lines.push(
-      `> ${missingCount} missing, ${staleCount} stale explanations. Run \`/skillbase-explain ${namespace}\` to update.`,
+      `> ${missingCount} missing, ${staleCount} stale explanations. Run \`/skillbase-setup ${namespace}\` to update.`,
     );
   }
 

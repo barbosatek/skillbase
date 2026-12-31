@@ -308,21 +308,20 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     await fs.writeFile(skillPath, '---\nname: grill-me\ndisable-model-invocation: true\n---\n');
     const envOpts = { cwd: repoDir, homeDir };
 
-    // Act — 1. setup-skill installs both companion skills globally
+    // Act — 1. setup-skill installs unified skillbase-setup companion skill globally
     const setupRes = execSkillbase(['setup-skill', '--json'], envOpts);
     expect(setupRes.exitCode).toBe(0);
     const setupJson = JSON.parse(setupRes.stdout) as {
       action: string;
       skills: Array<{ status: { name: string } }>;
+      removedLegacySkills: string[];
     };
     expect(setupJson.action).toBe('installed');
-    expect(setupJson.skills.map((s) => s.status.name)).toEqual([
-      'skillbase-explain',
-      'skillbase-graph',
-    ]);
+    expect(setupJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
+    expect(setupJson.removedLegacySkills).toEqual([]);
     expect(
       await fs
-        .access(path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md'))
+        .access(path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md'))
         .then(() => true)
         .catch(() => false),
     ).toBe(true);
@@ -589,5 +588,80 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
 
     expect(invalidRes.exitCode).toBe(1);
     expect(invalidRes.stderr).toContain('steps[0].prompt must be a string.');
+  });
+
+  it('Given an isolated home directory with one SkillBase-managed legacy skill and one custom user skill, when running compiled skillbase setup-skill, then skillbase-setup installs, only the managed legacy skill is removed, and the custom skill is preserved', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-setup-legacy-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    const managedExplainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
+    const customGraphDir = path.join(homeDir, '.agents', 'skills', 'skillbase-graph');
+    const managedDisabledGraphDir = path.join(
+      homeDir,
+      '.agents',
+      'skills-disabled',
+      'skillbase-graph',
+    );
+    await fs.mkdir(repoDir, { recursive: true });
+    await fs.mkdir(managedExplainDir, { recursive: true });
+    await fs.mkdir(customGraphDir, { recursive: true });
+    await fs.mkdir(managedDisabledGraphDir, { recursive: true });
+
+    await fs.writeFile(
+      path.join(managedExplainDir, 'SKILL.md'),
+      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nLegacy explain\n',
+    );
+    await fs.writeFile(
+      path.join(customGraphDir, 'SKILL.md'),
+      '---\nname: skillbase-graph\ndescription: Custom graph helper\n---\nUser custom content\n',
+    );
+    await fs.writeFile(
+      path.join(managedDisabledGraphDir, 'SKILL.md'),
+      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nLegacy disabled graph\n',
+    );
+
+    const envOpts = { cwd: repoDir, homeDir };
+
+    // Act
+    const humanRes = execSkillbase(['setup-skill'], envOpts);
+    const jsonRes = execSkillbase(['setup-skill', '--json'], envOpts);
+
+    const setupMd = await fs.readFile(
+      path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md'),
+      'utf8',
+    );
+    const managedExplainExists = await fs
+      .access(managedExplainDir)
+      .then(() => true)
+      .catch(() => false);
+    const managedDisabledGraphExists = await fs
+      .access(managedDisabledGraphDir)
+      .then(() => true)
+      .catch(() => false);
+    const customGraphContent = await fs.readFile(path.join(customGraphDir, 'SKILL.md'), 'utf8');
+
+    // Assert
+    expect(humanRes.exitCode).toBe(0);
+    expect(humanRes.stdout).toContain('Installed companion skill skillbase-setup v1.0.0');
+    expect(humanRes.stdout).toContain(
+      'Removed legacy companion skills: skillbase-explain, skillbase-graph.',
+    );
+    expect(setupMd).toContain('name: skillbase-setup');
+    expect(setupMd).toContain('disable-model-invocation: true');
+    expect(setupMd).toContain('skillbase-companion-version: 1.0.0');
+    expect(managedExplainExists).toBe(false);
+    expect(managedDisabledGraphExists).toBe(false);
+    expect(customGraphContent).toContain('User custom content');
+
+    expect(jsonRes.exitCode).toBe(0);
+    const secondJson = JSON.parse(jsonRes.stdout) as {
+      action: string;
+      skills: Array<{ status: { name: string } }>;
+      removedLegacySkills: string[];
+    };
+    expect(secondJson.action).toBe('up-to-date');
+    expect(secondJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
+    expect(secondJson.removedLegacySkills).toEqual([]);
   });
 });

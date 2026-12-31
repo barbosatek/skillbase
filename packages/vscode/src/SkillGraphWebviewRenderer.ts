@@ -229,7 +229,7 @@ svg#sg-svg { width: 100%; height: 100%; display: block; }
 `;
 
 export function renderSkillGraphSection(graphResult: NamespaceGraphResult): string {
-  const cmd = `/skillbase-graph ${graphResult.namespace}`;
+  const cmd = `/skillbase-setup ${graphResult.namespace}`;
   const graph = graphResult.graph;
 
   if (graph === null) {

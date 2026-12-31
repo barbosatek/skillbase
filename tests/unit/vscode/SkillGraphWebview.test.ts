@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeNamespaceGraphHash,
   computeSkillContentHash,
-  GRAPH_COMPANION_SKILL_NAME,
+  SETUP_COMPANION_SKILL_NAME,
   SkillBaseService,
   type NamespaceGraphResult,
   type NamespaceSkillGraph,
@@ -269,13 +269,13 @@ describe('VS Code Skill Graph Webview and Dual Companion Skill Auto-Install', ()
 
     // Assert
     expect(htmlWithoutGraph).toContain('data-ns-tab="guide"');
-    expect(htmlWithoutGraph).toContain('/skillbase-graph mattpocock/skills');
+    expect(htmlWithoutGraph).toContain('/skillbase-setup mattpocock/skills');
     expect(htmlWithGraph).toContain('data-ns-tab="graph"');
     expect(htmlWithGraph).toContain('Stale skill graph');
     expect(htmlWithGraph).not.toContain('</script><script>alert(1)');
   });
 
-  it('Given default autoInstallCompanionSkill enabled, when extension activates and user opens Namespace Guide with stored graph, then both companion skills install, graphs file is watched, and graph pivot opens Skill Inspector', async () => {
+  it('Given default autoInstallCompanionSkill enabled, when extension activates and user opens Namespace Guide with stored graph, then skillbase-setup installs, graphs file is watched, and graph pivot opens Skill Inspector', async () => {
     // Arrange
     const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill\n';
     const tddMd = '---\nname: tdd\n---\n# TDD\n';
@@ -321,9 +321,8 @@ describe('VS Code Skill Graph Webview and Dual Companion Skill Auto-Install', ()
     ext.dispose();
 
     // Assert
-    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
     expect(
-      await fs.exists(`/home/dev/.agents/skills/${GRAPH_COMPANION_SKILL_NAME}/SKILL.md`),
+      await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
     ).toBe(true);
     expect(fake.watchers.some((p) => p.includes('skillbase-graphs.json'))).toBe(true);
     expect(nsWebview.html).toContain('One spine backed by primitives');
