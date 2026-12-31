@@ -62,6 +62,15 @@ export {
   type SkillGraphWebviewPayload,
   type SkillGraphWebviewSkillMeta,
 } from './SkillGraphWebviewRenderer.js';
+export {
+  buildSkillsDirectoryPayload,
+  renderSkillsDirectoryScript,
+  renderSkillsDirectorySection,
+  SKILLS_DIRECTORY_STYLES,
+  type SkillsDirectoryPayload,
+  type SkillsDirectoryRenderInput,
+  type SkillsDirectorySkillItem,
+} from './SkillsDirectoryWebviewRenderer.js';
 export { StatusBarController } from './StatusBarController.js';
 export type {
   Disposable,

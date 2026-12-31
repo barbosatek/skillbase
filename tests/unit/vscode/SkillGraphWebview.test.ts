@@ -15,6 +15,7 @@ import {
   renderNamespaceGuideHtml,
   renderSkillGraphScript,
   renderSkillGraphSection,
+  SKILL_GRAPH_STYLES,
   type FileSystemWatcherHandle,
   type StatusBarHandle,
   type VsCodeHost,
@@ -92,9 +93,7 @@ function makeGraph(sourceHash = 'hash-ns'): NamespaceSkillGraph {
       {
         id: 'main',
         title: 'Main Journey',
-        steps: [
-          { node: 'grill-me', invokes: ['tdd'], note: 'Interview and test.' },
-        ],
+        steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Interview and test.' }],
       },
     ],
     sourceHash,
@@ -125,7 +124,7 @@ function createGraphTestHost(config: Record<string, unknown> = {}) {
     registerFileDecorationProvider: () => ({ dispose: () => {} }),
     getWorkspaceState: () => undefined,
     updateWorkspaceState: async () => {},
-    getConfiguration: <T,>(key: string, defaultValue: T) =>
+    getConfiguration: <T>(key: string, defaultValue: T) =>
       key in config ? (config[key] as T) : defaultValue,
     registerCommand: (id, handler) => {
       commands.set(id, handler);
@@ -326,13 +325,125 @@ describe('VS Code Skill Graph Webview and Dual Companion Skill Auto-Install', ()
     ext.dispose();
 
     // Assert
-    expect(
-      await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
-    ).toBe(true);
+    expect(await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`)).toBe(
+      true,
+    );
     expect(fake.watchers.some((p) => p.includes('skillbase-graphs.json'))).toBe(true);
     expect(nsWebview.html).toContain('One spine backed by primitives');
     expect(nsWebview.html).toContain('Focus Reflow');
     expect(fake.webviews).toHaveLength(2);
     expect(fake.webviews[1]?.panelId).toContain('grill-me');
+  });
+
+  it('renderSkillGraphSectionAndScript_UnifiedAppleCleanTokens_EmitsSegmentedControlsOpenChevronsElevatedCardsAndStatePersistence', () => {
+    // Arrange
+    const longNameSkill = makeSkill({
+      name: 'super-long-enterprise-architecture-review',
+      invocationMode: 'user-only',
+      disableModelInvocation: true,
+    });
+    const helperSkill = makeSkill({
+      name: 'tdd',
+      status: 'enabled',
+      invocationMode: 'both',
+      disableModelInvocation: false,
+    });
+    const graphResult: NamespaceGraphResult = {
+      namespace: 'mattpocock/skills',
+      status: 'fresh',
+      sourceHash: 'hash-ns',
+      graphsPath: '/repo/.agents/skillbase-graphs.json',
+      graph: {
+        ...makeGraph('hash-ns'),
+        layers: [
+          { id: 'spine', label: 'Discovery -> Delivery Spine', band: 'spine', color: '#52a9ff' },
+          { id: 'primitives', label: 'Runtime Helpers', band: 'bottom', color: '#f0b443' },
+        ],
+        nodes: [
+          {
+            id: 'super-long-enterprise-architecture-review',
+            layer: 'spine',
+            order: 0,
+            role: 'Deep architecture -> design review',
+          },
+          { id: 'tdd', layer: 'primitives', order: 0, role: 'Red-green loop' },
+        ],
+        edges: [
+          {
+            from: 'super-long-enterprise-architecture-review',
+            to: 'tdd',
+            kind: 'invokes',
+            label: 'runs TDD loop',
+            evidence: 'Invokes tdd during delivery.',
+          },
+        ],
+      },
+      skills: [longNameSkill, helperSkill],
+    };
+
+    // Act
+    const sectionHtml = renderSkillGraphSection(graphResult);
+    const scriptHtml = renderSkillGraphScript(graphResult, 'nonce-unified-graph');
+    const fullHtml = renderNamespaceGuideHtml({
+      guideResult: {
+        namespace: 'mattpocock/skills',
+        guide: null,
+        skills: [longNameSkill, helperSkill],
+      },
+      graphResult,
+      allSkills: [longNameSkill, helperSkill],
+      invocationFilter: 'all',
+      nonce: 'nonce-unified-graph',
+    });
+
+    // Assert: unified CSS tokens, ambient radial canvas, 24px dot grid, rx=16 bands, rx=12 cards, frosted HUD
+    expect(SKILL_GRAPH_STYLES).toContain('--lw-canvas-bg');
+    expect(SKILL_GRAPH_STYLES).toContain('24px 24px');
+    expect(SKILL_GRAPH_STYLES).toContain('--lw-surface-glass');
+    expect(SKILL_GRAPH_STYLES).toContain('backdrop-filter: blur(12px)');
+    expect(SKILL_GRAPH_STYLES).toContain('rx: 16');
+    expect(SKILL_GRAPH_STYLES).toContain('rx: 12');
+    expect(SKILL_GRAPH_STYLES).toContain('rx: 9.5');
+
+    // Assert: Apple segmented controls for Focus Reflow / Keep Map and 1-Hop / Full Chain
+    expect(sectionHtml).toContain('class="sg-seg"');
+    expect(sectionHtml).toContain('class="sg-seg-btn active" id="sg-lens-reflow"');
+    expect(sectionHtml).toContain('class="sg-seg-btn" id="sg-lens-inplace"');
+    expect(sectionHtml).toContain('class="sg-seg-btn active" id="sg-depth-1"');
+    expect(sectionHtml).toContain('class="sg-seg-btn" id="sg-depth-full"');
+    expect(sectionHtml).toContain('id="sg-focus-banner"');
+    expect(sectionHtml).toContain('← Full Map');
+    expect(sectionHtml).toContain('lw-cam-controls');
+    expect(sectionHtml).toContain('Open in Skill Inspector ↗');
+
+    // Assert: unified script uses 212x54 cards, feDropShadow, open chevron marker, no user-only badge on cards, no arrow on invokes, and vscode state persistence
+    expect(scriptHtml).toContain('const NODE_W = 212;');
+    expect(scriptHtml).toContain('const NODE_H = 54;');
+    expect(scriptHtml).toContain('feDropShadow');
+    expect(scriptHtml).toContain('M 1 1.5 L 8.5 5 L 1 8.5');
+    expect(scriptHtml).toContain('titleFontSize');
+    expect(scriptHtml).not.toContain('sg-node-pill-bg');
+    expect(scriptHtml).not.toContain("'user-only'");
+    expect(scriptHtml).toContain("edge.kind === 'invokes'");
+    expect(scriptHtml).toContain('fgSelectedId');
+    expect(scriptHtml).toContain('fgLens');
+    expect(scriptHtml).toContain('fgDepth');
+    expect(scriptHtml).toContain('fgSearch');
+    expect(scriptHtml).toContain('vscodeApi.getState');
+    expect(scriptHtml).toContain('vscodeApi.setState');
+    expect(scriptHtml).toContain('vscode-light');
+    expect(scriptHtml).toContain('lw-produces-callout');
+
+    // Assert: strict CSP, zero external CDNs, zero inline handlers, valid vm.Script
+    expect(fullHtml).toContain(
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-nonce-unified-graph';",
+    );
+    expect(fullHtml).not.toMatch(/https?:\/\/[^\s"'<>]*cdn/i);
+    expect(fullHtml).not.toMatch(
+      /\bon(?:click|change|input|load|error|keydown|keyup|mouseover|submit)\s*=/i,
+    );
+    const match = scriptHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+    expect(() => new vm.Script(match![1]!)).not.toThrow();
   });
 });

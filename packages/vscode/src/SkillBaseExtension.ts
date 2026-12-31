@@ -11,10 +11,7 @@ import {
   type Skill,
   type SkillBaseService,
 } from '@skillbase/core';
-import {
-  renderNamespaceGuideHtml,
-  renderSkillInspectorHtml,
-} from './InspectorWebviewRenderer.js';
+import { renderNamespaceGuideHtml, renderSkillInspectorHtml } from './InspectorWebviewRenderer.js';
 import { SkillDecorationProvider } from './SkillDecorationProvider.js';
 import {
   parseDraggedSkills,
@@ -153,10 +150,18 @@ export function activateSkillBaseExtension(
       sameNameCount > 1 || skill.scopeKind !== 'workspace'
         ? `${skill.name} (${skill.scopeLabel})`
         : skill.name;
+    let role: string | null = null;
+    if (skill.namespace !== null) {
+      const graphRes = await service.getNamespaceGraph(skill.namespace, getWorkspaceOpts());
+      if (graphRes.ok && graphRes.value.graph !== null) {
+        role = graphRes.value.graph.nodes.find((n) => n.id === skill.name)?.role ?? null;
+      }
+    }
     const html = renderSkillInspectorHtml({
       skill,
       rawMarkdown,
       shadowsLowerScopes,
+      role,
       nonce: createNonce(),
     });
     return { title, html };
@@ -547,10 +552,7 @@ export function activateSkillBaseExtension(
     });
   };
 
-  const handleWebviewMessage = async (
-    rawMessage: unknown,
-    contextSkill?: Skill,
-  ): Promise<void> => {
+  const handleWebviewMessage = async (rawMessage: unknown, contextSkill?: Skill): Promise<void> => {
     if (typeof rawMessage !== 'object' || rawMessage === null) {
       return;
     }
@@ -599,13 +601,25 @@ export function activateSkillBaseExtension(
       return;
     }
 
+    if (type === 'toggleSkill') {
+      const target =
+        contextSkill ??
+        (typeof msg.scopeId === 'string' && typeof msg.skillName === 'string'
+          ? treeProvider
+              .getSnapshot()
+              .skills.find((s) => s.scopeId === msg.scopeId && s.name === msg.skillName)
+          : undefined);
+      if (target !== undefined) {
+        await toggleSingleSkill(target);
+      }
+      return;
+    }
+
     if (contextSkill === undefined) {
       return;
     }
 
-    if (type === 'toggleSkill') {
-      await toggleSingleSkill(contextSkill);
-    } else if (type === 'resolveConflict') {
+    if (type === 'resolveConflict') {
       const keep = msg.keep === 'active' || msg.keep === 'disabled' ? msg.keep : undefined;
       await resolveConflictForSkill(contextSkill, keep);
     } else if (type === 'manageSets') {
@@ -1135,22 +1149,18 @@ function formatCompanionSyncMessage(
 ): string | null {
   const installed = results.filter((r) => r.action === 'installed');
   const updated = results.filter((r) => r.action === 'updated');
-  const removedLegacy = [
-    ...new Set(results.flatMap((r) => r.removedLegacySkills ?? [])),
-  ].sort((a, b) => a.localeCompare(b));
+  const removedLegacy = [...new Set(results.flatMap((r) => r.removedLegacySkills ?? []))].sort(
+    (a, b) => a.localeCompare(b),
+  );
   const legacySuffix =
     removedLegacy.length > 0 ? `; removed legacy ${removedLegacy.join(', ')}` : '';
 
   if (installed.length > 0) {
-    const summary = installed
-      .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-      .join(', ');
+    const summary = installed.map((r) => `${r.status.name} v${r.status.bundledVersion}`).join(', ');
     return `SkillBase: Installed companion skill (${summary})${legacySuffix}.`;
   }
   if (updated.length > 0) {
-    const summary = updated
-      .map((r) => `${r.status.name} v${r.status.bundledVersion}`)
-      .join(', ');
+    const summary = updated.map((r) => `${r.status.name} v${r.status.bundledVersion}`).join(', ');
     return `SkillBase: Updated companion skill (${summary})${legacySuffix}.`;
   }
   if (removedLegacy.length > 0) {

@@ -1,4 +1,8 @@
-import { formatSkillGraphMermaid, type NamespaceGraphResult, type NamespaceSkillGraph } from '@skillbase/core';
+import {
+  formatSkillGraphMermaid,
+  type NamespaceGraphResult,
+  type NamespaceSkillGraph,
+} from '@skillbase/core';
 
 export interface SkillGraphWebviewSkillMeta {
   readonly scopeId: string;
@@ -84,148 +88,456 @@ export function buildSkillGraphPayload(
 }
 
 export const SKILL_GRAPH_STYLES = `
+:root {
+  --sg-edge-flows: #52a9ff;
+  --sg-edge-invokes: #f0b443;
+  --sg-edge-detour: #a588ff;
+  --sg-edge-requires: #c084fc;
+  --sg-edge-alt: #fb7185;
+}
+body.vscode-dark {
+  --sg-edge-flows: #52a9ff;
+  --sg-edge-invokes: #f0b443;
+  --sg-edge-detour: #a588ff;
+  --sg-edge-requires: #c084fc;
+  --sg-edge-alt: #fb7185;
+}
+body.vscode-light {
+  --sg-edge-flows: #0071e3;
+  --sg-edge-invokes: #d98a1b;
+  --sg-edge-detour: #7c5cff;
+  --sg-edge-requires: #9333ea;
+  --sg-edge-alt: #e11d48;
+}
+
 .sg-shell {
-  margin-top: 14px;
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
-  border-radius: 6px;
-  overflow: hidden;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--vscode-editor-background, #1e1e1e);
+  overflow: hidden;
+  background: var(--lw-bg);
 }
-.sg-mental-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  background: var(--vscode-sideBar-background, #252526);
-  border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c);
+.sg-stale-wrap {
+  padding: 10px 16px 0;
+  background: var(--lw-bg);
+  flex-shrink: 0;
 }
-.sg-mental-thesis { display: flex; flex-direction: column; gap: 3px; max-width: 680px; }
-.sg-mental-headline { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sg-mental-sub { font-size: 11.5px; color: var(--vscode-descriptionForeground, #969696); }
-.sg-journeys { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sg-journey-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vscode-descriptionForeground, #969696); font-weight: 600; }
-.sg-journey-btn { border-radius: 999px; padding: 3px 10px; font-size: 11.5px; }
-.sg-journey-btn.active { border-color: #4ec9b0; background: rgba(78, 201, 176, 0.2); }
 .sg-toolbar {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--lw-border);
+  background: var(--lw-surface);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c);
   font-size: 11.5px;
+  flex-shrink: 0;
 }
-.sg-edge-chips, .sg-toggles { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sg-edge-chips, .sg-toggles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .sg-edge-chip {
-  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
-  background: var(--vscode-sideBar-background, #252526);
-  cursor: pointer; user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--lw-border);
+  background: var(--lw-control-btn-bg);
+  color: var(--lw-ink-secondary);
+  font-weight: 550;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 160ms ease, border-color 140ms ease, color 140ms ease;
 }
-.sg-edge-chip.off { opacity: 0.38; text-decoration: line-through; }
-.sg-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
-.sg-swatch.dashed { background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); height: 2px; }
+.sg-edge-chip:hover {
+  border-color: var(--lw-border-strong);
+  color: var(--lw-ink);
+}
+.sg-edge-chip.off {
+  opacity: 0.36;
+  text-decoration: line-through;
+}
+.sg-swatch {
+  width: 12px;
+  height: 2.5px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.sg-swatch.dashed {
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px);
+  height: 2px;
+}
+.sg-swatch-flows { background: var(--sg-edge-flows); }
+.sg-swatch-invokes { background: var(--sg-edge-invokes); }
+.sg-swatch-detour { color: var(--sg-edge-detour); }
+.sg-swatch-requires { color: var(--sg-edge-requires); }
+.sg-swatch-alt { color: var(--sg-edge-alt); }
 .sg-search {
-  background: var(--vscode-input-background, #1e1e1e);
-  color: var(--vscode-input-foreground, #cccccc);
-  border: 1px solid var(--vscode-input-border, #3c3c3c);
-  border-radius: 4px; padding: 3px 8px; font-size: 12px; width: 150px;
+  background: var(--lw-surface-muted);
+  color: var(--lw-ink);
+  border: 1px solid var(--lw-border);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  width: 156px;
+  outline: none;
+  transition: border-color 150ms ease;
 }
-.sg-workspace { display: flex; height: 64vh; min-height: 440px; position: relative; }
+.sg-search::placeholder { color: var(--lw-ink-muted); }
+.sg-search:focus { border-color: var(--lw-accent); }
+.sg-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--lw-control-track);
+  border: 1px solid var(--lw-border);
+}
+.sg-seg-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--lw-ink-secondary);
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+.sg-seg-btn:hover {
+  color: var(--lw-ink);
+  background: transparent;
+}
+.sg-seg-btn.active {
+  background: var(--lw-control-btn-bg);
+  color: var(--lw-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.sg-tool-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 550;
+  background: transparent;
+  border: 1px solid var(--lw-border);
+  color: var(--lw-ink-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+.sg-tool-btn:hover {
+  border-color: var(--lw-border-strong);
+  color: var(--lw-ink);
+  background: var(--lw-surface-muted);
+}
+
+.sg-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
 .sg-canvas-wrap {
-  flex: 1; min-width: 0; position: relative; overflow: hidden; cursor: grab;
-  background-color: var(--vscode-editor-background, #1e1e1e);
-  background-image: radial-gradient(rgba(128, 128, 128, 0.16) 1px, transparent 1px);
-  background-size: 20px 20px;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  background-color: var(--lw-canvas-bg);
+  background-image:
+    radial-gradient(circle at 22% 18%, var(--lw-accent-soft), transparent 46%),
+    radial-gradient(circle at 80% 82%, var(--lw-helper-soft), transparent 44%),
+    radial-gradient(var(--lw-canvas-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
 }
 .sg-canvas-wrap.panning { cursor: grabbing; }
-svg#sg-svg { width: 100%; height: 100%; display: block; }
+svg#sg-svg { width: 100%; height: 100%; display: block; user-select: none; touch-action: none; }
 @keyframes sgDashFlow { from { stroke-dashoffset: 28; } to { stroke-dashoffset: 0; } }
-@keyframes sgPulseRing { 0% { opacity: 0.78; transform: scale(1); } 75% { opacity: 0; transform: scale(1.07); } 100% { opacity: 0; transform: scale(1.07); } }
-.sg-band-bg { fill: var(--vscode-sideBar-background, #252526); fill-opacity: 0.55; stroke: var(--vscode-panel-border, #3c3c3c); stroke-width: 1; rx: 10; }
-.sg-focus-zone-bg { fill: var(--vscode-sideBar-background, #252526); fill-opacity: 0.45; stroke: var(--vscode-panel-border, #3c3c3c); stroke-dasharray: 5 4; stroke-width: 1; rx: 10; }
+
+.sg-band-bg {
+  fill: var(--lw-surface);
+  fill-opacity: 0.62;
+  stroke: var(--lw-border);
+  stroke-width: 1;
+  rx: 16;
+}
+.sg-focus-zone-bg {
+  fill: var(--lw-surface);
+  fill-opacity: 0.54;
+  stroke: var(--lw-border-strong);
+  stroke-dasharray: 5 5;
+  stroke-width: 1;
+  rx: 16;
+}
 .sg-band-header { cursor: pointer; }
-.sg-band-title { fill: var(--vscode-editor-foreground, #cccccc); font-size: 11.5px; font-weight: 700; }
-.sg-band-sub { fill: var(--vscode-descriptionForeground, #969696); font-size: 10.5px; }
+.sg-band-title {
+  fill: var(--lw-ink);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-family: var(--lw-font-ui);
+}
+.sg-band-sub {
+  fill: var(--lw-ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-family: var(--lw-font-ui);
+}
 .sg-edges-layer, #sg-pulses-layer, #sg-labels-layer { transition: opacity 0.22s ease; }
 .sg-edges-layer.settling { opacity: 0; transition: none; }
-.sg-edge-base { fill: none; transition: opacity 0.22s ease, stroke-width 0.2s ease; pointer-events: none; }
-.sg-edge-base.dimmed { opacity: 0.03; }
+.sg-edge-base { fill: none; stroke-linecap: round; transition: opacity 0.2s ease, stroke-width 0.2s ease; pointer-events: none; }
+.sg-edge-base.dimmed { opacity: 0.05; }
 .sg-edge-base.subtle { opacity: 0.34; }
-.sg-edge-base.active { opacity: 0.96; }
-.sg-edge-flow { fill: none; pointer-events: none; stroke-dasharray: 8 20; animation: sgDashFlow 1.1s linear infinite; }
-.sg-edge-label-bg { fill: var(--vscode-sideBar-background, #252526); stroke: var(--vscode-panel-border, #3c3c3c); stroke-width: 0.95; rx: 4; }
-.sg-edge-label-txt { fill: var(--vscode-editor-foreground, #cccccc); font-size: 10px; font-weight: 600; text-anchor: middle; pointer-events: none; }
-.sg-node-g { cursor: pointer; transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease; }
+.sg-edge-base.active { opacity: 0.9; }
+.sg-edge-flow { fill: none; stroke-linecap: round; pointer-events: none; stroke-dasharray: 8 20; animation: sgDashFlow 1.1s linear infinite; }
+.sg-edge-label-bg {
+  fill: var(--lw-edge-pill-bg);
+  stroke: var(--lw-border);
+  stroke-width: 1;
+  rx: 9.5;
+}
+.sg-edge-label-txt {
+  fill: var(--lw-ink-secondary);
+  font-size: 9.5px;
+  font-weight: 550;
+  text-anchor: middle;
+  pointer-events: none;
+  font-family: var(--lw-font-ui);
+}
+.sg-node-g {
+  cursor: pointer;
+  transition: transform 0.42s var(--lw-ease), opacity 0.24s ease;
+}
 .sg-node-g.no-anim { transition: none; }
-.sg-node-g.dimmed { opacity: 0.12; }
+.sg-node-g.dimmed { opacity: 0.16; }
 .sg-node-g.faded-away { opacity: 0; pointer-events: none; }
-.sg-node-card { fill: var(--vscode-sideBar-background, #252526); stroke: var(--vscode-panel-border, #3c3c3c); stroke-width: 1.2; rx: 7; transition: stroke 0.15s, stroke-width 0.15s; }
-.sg-node-g:hover .sg-node-card { stroke: var(--vscode-focusBorder, #007acc); }
-.sg-node-g.selected .sg-node-card { stroke: var(--vscode-focusBorder, #007acc); stroke-width: 2.6; }
-.sg-node-g.journey-current .sg-node-card { stroke: #4ec9b0; stroke-width: 2.6; }
-.sg-node-g.journey-invoked .sg-node-card { stroke: #e5c07b; stroke-width: 2.2; }
-.sg-node-aura { fill: none; stroke-width: 3; rx: 9; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; }
-.sg-node-g.journey-current .sg-node-aura, .sg-node-g.selected .sg-node-aura { animation: sgPulseRing 1.8s ease-out infinite; }
-.sg-node-name { fill: var(--vscode-editor-foreground, #cccccc); font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; font-weight: 600; pointer-events: none; }
-.sg-node-role { fill: var(--vscode-descriptionForeground, #969696); font-size: 10px; pointer-events: none; }
-.sg-node-pill-bg { fill: var(--vscode-badge-background, #3a3d41); rx: 3; }
-.sg-node-pill-txt { fill: var(--vscode-badge-foreground, #ffffff); font-size: 8.5px; font-family: var(--vscode-editor-font-family, monospace); pointer-events: none; }
+.sg-node-card {
+  fill: var(--lw-node-bg);
+  stroke: var(--lw-node-border);
+  stroke-width: 1.25;
+  rx: 12;
+  transition: stroke 0.15s, stroke-width 0.15s, opacity 0.15s;
+}
+.sg-node-g[data-sg-status="disabled"] .sg-node-card { opacity: 0.72; }
+.sg-node-g[data-sg-status="conflict"] .sg-node-card { stroke: var(--vscode-errorForeground, #f14c4c); }
+.sg-node-g:hover .sg-node-card { stroke: var(--lw-accent); }
+.sg-node-g.selected .sg-node-card { stroke: var(--lw-node-active-border); stroke-width: 2; }
+.sg-node-aura {
+  fill: none;
+  stroke: var(--lw-accent);
+  stroke-width: 5;
+  rx: 15;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.sg-node-g.selected .sg-node-aura { opacity: 0.18; }
+.sg-node-name {
+  fill: var(--lw-ink);
+  font-family: var(--lw-font-mono);
+  font-weight: 650;
+  pointer-events: none;
+}
+.sg-node-role {
+  fill: var(--lw-ink-muted);
+  font-size: 10.5px;
+  font-weight: 450;
+  pointer-events: none;
+  font-family: var(--lw-font-ui);
+}
+
 .sg-focus-banner {
-  position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 8px;
-  background: var(--vscode-sideBar-background, #252526);
-  border: 1px solid var(--vscode-focusBorder, #007acc); border-radius: 999px;
-  padding: 4px 10px 4px 12px; font-size: 12px; z-index: 12;
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--lw-surface-glass);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--lw-border-strong);
+  border-radius: 999px;
+  padding: 5px 12px 5px 6px;
+  font-size: 12px;
+  color: var(--lw-ink-secondary);
+  z-index: 12;
+  box-shadow: var(--lw-shadow-sm);
 }
-.sg-focus-banner.hidden, .sg-story-card.hidden, .sg-rules-box.hidden, .sg-inspector.hidden { display: none; }
+.sg-focus-back {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--lw-accent-soft);
+  color: var(--lw-accent);
+  border: 1px solid var(--lw-accent-ring);
+  cursor: pointer;
+}
+.sg-focus-back:hover {
+  background: var(--lw-accent);
+  color: #ffffff;
+  border-color: transparent;
+}
+.sg-focus-name {
+  font-family: var(--lw-font-mono);
+  color: var(--lw-ink);
+}
+.sg-focus-stats { color: var(--lw-ink-muted); }
+.sg-focus-banner.hidden, .sg-rules-box.hidden, .sg-inspector.hidden { display: none; }
+
+.sg-cam-hud {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 10;
+}
+
 .sg-rules-box {
-  position: absolute; top: 48px; left: 12px; max-width: 360px;
-  background: var(--vscode-sideBar-background, #252526);
-  border: 1px solid var(--vscode-panel-border, #3c3c3c); border-radius: 6px;
-  padding: 8px 12px; font-size: 11.5px; z-index: 13;
+  position: absolute;
+  top: 56px;
+  left: 16px;
+  width: min(380px, calc(100% - 32px));
+  background: var(--lw-surface-glass);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--lw-border-strong);
+  border-radius: 14px;
+  padding: 13px 15px;
+  font-size: 12px;
+  color: var(--lw-ink-secondary);
+  box-shadow: var(--lw-shadow-lg);
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.sg-rules-box ul { margin: 6px 0 0; padding-left: 16px; }
-.sg-zoom-hud {
-  position: absolute; bottom: 12px; left: 12px; display: flex; gap: 4px;
-  background: var(--vscode-sideBar-background, #252526);
-  border: 1px solid var(--vscode-panel-border, #3c3c3c); border-radius: 5px; padding: 3px; z-index: 10;
+.sg-rules-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--lw-ink);
 }
-.sg-story-card {
-  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
-  width: min(560px, calc(100% - 24px));
-  background: var(--vscode-sideBar-background, #252526);
-  border: 1px solid #4ec9b0; border-radius: 8px; padding: 10px 14px;
-  display: flex; flex-direction: column; gap: 7px; z-index: 12;
-}
-.sg-story-top, .sg-story-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.sg-story-progress { display: flex; gap: 4px; align-items: center; }
-.sg-story-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--vscode-panel-border, #3c3c3c); cursor: pointer; }
-.sg-story-dot.done { background: rgba(78, 201, 176, 0.55); }
-.sg-story-dot.active { width: 20px; background: #4ec9b0; }
+.sg-rules-box p { margin: 0; line-height: 1.45; }
+.sg-rules-box ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; }
+.sg-rules-pivots { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .sg-inspector {
-  width: 340px; max-width: 44%;
-  background: var(--vscode-sideBar-background, #252526);
-  border-left: 1px solid var(--vscode-panel-border, #3c3c3c);
-  display: flex; flex-direction: column; overflow: hidden; z-index: 11;
+  width: 356px;
+  max-width: 42%;
+  background: var(--lw-surface);
+  border-left: 1px solid var(--lw-border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 11;
 }
-.sg-ins-head { padding: 10px 12px; border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.sg-ins-head h3 { margin: 0 0 4px; font-size: 14px; font-family: var(--vscode-editor-font-family, monospace); }
-.sg-ins-body { padding: 10px 12px; overflow-y: auto; flex: 1; font-size: 12px; }
-.sg-ins-body h4 { margin: 12px 0 5px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground, #969696); }
-.sg-ins-foot { padding: 8px 12px; border-top: 1px solid var(--vscode-panel-border, #3c3c3c); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.sg-pivot-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.sg-pivot-chip { font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; padding: 2px 7px; border-radius: 4px; }
+.sg-ins-head {
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--lw-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sg-ins-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--lw-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  cursor: pointer;
+}
+.sg-ins-close:hover {
+  background: var(--lw-surface-muted);
+  color: var(--lw-ink);
+}
+.sg-ins-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.sg-sec-title {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  color: var(--lw-ink-muted);
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+.sg-ins-foot {
+  padding: 11px 18px;
+  border-top: 1px solid var(--lw-border);
+  background: var(--lw-surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sg-pivot-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sg-pivot-chip {
+  font-family: var(--lw-font-mono);
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: var(--lw-surface-muted);
+  border: 1px solid var(--lw-border);
+  color: var(--lw-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  max-width: 100%;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.sg-pivot-chip:hover {
+  border-color: var(--lw-accent-ring);
+  background: var(--lw-accent-soft);
+  color: var(--lw-accent);
+}
+.sg-pivot-tag {
+  font-family: var(--lw-font-ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--lw-ink-muted);
+}
+.sg-empty-wrap {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px;
+  background: var(--lw-bg);
+}
 .sg-empty {
-  margin-top: 14px; padding: 20px; border-radius: 6px;
-  border: 1px dashed var(--vscode-panel-border, #3c3c3c);
-  background: var(--vscode-sideBar-background, #252526);
-  display: flex; flex-direction: column; gap: 10px; align-items: flex-start;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 22px;
+  border-radius: 14px;
+  border: 1px solid var(--lw-border);
+  background: var(--lw-surface);
+  box-shadow: var(--lw-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
 }
+.sg-empty h2 { margin: 0; font-size: 16px; font-weight: 650; color: var(--lw-ink); }
+.sg-empty p { margin: 0; font-size: 13px; color: var(--lw-ink-secondary); }
 `;
 
 export function renderSkillGraphSection(graphResult: NamespaceGraphResult): string {
@@ -233,63 +545,55 @@ export function renderSkillGraphSection(graphResult: NamespaceGraphResult): stri
   const graph = graphResult.graph;
 
   if (graph === null) {
-    return `<div class="sg-empty">
-      <h2 style="margin:0;">No Mental-Model Skill Graph Yet</h2>
-      <p style="margin:0;">Generate an interactive, animated Skill Graph showing how skills in <strong>${escapeHtmlAttr(graphResult.namespace)}</strong> flow into each other, invoke runtime primitives, and form playable journeys.</p>
+    return `<div class="sg-empty-wrap"><div class="sg-empty">
+      <h2>No Mental-Model Skill Graph Yet</h2>
+      <p>Generate an interactive, animated Skill Graph showing how skills in <strong>${escapeHtmlAttr(graphResult.namespace)}</strong> flow into each other, invoke runtime primitives, and form playable journeys.</p>
       <div class="code-row" style="width:100%;max-width:520px;">
         <span>${escapeHtmlAttr(cmd)}</span>
         <button class="primary" data-copy="${escapeHtmlAttr(cmd)}">Copy Command</button>
       </div>
-    </div>`;
+    </div></div>`;
   }
 
   const staleBanner =
     graphResult.status === 'stale'
-      ? `<div class="banner banner-warn">
+      ? `<div class="sg-stale-wrap"><div class="banner banner-warn" style="margin-top:0;">
           <span><strong>Stale skill graph:</strong> Skills in <code>${escapeHtmlAttr(graphResult.namespace)}</code> changed since this graph was generated.</span>
           <button data-copy="${escapeHtmlAttr(cmd)}">Copy Refresh Command</button>
-        </div>`
+        </div></div>`
       : '';
 
   const routerPill =
     graph.mentalModel.routerSkill !== null
-      ? `<button class="pill pill-link" data-sg-pivot="${escapeHtmlAttr(graph.mentalModel.routerSkill)}">Router: /${escapeHtmlAttr(graph.mentalModel.routerSkill)}</button>`
+      ? `<button class="sg-pivot-chip" data-sg-pivot="${escapeHtmlAttr(graph.mentalModel.routerSkill)}">Router: /${escapeHtmlAttr(graph.mentalModel.routerSkill)}</button>`
       : '';
   const setupPill =
     graph.mentalModel.setupSkill !== null
-      ? `<button class="pill pill-link" data-sg-pivot="${escapeHtmlAttr(graph.mentalModel.setupSkill)}">Setup: /${escapeHtmlAttr(graph.mentalModel.setupSkill)}</button>`
+      ? `<button class="sg-pivot-chip" data-sg-pivot="${escapeHtmlAttr(graph.mentalModel.setupSkill)}">Setup: /${escapeHtmlAttr(graph.mentalModel.setupSkill)}</button>`
       : '';
 
-  return `${staleBanner}
-  <div class="sg-shell">
-    <div class="sg-mental-bar">
-      <div class="sg-mental-thesis">
-        <div class="sg-mental-headline">
-          <span>${escapeHtmlAttr(graph.mentalModel.headline)}</span>
-          ${routerPill}
-          ${setupPill}
-        </div>
-        <div class="sg-mental-sub">${escapeHtmlAttr(graph.mentalModel.summary)}</div>
-      </div>
-      <div class="sg-journeys" id="sg-journeys"></div>
-    </div>
-
+  return `<div class="sg-shell">
+    ${staleBanner}
     <div class="sg-toolbar">
       <div class="sg-edge-chips" id="sg-edge-chips">
-        <span class="sg-edge-chip" data-edge="flows-into"><span class="sg-swatch" style="background:#4ec9b0"></span>flows-into</span>
-        <span class="sg-edge-chip" data-edge="invokes"><span class="sg-swatch" style="background:#e5c07b"></span>invokes</span>
-        <span class="sg-edge-chip" data-edge="detour"><span class="sg-swatch dashed" style="color:#56b6c2"></span>detour</span>
-        <span class="sg-edge-chip" data-edge="requires"><span class="sg-swatch dashed" style="color:#c678dd"></span>requires</span>
-        <span class="sg-edge-chip" data-edge="alternative-to"><span class="sg-swatch dashed" style="color:#e06c75"></span>alternative-to</span>
+        <span class="sg-edge-chip" data-edge="flows-into"><span class="sg-swatch sg-swatch-flows"></span>flows-into</span>
+        <span class="sg-edge-chip" data-edge="invokes"><span class="sg-swatch sg-swatch-invokes"></span>invokes</span>
+        <span class="sg-edge-chip" data-edge="detour"><span class="sg-swatch dashed sg-swatch-detour"></span>detour</span>
+        <span class="sg-edge-chip" data-edge="requires"><span class="sg-swatch dashed sg-swatch-requires"></span>requires</span>
+        <span class="sg-edge-chip" data-edge="alternative-to"><span class="sg-swatch dashed sg-swatch-alt"></span>alternative-to</span>
       </div>
       <div class="sg-toggles">
         <input id="sg-search" class="sg-search" type="search" placeholder="Search graph..." />
-        <button class="primary" id="sg-lens-reflow">Focus Reflow</button>
-        <button id="sg-lens-inplace">Keep Map</button>
-        <button class="primary" id="sg-depth-1">1-Hop</button>
-        <button id="sg-depth-full">Full Chain</button>
-        <button id="sg-btn-rules">Rules</button>
-        <button id="sg-btn-mermaid">Copy Mermaid</button>
+        <div class="sg-seg" role="group" aria-label="Focus mode">
+          <button class="sg-seg-btn active" id="sg-lens-reflow">Focus Reflow</button>
+          <button class="sg-seg-btn" id="sg-lens-inplace">Keep Map</button>
+        </div>
+        <div class="sg-seg" role="group" aria-label="Traversal depth">
+          <button class="sg-seg-btn active" id="sg-depth-1">1-Hop</button>
+          <button class="sg-seg-btn" id="sg-depth-full">Full Chain</button>
+        </div>
+        ${graph.mentalModel.principles.length > 0 ? '<button class="sg-tool-btn" id="sg-btn-rules">Rules</button>' : ''}
+        <button class="sg-tool-btn" id="sg-btn-mermaid">Copy Mermaid</button>
       </div>
     </div>
 
@@ -298,67 +602,46 @@ export function renderSkillGraphSection(graphResult: NamespaceGraphResult): stri
         <svg id="sg-svg" xmlns="http://www.w3.org/2000/svg"></svg>
 
         <div class="sg-focus-banner hidden" id="sg-focus-banner">
-          <button id="sg-back-full">← Full Map</button>
-          <span>Focused on <strong id="sg-focus-name"></strong></span>
-          <span id="sg-focus-stats" style="opacity:0.75;"></span>
+          <button class="sg-focus-back" id="sg-back-full">← Full Map</button>
+          <span>Focused on <strong class="sg-focus-name" id="sg-focus-name"></strong></span>
+          <span class="sg-focus-stats" id="sg-focus-stats"></span>
         </div>
 
         <div class="sg-rules-box hidden" id="sg-rules-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>Author Mental Model Rules</strong>
-            <button id="sg-close-rules" style="padding:1px 6px;">✕</button>
+          <div class="sg-rules-head">
+            <strong>${escapeHtmlAttr(graph.mentalModel.headline)}</strong>
+            <button class="sg-ins-close" id="sg-close-rules" aria-label="Close rules">×</button>
           </div>
-          <ul>${graph.mentalModel.principles.map((p) => `<li>${escapeHtmlAttr(p)}</li>`).join('')}</ul>
+          <p>${escapeHtmlAttr(graph.mentalModel.summary)}</p>
+          ${routerPill || setupPill ? `<div class="sg-rules-pivots">${routerPill}${setupPill}</div>` : ''}
+          ${graph.mentalModel.principles.length > 0 ? `<ul>${graph.mentalModel.principles.map((p) => `<li>${escapeHtmlAttr(p)}</li>`).join('')}</ul>` : ''}
         </div>
 
-        <div class="sg-zoom-hud">
-          <button id="sg-zoom-out">−</button>
-          <button id="sg-zoom-reset">100%</button>
-          <button id="sg-zoom-in">+</button>
-          <button id="sg-zoom-fit">Fit</button>
-        </div>
-
-        <div class="sg-story-card hidden" id="sg-story-card">
-          <div class="sg-story-top">
-            <strong id="sg-story-title"></strong>
-            <button id="sg-story-stop">Exit ✕</button>
-          </div>
-          <div id="sg-story-note" style="font-size:12px;"></div>
-          <div id="sg-story-invokes" style="font-size:11px;color:#e5c07b;"></div>
-          <div class="sg-story-controls">
-            <div class="sg-story-progress" id="sg-story-progress"></div>
-            <div style="display:flex;gap:5px;">
-              <button id="sg-story-prev">◀ Prev</button>
-              <button class="primary" id="sg-story-play">▶ Auto-Play</button>
-              <button id="sg-story-next">Next ▶</button>
-              <button id="sg-story-focus">Focus Skill →</button>
-            </div>
-          </div>
+        <div class="lw-cam-controls sg-cam-hud">
+          <button class="lw-cam-btn" id="sg-zoom-out" aria-label="Zoom out">−</button>
+          <button class="lw-cam-btn" id="sg-zoom-fit" aria-label="Fit graph">Fit</button>
+          <button class="lw-cam-btn" id="sg-zoom-in" aria-label="Zoom in">+</button>
         </div>
       </div>
 
       <aside class="sg-inspector hidden" id="sg-inspector">
         <div class="sg-ins-head">
-          <div>
-            <h3 id="sg-ins-name"></h3>
-            <div class="meta" id="sg-ins-pills"></div>
+          <div class="lw-skill-heading">
+            <h2 class="lw-skill-cmd" style="font-size:17px;" id="sg-ins-name"></h2>
+            <p class="lw-skill-role" id="sg-ins-role"></p>
           </div>
-          <button id="sg-ins-close">✕</button>
+          <button class="sg-ins-close" id="sg-ins-close" aria-label="Close details">×</button>
         </div>
         <div class="sg-ins-body" id="sg-ins-body"></div>
         <div class="sg-ins-foot">
-          <span id="sg-ins-foot-meta" style="font-size:11px;opacity:0.75;"></span>
-          <button class="primary" id="sg-ins-open">Open in Skill Inspector ↗</button>
+          <button class="lw-pop-link" id="sg-ins-open">Open in Skill Inspector ↗</button>
         </div>
       </aside>
     </div>
   </div>`;
 }
 
-export function renderSkillGraphScript(
-  graphResult: NamespaceGraphResult,
-  nonce: string,
-): string {
+export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce: string): string {
   const payload = buildSkillGraphPayload(graphResult);
   if (payload === null) {
     return '';
@@ -374,29 +657,57 @@ export function renderSkillGraphScript(
   if (!svg || !canvasWrap) return;
 
   const vscodeApi = globalThis.__skillbaseVsCodeApi || (typeof acquireVsCodeApi === 'function' ? (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi()) : null);
-  const NODE_W = 196;
-  const NODE_H = 48;
+  const NODE_W = 212;
+  const NODE_H = 54;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const EDGE_META = {
-    'flows-into': { color: '#4ec9b0', width: 2.2, dash: '', marker: 'flows-into' },
-    'invokes': { color: '#e5c07b', width: 2.4, dash: '', marker: 'invokes' },
-    'detour': { color: '#56b6c2', width: 1.9, dash: '6 4', marker: 'detour' },
-    'requires': { color: '#c678dd', width: 1.5, dash: '3 4', marker: 'requires' },
-    'alternative-to': { color: '#e06c75', width: 1.6, dash: '8 4', marker: 'alternative-to' },
-  };
+  const ALL_EDGE_KINDS = ['flows-into', 'invokes', 'detour', 'requires', 'alternative-to'];
+
+  function isLightTheme() {
+    return document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+  }
+
+  function getEdgeMeta() {
+    const light = isLightTheme();
+    return {
+      'flows-into': { color: light ? '#0071e3' : '#52a9ff', width: 2.1, dash: '' },
+      'invokes': { color: light ? '#d98a1b' : '#f0b443', width: 2.1, dash: '' },
+      'detour': { color: light ? '#7c5cff' : '#a588ff', width: 2.0, dash: '6 5' },
+      'requires': { color: light ? '#9333ea' : '#c084fc', width: 1.6, dash: '3 4' },
+      'alternative-to': { color: light ? '#e11d48' : '#fb7185', width: 1.7, dash: '7 4' },
+    };
+  }
+
+  function formatArrows(s) {
+    return String(s || '').replace(/\\s*->\\s*/g, ' → ');
+  }
+
+  function trunc(s, max) {
+    const str = String(s || '');
+    return str.length > max ? str.slice(0, max - 1) + '…' : str;
+  }
+
+  function titleFontSize(len) {
+    if (len <= 16) return 13;
+    if (len <= 20) return 12.2;
+    if (len <= 25) return 11.4;
+    if (len <= 30) return 10.6;
+    return 9.8;
+  }
+
+  const savedRaw = vscodeApi && typeof vscodeApi.getState === 'function' ? vscodeApi.getState() : null;
+  const saved = savedRaw && typeof savedRaw === 'object' && (!savedRaw.namespace || savedRaw.namespace === graph.namespace) ? savedRaw : null;
+  const validSelectedId = saved && typeof saved.fgSelectedId === 'string' && graph.nodes.some((n) => n.id === saved.fgSelectedId)
+    ? saved.fgSelectedId
+    : null;
 
   const state = {
-    selectedId: null,
+    selectedId: validSelectedId,
     hoveredId: null,
-    search: '',
-    focusLens: 'reflow',
-    depthMode: '1hop',
-    enabledEdges: new Set(['flows-into', 'invokes', 'detour', 'requires', 'alternative-to']),
+    search: saved && typeof saved.fgSearch === 'string' ? saved.fgSearch : '',
+    focusLens: saved && (saved.fgLens === 'reflow' || saved.fgLens === 'inplace') ? saved.fgLens : 'reflow',
+    depthMode: saved && (saved.fgDepth === '1hop' || saved.fgDepth === 'full') ? saved.fgDepth : '1hop',
+    enabledEdges: new Set(ALL_EDGE_KINDS),
     collapsedLayers: new Set(graph.layers.filter((l) => l.defaultCollapsed).map((l) => l.id)),
-    journeyId: null,
-    journeyStep: 0,
-    journeyPlaying: false,
-    journeyTimer: null,
     scale: 0.85,
     tx: 24,
     ty: 24,
@@ -414,18 +725,27 @@ export function renderSkillGraphScript(
   let activeLayout = { positions: new Map(), boxes: [], focusZones: [], bounds: { minX: 0, minY: 0, maxX: 900, maxY: 500 }, isReflow: false };
   const nodeDomMap = new Map();
 
+  function persistGraphState() {
+    if (!vscodeApi || typeof vscodeApi.setState !== 'function') return;
+    const prev = (typeof vscodeApi.getState === 'function' && vscodeApi.getState()) || {};
+    vscodeApi.setState(
+      Object.assign({}, prev, {
+        namespace: graph.namespace,
+        fgSelectedId: state.selectedId,
+        fgLens: state.focusLens,
+        fgDepth: state.depthMode,
+        fgSearch: state.search,
+      }),
+    );
+  }
+
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  function stopJourneyAutoPlay() {
-    state.journeyPlaying = false;
-    if (state.journeyTimer !== null) {
-      clearInterval(state.journeyTimer);
-      state.journeyTimer = null;
-    }
-    const btn = document.getElementById('sg-story-play');
-    if (btn) btn.textContent = '▶ Auto-Play';
+  function isGraphPanelVisible() {
+    const panel = document.getElementById('ns-panel-graph');
+    return !panel || !panel.classList.contains('hidden');
   }
 
   function cancelCameraAnim() {
@@ -436,7 +756,7 @@ export function renderSkillGraphScript(
   }
 
   function computeBaseLayout() {
-    const GAP_X = 34, GAP_Y = 14, PAD = 16, HEAD_H = 34;
+    const GAP_X = 32, GAP_Y = 14, PAD = 18, HEAD_H = 38;
     const positions = new Map();
     const boxes = [];
     const byBand = { top: [], left: [], spine: [], bottom: [], satellite: [] };
@@ -526,7 +846,7 @@ export function renderSkillGraphScript(
     }
 
     let maxX = 0, maxY = 0;
-    for (const b of boxes) { maxX = Math.max(maxX, b.x + b.w + 40); maxY = Math.max(maxY, b.y + b.h + 80); }
+    for (const b of boxes) { maxX = Math.max(maxX, b.x + b.w + 40); maxY = Math.max(maxY, b.y + b.h + 60); }
     return { positions, boxes, focusZones: [], bounds: { minX: 0, minY: 0, maxX, maxY }, isReflow: false };
   }
 
@@ -534,12 +854,13 @@ export function renderSkillGraphScript(
     const positions = new Map();
     const layerById = new Map(graph.layers.map((l) => [l.id, l]));
     const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+    const edgeMeta = getEdgeMeta();
     const focusZones = [];
     for (const [id, p] of baseLayout.positions.entries()) positions.set(id, { ...p });
 
     const activeEdges = graph.edges.filter((e) => state.enabledEdges.has(e.kind));
     const connectedIds = [...highlight.nodes].filter((id) => id !== rootId);
-    const GAP_Y = 20, COL_GAP = 105, ROW_GAP = 86, PAD = 16, HEAD_H = 30;
+    const GAP_Y = 20, COL_GAP = 112, ROW_GAP = 92, PAD = 18, HEAD_H = 34;
     const leftCols = new Map(), rightCols = new Map(), bottomIds = [], topIds = [];
     const assigned = new Set([rootId]);
     const rootEdgesOut = activeEdges.filter((e) => e.from === rootId);
@@ -618,7 +939,7 @@ export function renderSkillGraphScript(
       sideMaxY = Math.max(sideMaxY, startY + h + PAD);
       if (col === -1) {
         const isPrim = rootEdgesIn.some((e) => e.kind === 'invokes');
-        focusZones.push({ label: isPrim ? 'Called By / Upstream' : 'Before This & Prerequisites', x: x0 - PAD, y: startY - HEAD_H, w: w + PAD * 2, h: h + HEAD_H + PAD, color: '#c586c0' });
+        focusZones.push({ label: isPrim ? 'Called By / Upstream' : 'Before This & Prerequisites', x: x0 - PAD, y: startY - HEAD_H, w: w + PAD * 2, h: h + HEAD_H + PAD, color: edgeMeta.requires.color });
       }
       cursorLeftEdge = x0 - COL_GAP;
     }
@@ -632,7 +953,7 @@ export function renderSkillGraphScript(
       sideMinY = Math.min(sideMinY, startY - HEAD_H);
       sideMaxY = Math.max(sideMaxY, startY + h + PAD);
       if (col === 1) {
-        focusZones.push({ label: 'Next Steps (Downstream)', x: x0 - PAD, y: startY - HEAD_H, w: w + PAD * 2, h: h + HEAD_H + PAD, color: '#4ec9b0' });
+        focusZones.push({ label: 'Next Steps (Downstream)', x: x0 - PAD, y: startY - HEAD_H, w: w + PAD * 2, h: h + HEAD_H + PAD, color: edgeMeta['flows-into'].color });
       }
       cursorRightEdge = x0 + w + COL_GAP;
     }
@@ -645,7 +966,7 @@ export function renderSkillGraphScript(
       const baseY = centerY - NODE_H / 2 - ROW_GAP - rowH;
       const startY = rowW + PAD * 2 <= innerCorridorW ? baseY : Math.min(baseY, sideMinY - rowH - PAD - 32);
       topIds.forEach((id, idx) => placeNode(id, startX + (idx % cols) * (NODE_W + gapX), startY + Math.floor(idx / cols) * (NODE_H + GAP_Y), 'top'));
-      focusZones.push({ label: 'Detours & Alternatives', x: startX - PAD, y: startY - HEAD_H, w: rowW + PAD * 2, h: rowH + HEAD_H + PAD, color: '#56b6c2' });
+      focusZones.push({ label: 'Detours & Alternatives', x: startX - PAD, y: startY - HEAD_H, w: rowW + PAD * 2, h: rowH + HEAD_H + PAD, color: edgeMeta.detour.color });
     }
     if (bottomIds.length > 0) {
       const gapX = 24, maxCols = bottomIds.length > 12 ? 6 : 4, cols = Math.min(bottomIds.length, maxCols), rows = Math.ceil(bottomIds.length / cols);
@@ -654,7 +975,7 @@ export function renderSkillGraphScript(
       const baseY = centerY + NODE_H / 2 + ROW_GAP;
       const startY = rowW + PAD * 2 <= innerCorridorW ? baseY : Math.max(baseY, sideMaxY + HEAD_H + 34);
       bottomIds.forEach((id, idx) => placeNode(id, startX + (idx % cols) * (NODE_W + gapX), startY + Math.floor(idx / cols) * (NODE_H + GAP_Y), 'bottom'));
-      focusZones.push({ label: 'Calls Under the Hood (Runtime Invokes)', x: startX - PAD, y: startY - HEAD_H, w: rowW + PAD * 2, h: rowH + HEAD_H + PAD, color: '#e5c07b' });
+      focusZones.push({ label: 'Calls Under the Hood (Runtime Invokes)', x: startX - PAD, y: startY - HEAD_H, w: rowW + PAD * 2, h: rowH + HEAD_H + PAD, color: edgeMeta.invokes.color });
     }
 
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -702,30 +1023,6 @@ export function renderSkillGraphScript(
     return { nodes, edgeIndexes };
   }
 
-  function getActiveJourneyContext() {
-    if (!state.journeyId) return null;
-    const journey = graph.journeys.find((j) => j.id === state.journeyId);
-    if (!journey) return null;
-    const step = journey.steps[state.journeyStep];
-    if (!step) return null;
-    const visitedNodes = new Set();
-    const currentFocusNodes = new Set([step.node, ...(step.invokes || [])]);
-    const invokedNow = new Set(step.invokes || []);
-    const activeEdgeKeys = new Set(), pulseEdgeKeys = new Set();
-    for (let i = 0; i <= state.journeyStep; i++) {
-      const s = journey.steps[i];
-      visitedNodes.add(s.node);
-      for (const inv of s.invokes || []) visitedNodes.add(inv);
-      if (i > 0) {
-        const prev = journey.steps[i - 1].node;
-        activeEdgeKeys.add(prev + '->' + s.node);
-        if (i === state.journeyStep) { pulseEdgeKeys.add(prev + '->' + s.node); currentFocusNodes.add(prev); }
-      }
-    }
-    for (const inv of invokedNow) { activeEdgeKeys.add(step.node + '->' + inv); pulseEdgeKeys.add(step.node + '->' + inv); }
-    return { journey, step, visitedNodes, currentFocusNodes, invokedNow, activeEdgeKeys, pulseEdgeKeys };
-  }
-
   function computeCurve(a, b, edge, isReflow) {
     if (isReflow) {
       if (b.focusBand === 'bottom' && a.focusBand !== 'bottom') {
@@ -767,49 +1064,53 @@ export function renderSkillGraphScript(
     return { d: 'M ' + x1 + ' ' + y1 + ' C ' + (forward ? x1 + dx : x1 - dx) + ' ' + y1 + ', ' + (forward ? x2 - dx : x2 + dx) + ' ' + y2 + ', ' + x2 + ' ' + y2, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
   }
 
+  function buildDefsMarkup() {
+    const edgeMeta = getEdgeMeta();
+    return [
+      '<filter id="sgCardShadow" x="-16%" y="-20%" width="132%" height="150%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.09" /></filter>',
+      '<filter id="sgActiveShadow" x="-20%" y="-24%" width="140%" height="160%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0071e3" flood-opacity="0.18" /></filter>',
+      ...Object.entries(edgeMeta).map(([kind, m]) =>
+        '<marker id="sg-mk-' + kind + '" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+        '<path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="' + m.color + '" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />' +
+        '</marker>'
+      ),
+      '<filter id="sg-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>',
+    ].join('');
+  }
+
   function initSvg() {
     nodeDomMap.clear();
-    const defs = ['<defs>',
-      ...Object.entries(EDGE_META).map(([kind, m]) => '<marker id="sg-mk-' + kind + '" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="' + m.color + '" /></marker>'),
-      '<filter id="sg-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>',
-      '</defs>'].join('');
-    svg.innerHTML = defs + '<g id="sg-viewport" transform="translate(' + state.tx + ', ' + state.ty + ') scale(' + state.scale + ')"><g id="sg-bands-layer"></g><g id="sg-edges-layer" class="sg-edges-layer"></g><g id="sg-pulses-layer"></g><g id="sg-nodes-layer"></g><g id="sg-labels-layer"></g></g>';
+    svg.innerHTML =
+      '<defs id="sg-defs">' + buildDefsMarkup() + '</defs>' +
+      '<g id="sg-viewport" transform="translate(' + state.tx + ', ' + state.ty + ') scale(' + state.scale + ')">' +
+      '<g id="sg-bands-layer"></g><g id="sg-edges-layer" class="sg-edges-layer"></g><g id="sg-pulses-layer"></g><g id="sg-nodes-layer"></g><g id="sg-labels-layer"></g>' +
+      '</g>';
 
     const nodesLayer = document.getElementById('sg-nodes-layer');
     const layerMap = new Map(graph.layers.map((l) => [l.id, l]));
     for (const node of graph.nodes) {
       const layer = layerMap.get(node.layer);
       const meta = graph.skills[node.id] || {};
-      const statusColor = meta.status === 'conflict' ? '#f14c4c' : meta.status === 'enabled' ? '#4ec9b0' : '#858585';
-      const badgeText = meta.manualOnly ? 'user-only' : '';
-      const badgeW = badgeText ? 52 : 0;
+      const cmdLabel = '/' + node.id;
+      const roleText = formatArrows(node.role || meta.taskGroup || '');
       const g = document.createElementNS(SVG_NS, 'g');
       g.setAttribute('class', 'sg-node-g no-anim');
       g.setAttribute('data-sg-node', node.id);
+      g.setAttribute('data-sg-status', meta.status || 'enabled');
       g.innerHTML =
-        '<rect class="sg-node-aura" x="-3" y="-3" width="' + (NODE_W + 6) + '" height="' + (NODE_H + 6) + '" stroke="#007acc" />' +
-        '<rect class="sg-node-card" width="' + NODE_W + '" height="' + NODE_H + '" />' +
-        '<rect width="4" height="' + NODE_H + '" rx="2" fill="' + (layer ? layer.color : '#007acc') + '" />' +
-        '<circle cx="15" cy="17" r="3.5" fill="' + statusColor + '" />' +
-        '<text class="sg-node-name" x="24" y="21">/' + esc(node.id.length > 21 ? node.id.slice(0, 20) + '…' : node.id) + '</text>' +
-        '<text class="sg-node-role" x="14" y="38">' + esc((node.role || meta.taskGroup || '').slice(0, 24)) + '</text>' +
-        (badgeText ? '<rect class="sg-node-pill-bg" x="' + (NODE_W - badgeW - 7) + '" y="27" width="' + badgeW + '" height="14" /><text class="sg-node-pill-txt" x="' + (NODE_W - badgeW / 2 - 7) + '" y="37" text-anchor="middle">' + badgeText + '</text>' : '');
+        '<rect class="sg-node-aura" x="-3" y="-3" width="' + (NODE_W + 6) + '" height="' + (NODE_H + 6) + '" />' +
+        '<rect class="sg-node-card" width="' + NODE_W + '" height="' + NODE_H + '" filter="url(#sgCardShadow)" />' +
+        '<circle cx="15" cy="19" r="3.2" fill="' + (layer ? layer.color : '#52a9ff') + '" />' +
+        '<text class="sg-node-name" x="25" y="23" font-size="' + titleFontSize(cmdLabel.length) + '">' + esc(trunc(cmdLabel, 26)) + '</text>' +
+        '<text class="sg-node-role" x="15" y="41">' + esc(trunc(roleText, 30)) + '</text>';
       nodesLayer.appendChild(g);
       nodeDomMap.set(node.id, g);
-    }
-
-    const journeysEl = document.getElementById('sg-journeys');
-    if (journeysEl && graph.journeys.length > 0) {
-      journeysEl.innerHTML = '<span class="sg-journey-label">Walkthroughs:</span>' +
-        graph.journeys.map((j) => '<button class="sg-journey-btn" data-sg-journey="' + esc(j.id) + '">▶ ' + esc(j.title) + '</button>').join('');
     }
   }
 
   function applyViewportTransform() {
     const vp = document.getElementById('sg-viewport');
     if (vp) vp.setAttribute('transform', 'translate(' + state.tx + ', ' + state.ty + ') scale(' + state.scale + ')');
-    const zr = document.getElementById('sg-zoom-reset');
-    if (zr) zr.textContent = Math.round(state.scale * 100) + '%';
   }
 
   function animateCamera(targetScale, targetTx, targetTy, durationMs) {
@@ -832,10 +1133,10 @@ export function renderSkillGraphScript(
   function fitBoundsToView(bounds, animate, maxZoom) {
     const rect = canvasWrap.getBoundingClientRect();
     if (rect.width < 40 || rect.height < 40) return;
-    const padTop = state.selectedId ? 58 : 26, padBottom = state.journeyId ? 150 : 52, padX = 36;
+    const padTop = state.selectedId ? 54 : 24, padBottom = 46, padX = 32;
     const availW = Math.max(200, rect.width - padX * 2), availH = Math.max(160, rect.height - padTop - padBottom);
-    const bw = Math.max(220, bounds.maxX - bounds.minX), bh = Math.max(120, bounds.maxY - bounds.minY);
-    const s = Math.max(0.32, Math.min(maxZoom || 1.15, Math.min(availW / bw, availH / bh)));
+    const bw = Math.max(220, bounds.maxX - bounds.minX), bh = Math.max(140, bounds.maxY - bounds.minY);
+    const s = Math.max(0.32, Math.min(maxZoom || 1.12, Math.min(availW / bw, availH / bh)));
     const tx = rect.width / 2 - ((bounds.minX + bounds.maxX) / 2) * s;
     const ty = padTop + availH / 2 - ((bounds.minY + bounds.maxY) / 2) * s;
     if (animate) animateCamera(s, tx, ty);
@@ -854,26 +1155,46 @@ export function renderSkillGraphScript(
       minX = Math.min(minX, z.x - 14); minY = Math.min(minY, z.y - 14);
       maxX = Math.max(maxX, z.x + z.w + 14); maxY = Math.max(maxY, z.y + z.h + 14);
     }
-    if (!Number.isFinite(minX)) { fitBoundsToView(activeLayout.bounds, animate, 1.05); return; }
-    fitBoundsToView({ minX, minY, maxX, maxY }, animate, maxZoom || 1.18);
+    if (!Number.isFinite(minX)) { fitBoundsToView(activeLayout.bounds, animate, 1.08); return; }
+    fitBoundsToView({ minX, minY, maxX, maxY }, animate, maxZoom || 1.15);
+  }
+
+  function syncToolbarControls() {
+    const reflowBtn = document.getElementById('sg-lens-reflow');
+    const inplaceBtn = document.getElementById('sg-lens-inplace');
+    if (reflowBtn) reflowBtn.classList.toggle('active', state.focusLens === 'reflow');
+    if (inplaceBtn) inplaceBtn.classList.toggle('active', state.focusLens === 'inplace');
+
+    const d1Btn = document.getElementById('sg-depth-1');
+    const dFullBtn = document.getElementById('sg-depth-full');
+    if (d1Btn) d1Btn.classList.toggle('active', state.depthMode === '1hop');
+    if (dFullBtn) dFullBtn.classList.toggle('active', state.depthMode === 'full');
+
+    const searchInput = document.getElementById('sg-search');
+    if (searchInput && searchInput.value !== state.search) {
+      searchInput.value = state.search;
+    }
   }
 
   function renderGraph(options) {
     const opts = options || {};
+    const edgeMeta = getEdgeMeta();
+    const defsEl = document.getElementById('sg-defs');
+    if (defsEl) defsEl.innerHTML = buildDefsMarkup();
+
     const baseLayout = computeBaseLayout();
-    const journeyCtx = getActiveJourneyContext();
-    const selectedHighlight = !journeyCtx && state.selectedId ? computeHighlightSet(state.selectedId) : null;
-    const hoverHighlight = !journeyCtx && !state.selectedId && state.hoveredId ? computeHighlightSet(state.hoveredId) : null;
+    const selectedHighlight = state.selectedId ? computeHighlightSet(state.selectedId) : null;
+    const hoverHighlight = !state.selectedId && state.hoveredId ? computeHighlightSet(state.hoveredId) : null;
     const highlight = selectedHighlight || hoverHighlight;
     const useReflow = Boolean(selectedHighlight && state.focusLens === 'reflow');
 
     activeLayout = useReflow ? computeFocusReflowLayout(state.selectedId, selectedHighlight, baseLayout) : baseLayout;
 
     const focusBanner = document.getElementById('sg-focus-banner');
-    if (state.selectedId && !journeyCtx) {
+    if (state.selectedId && selectedHighlight) {
       focusBanner.classList.remove('hidden');
       document.getElementById('sg-focus-name').textContent = '/' + state.selectedId;
-      const count = selectedHighlight ? selectedHighlight.nodes.size - 1 : 0;
+      const count = selectedHighlight.nodes.size - 1;
       document.getElementById('sg-focus-stats').textContent = count + ' connected · ' + (useReflow ? 'Focus Reflow' : 'Map');
     } else {
       focusBanner.classList.add('hidden');
@@ -883,18 +1204,18 @@ export function renderSkillGraphScript(
     if (activeLayout.isReflow) {
       bandsLayer.innerHTML = activeLayout.focusZones.map((z) =>
         '<g><rect class="sg-focus-zone-bg" x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" />' +
-        '<rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="3" rx="1.5" fill="' + z.color + '" />' +
-        '<text class="sg-band-title" x="' + (z.x + 12) + '" y="' + (z.y + 20) + '">' + esc(z.label) + '</text></g>'
+        '<circle cx="' + (z.x + 16) + '" cy="' + (z.y + 18) + '" r="4" fill="' + z.color + '" />' +
+        '<text class="sg-band-title" x="' + (z.x + 26) + '" y="' + (z.y + 22) + '">' + esc(formatArrows(z.label)) + '</text></g>'
       ).join('');
     } else {
       bandsLayer.innerHTML = activeLayout.boxes.map((b) => {
         const collapsible = b.layer.band === 'bottom' && b.count > 8;
-        const hint = collapsible ? (b.collapsed ? '▸ Click to expand ' + b.count : '▾ Collapse') : b.count + ' skills';
+        const hint = collapsible ? (b.collapsed ? '▸ Expand ' + b.count + ' skills' : '▾ Collapse') : b.count + (b.count === 1 ? ' skill' : ' skills');
         return '<g><rect class="sg-band-bg" x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="' + b.h + '" />' +
-          '<rect x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="4" rx="2" fill="' + b.layer.color + '" />' +
           '<g class="' + (collapsible ? 'sg-band-header' : '') + '"' + (collapsible ? ' data-sg-toggle-layer="' + esc(b.layer.id) + '"' : '') + '>' +
-          '<text class="sg-band-title" x="' + (b.x + 14) + '" y="' + (b.y + 22) + '">' + esc(b.layer.label) + '</text>' +
-          '<text class="sg-band-sub" x="' + (b.x + b.w - 14) + '" y="' + (b.y + 22) + '" text-anchor="end">' + esc(hint) + '</text></g></g>';
+          '<circle cx="' + (b.x + 18) + '" cy="' + (b.y + 19) + '" r="4" fill="' + b.layer.color + '" />' +
+          '<text class="sg-band-title" x="' + (b.x + 29) + '" y="' + (b.y + 23) + '">' + esc(formatArrows(b.layer.label)) + '</text>' +
+          '<text class="sg-band-sub" x="' + (b.x + b.w - 16) + '" y="' + (b.y + 23) + '" text-anchor="end">' + esc(hint) + '</text></g></g>';
       }).join('');
     }
 
@@ -909,18 +1230,18 @@ export function renderSkillGraphScript(
       g.style.transform = 'translate(' + pos.x + 'px, ' + pos.y + 'px)';
       let stateCls = '';
       if (pos.hiddenByCollapse) stateCls = 'faded-away';
-      else if (journeyCtx) {
-        if (journeyCtx.step.node === node.id) stateCls = 'journey-current';
-        else if (journeyCtx.invokedNow.has(node.id)) stateCls = 'journey-invoked';
-        else if (!journeyCtx.visitedNodes.has(node.id)) stateCls = 'dimmed';
-      } else if (selectedHighlight) {
+      else if (selectedHighlight) {
         if (state.selectedId === node.id) stateCls = 'selected';
         else if (!selectedHighlight.nodes.has(node.id)) stateCls = 'faded-away';
       } else if (hoverHighlight) {
         if (!hoverHighlight.nodes.has(node.id)) stateCls = 'dimmed';
       } else if (!matches) stateCls = 'dimmed';
-      g.classList.remove('selected', 'journey-current', 'journey-invoked', 'dimmed', 'faded-away');
+      g.classList.remove('selected', 'dimmed', 'faded-away');
       if (stateCls) g.classList.add(stateCls);
+      const cardRect = g.querySelector('.sg-node-card');
+      if (cardRect) {
+        cardRect.setAttribute('filter', state.selectedId === node.id ? 'url(#sgActiveShadow)' : 'url(#sgCardShadow)');
+      }
     }
 
     const edgePaths = [], edgePulses = [], edgeLabels = [];
@@ -930,31 +1251,28 @@ export function renderSkillGraphScript(
       const a = activeLayout.positions.get(edge.from), b = activeLayout.positions.get(edge.to);
       if (!a || !b || a.hiddenByCollapse || b.hiddenByCollapse) return;
       if (selectedHighlight && !selectedHighlight.edgeIndexes.has(idx)) return;
-      const em = EDGE_META[edge.kind];
-      const key = edge.from + '->' + edge.to;
+      const em = edgeMeta[edge.kind];
       let cls = 'subtle', animate = false, showLabel = false;
-      if (journeyCtx) {
-        if (journeyCtx.pulseEdgeKeys.has(key)) { cls = 'active'; animate = true; showLabel = true; }
-        else if (journeyCtx.activeEdgeKeys.has(key)) cls = 'active';
-        else cls = 'dimmed';
-      } else if (highlight) {
+      if (highlight) {
         if (highlight.edgeIndexes.has(idx)) { cls = 'active'; animate = true; showLabel = edge.from === focusId || edge.to === focusId; }
         else cls = 'dimmed';
       } else if (q) {
-        cls = edge.from.includes(q) || edge.to.includes(q) ? 'active' : 'dimmed';
+        cls = edge.from.toLowerCase().includes(q) || edge.to.toLowerCase().includes(q) ? 'active' : 'dimmed';
       } else {
         cls = edge.kind === 'flows-into' ? 'active' : 'subtle';
       }
       const c = computeCurve(a, b, edge, activeLayout.isReflow);
-      const sw = cls === 'active' ? em.width + 0.6 : em.width;
-      edgePaths.push('<path class="sg-edge-base ' + cls + '" d="' + c.d + '" stroke="' + em.color + '" stroke-width="' + sw + '" stroke-dasharray="' + em.dash + '" marker-end="url(#sg-mk-' + em.marker + ')" />');
+      const sw = cls === 'active' ? em.width + 0.3 : em.width;
+      const markerAttr = edge.kind === 'invokes' ? '' : ' marker-end="url(#sg-mk-' + edge.kind + ')"';
+      edgePaths.push('<path class="sg-edge-base ' + cls + '" d="' + c.d + '" stroke="' + em.color + '" stroke-width="' + sw + '" stroke-dasharray="' + em.dash + '"' + markerAttr + ' />');
       if (animate) {
-        edgePaths.push('<path class="sg-edge-flow" d="' + c.d + '" stroke="#ffffff" stroke-width="' + (sw + 0.4) + '" opacity="0.65" />');
-        edgePulses.push('<circle r="4.2" fill="' + em.color + '" filter="url(#sg-glow)"><animateMotion dur="' + (edge.kind === 'invokes' ? '1.35s' : '1.7s') + '" repeatCount="indefinite" path="' + c.d + '" /></circle>');
+        edgePaths.push('<path class="sg-edge-flow" d="' + c.d + '" stroke="#ffffff" stroke-width="' + (sw + 0.3) + '" opacity="0.55" />');
+        edgePulses.push('<circle r="4" fill="' + em.color + '" filter="url(#sg-glow)"><animateMotion dur="' + (edge.kind === 'invokes' ? '1.35s' : '1.7s') + '" repeatCount="indefinite" path="' + c.d + '" /></circle>');
       }
       if (showLabel && edge.label) {
-        const lw = Math.max(54, edge.label.length * 5.7 + 14);
-        edgeLabels.push('<g transform="translate(' + c.mx + ', ' + c.my + ')"><rect class="sg-edge-label-bg" x="' + (-lw / 2) + '" y="-9" width="' + lw + '" height="18" /><text class="sg-edge-label-txt" y="3.5">' + esc(edge.label) + '</text></g>');
+        const lblStr = trunc(formatArrows(edge.label), 24);
+        const lw = Math.min(138, Math.max(56, lblStr.length * 5.4 + 16));
+        edgeLabels.push('<g transform="translate(' + c.mx + ', ' + c.my + ')"><rect class="sg-edge-label-bg" x="' + (-lw / 2) + '" y="-9.5" width="' + lw + '" height="19" /><text class="sg-edge-label-txt" y="3.2">' + esc(lblStr) + '</text></g>');
       }
     });
 
@@ -978,9 +1296,8 @@ export function renderSkillGraphScript(
     }
 
     if (opts.autoFit) {
-      if (selectedHighlight) fitNodesToView(selectedHighlight.nodes, true, 1.18);
-      else if (journeyCtx) fitNodesToView(journeyCtx.currentFocusNodes, true, 1.1);
-      else fitBoundsToView(activeLayout.bounds, true, 1.05);
+      if (selectedHighlight) fitNodesToView(selectedHighlight.nodes, true, 1.15);
+      else fitBoundsToView(activeLayout.bounds, true, 1.08);
     }
   }
 
@@ -993,10 +1310,8 @@ export function renderSkillGraphScript(
     if (!node) return;
     drawer.classList.remove('hidden');
     document.getElementById('sg-ins-name').textContent = '/' + id;
-    document.getElementById('sg-ins-pills').innerHTML =
-      '<span class="pill">' + esc(node.role || 'Skill') + '</span>' +
-      '<span class="pill">' + esc(meta.status || 'enabled') + '</span>' +
-      '<span class="pill">' + esc(meta.invocationMode || 'both') + '</span>';
+    const roleEl = document.getElementById('sg-ins-role');
+    if (roleEl) roleEl.textContent = formatArrows(node.role || meta.taskGroup || '');
 
     const invokes = graph.edges.filter((e) => e.from === id && e.kind === 'invokes');
     const calledBy = graph.edges.filter((e) => e.to === id && e.kind === 'invokes');
@@ -1006,92 +1321,54 @@ export function renderSkillGraphScript(
     const alts = graph.edges.filter((e) => (e.from === id || e.to === id) && e.kind === 'alternative-to');
     const chips = (list, targetFn) => '<div class="sg-pivot-chips">' + list.map((e) => {
       const t = targetFn(e);
-      return '<button class="sg-pivot-chip" data-sg-pivot="' + esc(t) + '">/' + esc(t) + ' <span style="opacity:0.7;">' + esc(e.label) + '</span></button>';
+      return '<button class="sg-pivot-chip" data-sg-pivot="' + esc(t) + '">/' + esc(t) + ' <span class="sg-pivot-tag">' + esc(formatArrows(e.label)) + '</span></button>';
     }).join('') + '</div>';
 
     document.getElementById('sg-ins-body').innerHTML =
-      '<p style="margin:0 0 8px;">' + esc(meta.summary || 'No summary stored.') + '</p>' +
-      (invokes.length ? '<h4>Calls Under the Hood</h4>' + chips(invokes, (e) => e.to) : '') +
-      (calledBy.length ? '<h4>Invoked By (' + calledBy.length + ')</h4>' + chips(calledBy, (e) => e.from) : '') +
-      (upstream.length ? '<h4>Before This</h4>' + chips(upstream, (e) => e.from) : '') +
-      (downstream.length ? '<h4>Next Steps</h4>' + chips(downstream, (e) => e.to) : '') +
-      (requires.length ? '<h4>Prerequisite</h4>' + chips(requires, (e) => e.to) : '') +
-      (alts.length ? '<h4>Alternatives</h4>' + chips(alts, (e) => (e.from === id ? e.to : e.from)) : '') +
-      (meta.whenToUse && meta.whenToUse.length ? '<h4>When to Use</h4><ul>' + meta.whenToUse.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '') +
-      (meta.howItWorks && meta.howItWorks.length ? '<h4>How It Works</h4><ol>' + meta.howItWorks.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ol>' : '') +
-      (meta.examples && meta.examples.length ? '<h4>Examples</h4>' + meta.examples.map((ex) => '<div class="code-row"><span>' + esc(ex) + '</span><button data-copy="' + esc(ex) + '">Copy</button></div>').join('') : '');
+      '<p class="lw-why-text">' + esc(meta.summary || 'No summary stored.') + '</p>' +
+      (meta.produces ? '<div class="lw-produces-callout"><svg class="lw-produces-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg><p class="lw-produces-text">' + esc(meta.produces) + '</p></div>' : '') +
+      (invokes.length ? '<div><div class="sg-sec-title">Calls Internally</div>' + chips(invokes, (e) => e.to) + '</div>' : '') +
+      (calledBy.length ? '<div><div class="sg-sec-title">Invoked By (' + calledBy.length + ')</div>' + chips(calledBy, (e) => e.from) + '</div>' : '') +
+      (upstream.length ? '<div><div class="sg-sec-title">Before This</div>' + chips(upstream, (e) => e.from) + '</div>' : '') +
+      (downstream.length ? '<div><div class="sg-sec-title">Next Steps</div>' + chips(downstream, (e) => e.to) + '</div>' : '') +
+      (requires.length ? '<div><div class="sg-sec-title">Prerequisite</div>' + chips(requires, (e) => e.to) + '</div>' : '') +
+      (alts.length ? '<div><div class="sg-sec-title">Alternatives</div>' + chips(alts, (e) => (e.from === id ? e.to : e.from)) + '</div>' : '') +
+      (meta.whenToUse && meta.whenToUse.length ? '<div><div class="sg-sec-title">When to Use</div><ul class="lw-detail-list">' + meta.whenToUse.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
+      (meta.howItWorks && meta.howItWorks.length ? '<div><div class="sg-sec-title">How It Works</div><ol class="lw-detail-list">' + meta.howItWorks.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ol></div>' : '');
 
-    document.getElementById('sg-ins-foot-meta').textContent = meta.produces ? 'Produces: ' + meta.produces : graph.namespace;
     const openBtn = document.getElementById('sg-ins-open');
-    openBtn.disabled = !meta.scopeId;
-  }
-
-  function renderStoryCard() {
-    const ctx = getActiveJourneyContext();
-    document.querySelectorAll('.sg-journey-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sg-journey') === state.journeyId));
-    const card = document.getElementById('sg-story-card');
-    if (!ctx) { card.classList.add('hidden'); return; }
-    card.classList.remove('hidden');
-    document.getElementById('sg-story-title').textContent = 'Step ' + (state.journeyStep + 1) + '/' + ctx.journey.steps.length + ' · /' + ctx.step.node;
-    document.getElementById('sg-story-note').textContent = ctx.step.note;
-    document.getElementById('sg-story-invokes').innerHTML = ctx.step.invokes && ctx.step.invokes.length
-      ? 'Calls under the hood: ' + ctx.step.invokes.map((n) => '<button class="pill pill-link" data-sg-pivot="' + esc(n) + '">/' + esc(n) + '</button>').join(' ')
-      : '';
-    document.getElementById('sg-story-progress').innerHTML = ctx.journey.steps.map((_, i) =>
-      '<span class="sg-story-dot ' + (i < state.journeyStep ? 'done' : i === state.journeyStep ? 'active' : '') + '" data-sg-step="' + i + '"></span>'
-    ).join('');
+    if (openBtn) openBtn.disabled = !meta.scopeId;
   }
 
   function exitFocus(animate) {
-    stopJourneyAutoPlay();
-    state.selectedId = null; state.hoveredId = null; state.journeyId = null;
-    renderStoryCard(); renderInspector();
-    requestAnimationFrame(() => { renderGraph({ autoFit: animate }); if (!animate) fitBoundsToView(activeLayout.bounds, false, 1.05); });
+    state.selectedId = null;
+    state.hoveredId = null;
+    persistGraphState();
+    renderInspector();
+    requestAnimationFrame(() => {
+      renderGraph({ autoFit: animate });
+      if (!animate) fitBoundsToView(activeLayout.bounds, false, 1.08);
+    });
   }
 
   function focusSkill(nodeId) {
     const node = graph.nodes.find((n) => n.id === nodeId);
     if (!node) return;
-    stopJourneyAutoPlay();
-    state.journeyId = null; state.hoveredId = null; state.selectedId = nodeId;
+    state.hoveredId = null;
+    state.selectedId = nodeId;
     if (state.focusLens === 'inplace') state.collapsedLayers.delete(node.layer);
-    renderStoryCard(); renderInspector();
-    requestAnimationFrame(() => renderGraph({ autoFit: true }));
-  }
-
-  function setJourneyStep(nextIdx) {
-    const j = graph.journeys.find((x) => x.id === state.journeyId);
-    if (!j) return;
-    state.journeyStep = (nextIdx + j.steps.length) % j.steps.length;
-    renderStoryCard(); renderGraph({ autoFit: true });
-  }
-
-  function startJourney(jid) {
-    const j = graph.journeys.find((x) => x.id === jid);
-    if (!j) return;
-    stopJourneyAutoPlay();
-    state.selectedId = null; state.hoveredId = null; state.journeyId = jid; state.journeyStep = 0;
-    for (const s of j.steps) {
-      for (const id of [s.node, ...(s.invokes || [])]) {
-        const n = graph.nodes.find((x) => x.id === id);
-        if (n) state.collapsedLayers.delete(n.layer);
-      }
-    }
-    renderInspector(); renderStoryCard();
+    persistGraphState();
+    renderInspector();
     requestAnimationFrame(() => renderGraph({ autoFit: true }));
   }
 
   document.addEventListener('click', (e) => {
     const pivot = e.target.closest('[data-sg-pivot]');
-    if (pivot) { focusSkill(pivot.getAttribute('data-sg-pivot')); return; }
-    const jBtn = e.target.closest('[data-sg-journey]');
-    if (jBtn) {
-      const jid = jBtn.getAttribute('data-sg-journey');
-      if (state.journeyId === jid) exitFocus(true); else startJourney(jid);
-      return;
+    if (pivot) {
+      const rulesBox = document.getElementById('sg-rules-box');
+      if (rulesBox) rulesBox.classList.add('hidden');
+      focusSkill(pivot.getAttribute('data-sg-pivot'));
     }
-    const dot = e.target.closest('[data-sg-step]');
-    if (dot) { stopJourneyAutoPlay(); setJourneyStep(Number(dot.getAttribute('data-sg-step'))); }
   });
 
   svg.addEventListener('click', (e) => {
@@ -1108,13 +1385,13 @@ export function renderSkillGraphScript(
       if (state.selectedId === id) exitFocus(true); else focusSkill(id);
     } else if (state.panMoved) {
       state.panMoved = false;
-    } else if (state.selectedId || state.journeyId) {
+    } else if (state.selectedId) {
       exitFocus(true);
     }
   });
 
   svg.addEventListener('mouseover', (e) => {
-    if (state.journeyId || state.selectedId) return;
+    if (state.selectedId) return;
     const nodeEl = e.target.closest('.sg-node-g');
     const next = nodeEl ? nodeEl.getAttribute('data-sg-node') : null;
     if (next !== state.hoveredId) { state.hoveredId = next; renderGraph(); }
@@ -1131,53 +1408,57 @@ export function renderSkillGraphScript(
 
   document.getElementById('sg-lens-reflow').addEventListener('click', () => {
     state.focusLens = 'reflow';
-    document.getElementById('sg-lens-reflow').classList.add('primary');
-    document.getElementById('sg-lens-inplace').classList.remove('primary');
+    syncToolbarControls();
+    persistGraphState();
     renderGraph({ autoFit: Boolean(state.selectedId) });
   });
   document.getElementById('sg-lens-inplace').addEventListener('click', () => {
     state.focusLens = 'inplace';
-    document.getElementById('sg-lens-inplace').classList.add('primary');
-    document.getElementById('sg-lens-reflow').classList.remove('primary');
     if (state.selectedId) {
       const n = graph.nodes.find((x) => x.id === state.selectedId);
       if (n) state.collapsedLayers.delete(n.layer);
     }
+    syncToolbarControls();
+    persistGraphState();
     renderGraph({ autoFit: Boolean(state.selectedId) });
   });
   document.getElementById('sg-depth-1').addEventListener('click', () => {
     state.depthMode = '1hop';
-    document.getElementById('sg-depth-1').classList.add('primary');
-    document.getElementById('sg-depth-full').classList.remove('primary');
+    syncToolbarControls();
+    persistGraphState();
     renderGraph({ autoFit: Boolean(state.selectedId) });
   });
   document.getElementById('sg-depth-full').addEventListener('click', () => {
     state.depthMode = 'full';
-    document.getElementById('sg-depth-full').classList.add('primary');
-    document.getElementById('sg-depth-1').classList.remove('primary');
+    syncToolbarControls();
+    persistGraphState();
     renderGraph({ autoFit: Boolean(state.selectedId) });
   });
-  document.getElementById('sg-search').addEventListener('input', (e) => { state.search = e.target.value; renderGraph(); });
-  document.getElementById('sg-btn-rules').addEventListener('click', () => document.getElementById('sg-rules-box').classList.toggle('hidden'));
-  document.getElementById('sg-close-rules').addEventListener('click', () => document.getElementById('sg-rules-box').classList.add('hidden'));
+  document.getElementById('sg-search').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    persistGraphState();
+    renderGraph();
+  });
+
+  const rulesBtn = document.getElementById('sg-btn-rules');
+  if (rulesBtn) {
+    rulesBtn.addEventListener('click', () => {
+      const box = document.getElementById('sg-rules-box');
+      if (box) box.classList.toggle('hidden');
+    });
+  }
+  const closeRulesBtn = document.getElementById('sg-close-rules');
+  if (closeRulesBtn) {
+    closeRulesBtn.addEventListener('click', () => {
+      const box = document.getElementById('sg-rules-box');
+      if (box) box.classList.add('hidden');
+    });
+  }
   document.getElementById('sg-btn-mermaid').addEventListener('click', () => {
     if (vscodeApi) vscodeApi.postMessage({ type: 'copyText', text: graph.mermaid });
   });
   document.getElementById('sg-back-full').addEventListener('click', () => exitFocus(true));
   document.getElementById('sg-ins-close').addEventListener('click', () => exitFocus(true));
-  document.getElementById('sg-story-stop').addEventListener('click', () => exitFocus(true));
-  document.getElementById('sg-story-prev').addEventListener('click', () => { stopJourneyAutoPlay(); setJourneyStep(state.journeyStep - 1); });
-  document.getElementById('sg-story-next').addEventListener('click', () => { stopJourneyAutoPlay(); setJourneyStep(state.journeyStep + 1); });
-  document.getElementById('sg-story-play').addEventListener('click', () => {
-    if (state.journeyPlaying) { stopJourneyAutoPlay(); return; }
-    state.journeyPlaying = true;
-    document.getElementById('sg-story-play').textContent = '❚❚ Pause';
-    state.journeyTimer = setInterval(() => setJourneyStep(state.journeyStep + 1), 3400);
-  });
-  document.getElementById('sg-story-focus').addEventListener('click', () => {
-    const ctx = getActiveJourneyContext();
-    if (ctx) focusSkill(ctx.step.node);
-  });
   document.getElementById('sg-ins-open').addEventListener('click', () => {
     if (!state.selectedId || !vscodeApi) return;
     const meta = graph.skills[state.selectedId];
@@ -1200,7 +1481,7 @@ export function renderSkillGraphScript(
   }, { passive: false });
 
   canvasWrap.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.sg-node-g') || e.target.closest('.sg-zoom-hud') || e.target.closest('.sg-story-card') || e.target.closest('.sg-focus-banner') || e.target.closest('.sg-rules-box') || e.target.closest('[data-sg-toggle-layer]')) return;
+    if (e.target.closest('.sg-node-g') || e.target.closest('.sg-cam-hud') || e.target.closest('.sg-focus-banner') || e.target.closest('.sg-rules-box') || e.target.closest('[data-sg-toggle-layer]')) return;
     cancelCameraAnim();
     state.panning = true; state.panMoved = false;
     state.panDownX = e.clientX; state.panDownY = e.clientY;
@@ -1217,24 +1498,42 @@ export function renderSkillGraphScript(
 
   document.getElementById('sg-zoom-in').addEventListener('click', () => animateCamera(Math.min(2.2, state.scale * 1.2), state.tx, state.ty, 180));
   document.getElementById('sg-zoom-out').addEventListener('click', () => animateCamera(Math.max(0.28, state.scale * 0.82), state.tx, state.ty, 180));
-  document.getElementById('sg-zoom-reset').addEventListener('click', () => animateCamera(1, 24, 24, 240));
   document.getElementById('sg-zoom-fit').addEventListener('click', () => {
-    if (state.selectedId) fitNodesToView(computeHighlightSet(state.selectedId).nodes, true, 1.18);
-    else fitBoundsToView(activeLayout.bounds, true, 1.05);
+    if (state.selectedId) fitNodesToView(computeHighlightSet(state.selectedId).nodes, true, 1.15);
+    else fitBoundsToView(activeLayout.bounds, true, 1.08);
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') exitFocus(true);
-    else if (state.journeyId && e.key === 'ArrowRight') { stopJourneyAutoPlay(); setJourneyStep(state.journeyStep + 1); }
-    else if (state.journeyId && e.key === 'ArrowLeft') { stopJourneyAutoPlay(); setJourneyStep(state.journeyStep - 1); }
+    if (!isGraphPanelVisible()) return;
+    if (e.key === 'Escape') {
+      const rulesBox = document.getElementById('sg-rules-box');
+      if (rulesBox && !rulesBox.classList.contains('hidden')) {
+        rulesBox.classList.add('hidden');
+        return;
+      }
+      if (state.selectedId) exitFocus(true);
+    }
   });
   window.addEventListener('skillbase:graph-tab-shown', () => {
-    requestAnimationFrame(() => fitBoundsToView(activeLayout.bounds, false, 1.05));
+    requestAnimationFrame(() => {
+      if (state.selectedId) fitNodesToView(computeHighlightSet(state.selectedId).nodes, false, 1.15);
+      else fitBoundsToView(activeLayout.bounds, false, 1.08);
+    });
   });
 
+  if (typeof MutationObserver === 'function') {
+    const themeObserver = new MutationObserver(() => renderGraph({ instantNodes: true, autoFit: false }));
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+
   initSvg();
+  syncToolbarControls();
+  renderInspector();
   renderGraph({ instantNodes: true, autoFit: false });
-  requestAnimationFrame(() => fitBoundsToView(activeLayout.bounds, false, 1.05));
+  requestAnimationFrame(() => {
+    if (state.selectedId) fitNodesToView(computeHighlightSet(state.selectedId).nodes, false, 1.15);
+    else fitBoundsToView(activeLayout.bounds, false, 1.08);
+  });
 })();
 </script>`;
 }

@@ -45,6 +45,7 @@ function createRealWatchedVsCodeHost(
   const quickPickQueue: Array<string | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
   const panelHtmlById = new Map<string, string>();
+  const panelOnMessageById = new Map<string, (msg: unknown) => Promise<void> | void>();
   const checkboxListenersByView = new Map<
     string,
     Set<(changes: readonly { readonly node: unknown; readonly checked: boolean }[]) => void>
@@ -66,10 +67,13 @@ function createRealWatchedVsCodeHost(
       >();
       checkboxListenersByView.set(_viewId, listeners);
       if (options?.dragAndDrop !== undefined) {
-        dndByView.set(_viewId, options.dragAndDrop as unknown as {
-          handleDrag?: (sources: readonly unknown[]) => string | undefined;
-          handleDrop?: (target: unknown, payload: string) => Promise<void> | void;
-        });
+        dndByView.set(
+          _viewId,
+          options.dragAndDrop as unknown as {
+            handleDrag?: (sources: readonly unknown[]) => string | undefined;
+            handleDrop?: (target: unknown, payload: string) => Promise<void> | void;
+          },
+        );
       }
       return {
         setDescription: (desc) => {
@@ -90,11 +94,11 @@ function createRealWatchedVsCodeHost(
       };
     },
     registerFileDecorationProvider: () => ({ dispose: () => {} }),
-    getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
-    updateWorkspaceState: async <T,>(key: string, value: T) => {
+    getWorkspaceState: <T>(key: string) => workspaceState.get(key) as T | undefined,
+    updateWorkspaceState: async <T>(key: string, value: T) => {
       workspaceState.set(key, value);
     },
-    getConfiguration: <T,>(key: string, defaultValue: T) =>
+    getConfiguration: <T>(key: string, defaultValue: T) =>
       config.has(key) ? (config.get(key) as T) : defaultValue,
     registerCommand: (id, handler) => {
       commands.set(id, handler);
@@ -117,13 +121,9 @@ function createRealWatchedVsCodeHost(
       const listeners = new Set<() => void>();
       let nativeWatcher: FSWatcher | null = null;
       if (globPattern.includes('.agents/skills/**')) {
-        nativeWatcher = fsWatch(
-          path.join(workspaceRoot, '.agents'),
-          { recursive: true },
-          () => {
-            for (const fn of listeners) fn();
-          },
-        );
+        nativeWatcher = fsWatch(path.join(workspaceRoot, '.agents'), { recursive: true }, () => {
+          for (const fn of listeners) fn();
+        });
         activeFsWatchers.push(nativeWatcher);
       }
       return {
@@ -148,8 +148,9 @@ function createRealWatchedVsCodeHost(
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
-    openWebviewPanel: (panelId, _title, html) => {
+    openWebviewPanel: (panelId, _title, html, onMessage) => {
       panelHtmlById.set(panelId, html);
+      panelOnMessageById.set(panelId, onMessage);
       return {
         update: (_nextTitle, nextHtml) => {
           panelHtmlById.set(panelId, nextHtml);
@@ -159,6 +160,7 @@ function createRealWatchedVsCodeHost(
         onDidDispose: () => ({ dispose: () => {} }),
         dispose: () => {
           panelHtmlById.delete(panelId);
+          panelOnMessageById.delete(panelId);
         },
       };
     },
@@ -190,6 +192,7 @@ function createRealWatchedVsCodeHost(
     quickPickQueue,
     modalQueue,
     panelHtmlById,
+    panelOnMessageById,
     checkboxListenersByView,
     dndByView,
     getViewDescription: () => viewDescription,
@@ -556,7 +559,10 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
 
     await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
     await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'), tddMd);
-    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'map-skill', 'SKILL.md'), graphOnlyMd);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'map-skill', 'SKILL.md'),
+      graphOnlyMd,
+    );
     await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'plain-skill', 'SKILL.md'), plainMd);
 
     await fs.writeFile(
@@ -674,13 +680,144 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     ext.dispose();
 
     // Assert
-    expect(learnHtml).toContain('class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"');
+    expect(learnHtml).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"',
+    );
     expect(learnHtml).toContain('Idea → Ship');
     expect(learnHtml).toContain('Ship a well-tested feature from an idea.');
 
-    expect(graphHtml).toContain('class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="graph"');
+    expect(graphHtml).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="graph"',
+    );
 
-    expect(skillsHtml).toContain('class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"');
+    expect(skillsHtml).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"',
+    );
     expect(skillsHtml).toContain('/skillbase-setup acme/no-graph');
+  });
+
+  it('Given real workspace skills including a conflicted skill on disk, when toggling a normal skill from an open Namespace Guide Skills card and clicking a Conflict pill, then the normal skill moves to skills-disabled on disk while the Conflict pill opens Skill Inspector without modifying either directory', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-skills-dir-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const dupActiveMd = '---\nname: dup\n---\n# Dup Active Copy\n';
+    const dupDisabledMd = '---\nname: dup\n---\n# Dup Disabled Copy\n';
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'dup'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills-disabled', 'dup'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'), dupActiveMd);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      dupDisabledMd,
+    );
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+      { name: 'dup', contentHash: computeSkillContentHash(dupActiveMd, null) },
+    ]);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-graphs.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Spine',
+              summary: 'Structured delivery.',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery -> Decisions' },
+              { id: 'dup', layer: 'spine', order: 1, role: 'Conflicted helper' },
+            ],
+            edges: [],
+            journeys: [],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+
+    const nsHtml = watched.panelHtmlById.get('namespace:mattpocock/skills') ?? '';
+    const nsOnMessage = watched.panelOnMessageById.get('namespace:mattpocock/skills');
+    const grillSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'grill-me')!;
+    const dupSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'dup')!;
+
+    // Act 1: Toggle grill-me via Namespace Guide Skills card status pill
+    await nsOnMessage?.({
+      type: 'toggleSkill',
+      scopeId: grillSkill.scopeId,
+      skillName: 'grill-me',
+    });
+
+    // Act 2: Click Conflict pill on dup -> opens Skill Inspector instead of toggling
+    await nsOnMessage?.({
+      type: 'openSkillInspector',
+      scopeId: dupSkill.scopeId,
+      skillName: 'dup',
+    });
+
+    const grillDisabledOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const grillActiveOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const dupActiveContent = await fs.readFile(
+      path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'),
+      'utf8',
+    );
+    const dupDisabledContent = await fs.readFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      'utf8',
+    );
+    const dupInspectorHtml = watched.panelHtmlById.get(`skill:${dupSkill.scopeId}:dup`) ?? '';
+
+    ext.dispose();
+
+    // Assert
+    expect(nsHtml).toContain(
+      `data-action="toggleSkill" data-scope-id="${grillSkill.scopeId}" data-skill-name="grill-me"`,
+    );
+    expect(nsHtml).toContain(
+      `class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="${dupSkill.scopeId}" data-skill-name="dup"`,
+    );
+    expect(grillDisabledOnDisk).toBe(true);
+    expect(grillActiveOnDisk).toBe(false);
+    expect(dupActiveContent).toBe(dupActiveMd);
+    expect(dupDisabledContent).toBe(dupDisabledMd);
+    expect(dupInspectorHtml).toContain('Active / Disabled Conflict');
+    expect(dupInspectorHtml).toContain('Conflicted helper');
   });
 });
