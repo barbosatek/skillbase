@@ -38,7 +38,11 @@ function createLiveSyncFakeHost(fs: InMemoryFileSystem, roots: readonly string[]
   const panels = new Map<string, TrackedWebviewPanel>();
   const workspaceState = new Map<string, unknown>();
   const quickPickQueue: Array<string | undefined> = [];
+  const quickPickCalls: Array<{ readonly items: readonly string[]; readonly placeHolder: string }> =
+    [];
   const modalQueue: Array<string | undefined> = [];
+  const openedFiles: string[] = [];
+  const infoMessages: string[] = [];
   const checkboxListenersByView = new Map<
     string,
     Set<(changes: readonly TreeCheckboxChange<unknown>[]) => void>
@@ -90,6 +94,9 @@ function createLiveSyncFakeHost(fs: InMemoryFileSystem, roots: readonly string[]
       dispose: () => {},
     }),
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
+    openFile: async (filePath) => {
+      openedFiles.push(filePath);
+    },
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
     openWebviewPanel: (panelId, title, html, onMessage): WebviewPanelHandle => {
@@ -138,13 +145,18 @@ function createLiveSyncFakeHost(fs: InMemoryFileSystem, roots: readonly string[]
     },
     writeClipboard: async () => {},
     showInputBox: async () => undefined,
-    showQuickPick: async () => quickPickQueue.shift(),
+    showQuickPick: async (items, opts) => {
+      quickPickCalls.push({ items: [...items], placeHolder: opts.placeHolder });
+      return quickPickQueue.shift();
+    },
     showMultiQuickPick: async () => undefined,
     showWarningModal: async () => modalQueue.shift(),
     trashEntry: async (targetPath, info) => {
       await fs.rm(targetPath, { recursive: !info.isSymbolicLink, force: true });
     },
-    showInformationMessage: () => {},
+    showInformationMessage: (msg) => {
+      infoMessages.push(msg);
+    },
     showWarningMessage: () => {},
     showErrorMessage: () => {},
   };
@@ -153,7 +165,10 @@ function createLiveSyncFakeHost(fs: InMemoryFileSystem, roots: readonly string[]
     host,
     panels,
     quickPickQueue,
+    quickPickCalls,
     modalQueue,
+    openedFiles,
+    infoMessages,
     runCommand: async (id: string, ...args: unknown[]) => {
       const fn = commands.get(id);
       if (fn === undefined) throw new Error(`Command not registered: ${id}`);
@@ -1205,5 +1220,141 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     expect(trackedPanel3.revealedCount).toBe(0);
 
     ext2.dispose();
+  });
+
+  it('renderNamespaceGuideHtml_StaticViewportShellAndWorkspaceDocPresence_Emits100vhFlexRulesAndPlumbsPresenceIntoLearnPayload', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\n---\n# Grill Me\n';
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+    ]);
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Clarifies decisions.',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+            docsWritten: [{ path: 'docs/adr/*.md', purpose: 'Records decisions.' }],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T00:00:00.000Z',
+          },
+        },
+        namespaces: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    const guideRes = await service.getNamespaceGuide('mattpocock/skills', {
+      scopeFilter: 'workspace',
+    });
+    if (!discovered.ok || !guideRes.ok) throw new Error('setup failed');
+
+    const graphResult: NamespaceGraphResult = {
+      namespace: 'mattpocock/skills',
+      status: 'fresh',
+      sourceHash: mpHash,
+      graphsPath: '/repo/.agents/skillbase-graphs.json',
+      graph: createSampleGraph(mpHash),
+      skills: guideRes.value.skills,
+    };
+
+    // Act
+    const html = renderNamespaceGuideHtml({
+      guideResult: guideRes.value,
+      graphResult,
+      allSkills: discovered.value,
+      invocationFilter: 'all',
+      workspaceDocPresence: {
+        'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+        'docs/adr/*.md': { exists: false, matches: [] },
+      },
+      nonce: 'nonce-100vh',
+    });
+
+    // Assert: 100vh static outer shell & flex coach scrolling rules
+    expect(html).toContain('html:has(body.ns-guide-body)');
+    expect(html).toContain('height: 100vh;');
+    expect(html).toContain('#ns-panel-skills:not(.hidden)');
+    expect(html).toContain('.coach-body > *');
+    expect(html).toContain('flex-shrink: 0;');
+
+    // Assert: workspaceDocPresence serialized into Learn flow payload
+    expect(html).toContain('"workspaceDocPresence"');
+    expect(html).toContain('"GLOSSARY.md":{"exists":true,"matches":["GLOSSARY.md"]}');
+    expect(html).toContain('"docs/adr/*.md":{"exists":false,"matches":[]}');
+  });
+
+  it('Given an open Namespace Guide panel, when openWorkspaceDoc is sent for 0, 1, or >1 workspace matches and when workspace .md files change on refresh, then host routes files cleanly and live presence updates', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\n---\n# Grill Me\n';
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+    ]);
+    const fs = new InMemoryFileSystem({
+      '/repo/GLOSSARY.md': '# Glossary\n',
+      '/repo/docs/adr/0001-a.md': '# A\n',
+      '/repo/docs/adr/0002-b.md': '# B\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Clarifies decisions.',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Canonical terms.' }],
+            docsWritten: [
+              { path: 'docs/adr/*.md', purpose: 'ADR files.' },
+              { path: 'CONSTRAINTS.md', purpose: 'Project constraints.' },
+            ],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T00:00:00.000Z',
+          },
+        },
+        namespaces: {},
+      }),
+      '/repo/.agents/skillbase-graphs.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(mpHash),
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createLiveSyncFakeHost(fs, ['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    await fake.runCommand('skillbase.viewNamespaceGuide', mpGroup);
+    const nsPanel = fake.panels.get('namespace:mattpocock/skills')!;
+
+    expect(nsPanel.html).toContain('"CONSTRAINTS.md":{"exists":false,"matches":[]}');
+
+    // Act 1: openWorkspaceDoc from Namespace Guide (0, 1, >1 matches)
+    await nsPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'CONSTRAINTS.md' });
+    await nsPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'GLOSSARY.md' });
+    fake.quickPickQueue.push('docs/adr/0001-a.md');
+    await nsPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'docs/adr/*.md' });
+
+    // Act 2: Add CONSTRAINTS.md on disk and refresh -> Namespace Guide re-renders with live presence
+    await fs.writeFile('/repo/CONSTRAINTS.md', '# Constraints\n');
+    await ext.refresh();
+
+    ext.dispose();
+
+    // Assert
+    expect(fake.infoMessages).toContain('"CONSTRAINTS.md" is not in this workspace yet.');
+    expect(fake.openedFiles).toEqual(['/repo/GLOSSARY.md', '/repo/docs/adr/0001-a.md']);
+    expect(fake.quickPickCalls[0]?.items).toEqual(['docs/adr/0001-a.md', 'docs/adr/0002-b.md']);
+    expect(nsPanel.htmlAssignCount).toBe(2);
+    expect(nsPanel.html).toContain('"CONSTRAINTS.md":{"exists":true,"matches":["CONSTRAINTS.md"]}');
   });
 });

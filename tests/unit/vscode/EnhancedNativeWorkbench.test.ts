@@ -8,8 +8,10 @@ import {
 import {
   activateSkillBaseExtension,
   buildSkillResourceUri,
+  collectDocPatternsFromSkills,
   escapeHtml,
   formatArrows,
+  formatInlineCode,
   indexSkillsByWorkspacePrecedence,
   linkifyWorkflowStep,
   parseDraggedSkills,
@@ -63,9 +65,12 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
   const infoMessages: string[] = [];
   const warningMessages: string[] = [];
   const errorMessages: string[] = [];
+  const openedFiles: string[] = [];
   const openedPreviews: string[] = [];
   const inputQueue: Array<string | undefined> = [];
   const quickPickQueue: Array<string | undefined> = [];
+  const quickPickCalls: Array<{ readonly items: readonly string[]; readonly placeHolder: string }> =
+    [];
   const multiQuickPickQueue: Array<readonly string[] | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
   const workspaceState = new Map<string, unknown>();
@@ -135,6 +140,9 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
       dispose: () => {},
     }),
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
+    openFile: async (filePath) => {
+      openedFiles.push(filePath);
+    },
     openMarkdownPreview: async (filePath) => {
       openedPreviews.push(filePath);
     },
@@ -189,7 +197,10 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
       clipboardHistory.push(text);
     },
     showInputBox: async () => inputQueue.shift(),
-    showQuickPick: async () => quickPickQueue.shift(),
+    showQuickPick: async (items, opts) => {
+      quickPickCalls.push({ items: [...items], placeHolder: opts.placeHolder });
+      return quickPickQueue.shift();
+    },
     showMultiQuickPick: async (_items: readonly MultiQuickPickItem[]) =>
       multiQuickPickQueue.shift(),
     showWarningModal: async () => modalQueue.shift(),
@@ -209,9 +220,11 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
     infoMessages,
     warningMessages,
     errorMessages,
+    openedFiles,
     openedPreviews,
     inputQueue,
     quickPickQueue,
+    quickPickCalls,
     multiQuickPickQueue,
     modalQueue,
     getDecorationProvider: () => decorationProvider,
@@ -386,7 +399,10 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(freshHtml).toContain('When requirements feel ambiguous before coding.');
     expect(freshHtml).toContain('<h2>How It Works</h2>');
     expect(freshHtml).toContain('Walks each decision branch.');
-    expect(freshHtml).toContain('Read-only (none)');
+    expect(freshHtml).toContain('Markdown Docs');
+    expect(freshHtml).toContain('GLOSSARY.md');
+    expect(freshHtml).toContain('Reads canonical terms.');
+    expect(freshHtml).not.toContain('Read-only (none)');
     expect(freshHtml).toContain('shadows lower-precedence copies');
     expect(freshHtml).not.toContain('<script>alert(1)</script>');
     // Missing explanation defaults Raw SKILL.md tab to active
@@ -916,7 +932,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       nonce: 'nonce-ins-2',
     });
 
-    // Assert: unified Apple-clean tokens, segmented bar, role subtitle, rounded cards, syntax-colored example
+    // Assert: unified Apple-clean tokens, segmented bar, role subtitle, boxless editorial sections, syntax-colored example
     expect(freshHtml).toContain('--lw-surface');
     expect(freshHtml).toContain('--lw-bg');
     expect(freshHtml).toContain('body.vscode-light');
@@ -926,8 +942,10 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(freshHtml).toContain('class="tab-btn active" data-tab="explanation"');
     expect(freshHtml).toContain('class="tab-btn " data-tab="raw"');
     expect(freshHtml).toContain('Discovery → Decisions');
-    expect(freshHtml).toContain('class="ins-card"');
-    expect(freshHtml).toContain('class="facts-grid"');
+    expect(freshHtml).toContain('class="ins-kv-strip"');
+    expect(freshHtml).toContain('class="ins-section"');
+    expect(freshHtml).not.toContain('class="ins-card"');
+    expect(freshHtml).not.toContain('class="facts-grid"');
     expect(freshHtml).toContain('class="lw-example-box"');
     expect(freshHtml).toContain(
       '<span class="lw-prompt-slash">/grill-me</span> design billing checkout',
@@ -1173,5 +1191,361 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(wsFirstIndex.get('global-only')?.scopeKind).toBe('global');
     expect(stateContract.fgLens).toBe('reflow');
     expect(stateContract.skillsMode).toBe('all');
+  });
+
+  it('formatInlineCode_HtmlAndBackticks_EscapesRawHtmlAndFormatsNonEmptyCodeSpans', () => {
+    // Arrange
+    const raw =
+      'Reads `GLOSSARY.md` & `<script>alert(1)</script>`, ignores `` empty, and escapes <b>raw</b>.';
+
+    // Act
+    const formatted = formatInlineCode(raw);
+
+    // Assert
+    expect(formatted).toBe(
+      'Reads <code class="md-inline-code">GLOSSARY.md</code> &amp; <code class="md-inline-code">&lt;script&gt;alert(1)&lt;/script&gt;</code>, ignores `` empty, and escapes &lt;b&gt;raw&lt;/b&gt;.',
+    );
+    expect(formatted).not.toContain('<script>');
+    expect(formatted).not.toContain('<b>raw</b>');
+  });
+
+  it('collectDocPatternsFromSkills_MultipleSkillsWithDuplicates_ReturnsSortedDeduplicatedPatterns', async () => {
+    // Arrange
+    const aMd = '---\nname: alpha\n---\n# Alpha\n';
+    const bMd = '---\nname: beta\n---\n# Beta\n';
+    const cMd = '---\nname: gamma\n---\n# Gamma\n';
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/alpha/SKILL.md': aMd,
+      '/repo/.agents/skills/beta/SKILL.md': bMd,
+      '/repo/.agents/skills/gamma/SKILL.md': cMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          alpha: {
+            summary: 'Alpha',
+            docsRead: [
+              { path: 'GLOSSARY.md', purpose: 'Terms' },
+              { path: 'AGENTS.md', purpose: 'Rules' },
+            ],
+            docsWritten: [{ path: 'docs/adr/*.md', purpose: 'ADRs' }],
+            contentHash: computeSkillContentHash(aMd, null),
+            updatedAt: '2026-12-31T00:00:00Z',
+          },
+          beta: {
+            summary: 'Beta',
+            docsRead: [{ path: 'docs/adr/*.md', purpose: 'Checks ADRs' }],
+            docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Specs' }],
+            contentHash: computeSkillContentHash(bMd, null),
+            updatedAt: '2026-12-31T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+
+    // Act
+    const patterns = collectDocPatternsFromSkills(discovered.value);
+
+    // Assert
+    expect(patterns).toEqual(['AGENTS.md', 'docs/adr/*.md', 'docs/specs/*.md', 'GLOSSARY.md']);
+  });
+
+  it('renderSkillInspectorHtml_BoxlessEditorialWithMarkdownDocsAndPresence_RendersKvStripTwoColumnDocsInlineCodeAndFiresOpenWorkspaceDoc', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const noDocsMd = '---\nname: plain-model\nuser-invocable: false\n---\n# Plain Model\n';
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {},
+        sets: { planning: ['grill-me'], architecture: ['grill-me'] },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skills/plain-model/SKILL.md': noDocsMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Walks `AGENTS.md` decisions and rejects <script>x</script> assumptions.',
+            whenToUse: ['Before writing `docs/specs/*.md` specs.'],
+            howItWorks: ['Reads `GLOSSARY.md` terms first.'],
+            docsRead: [
+              { path: 'GLOSSARY.md', purpose: 'Loads canonical terms before questioning.' },
+              { path: 'CONSTRAINTS.md', purpose: 'Checks hard project boundaries.' },
+            ],
+            docsWritten: [
+              { path: 'docs/adr/*.md', purpose: 'Records accepted architectural decisions.' },
+            ],
+            taskGroup: 'Planning',
+            platformLimits: ['Needs `user-only` slash invocation.'],
+            differences: ['More interactive than `research`.'],
+            examples: ['/grill-me design auth'],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T00:00:00Z',
+          },
+          'plain-model': {
+            summary: 'Background helper with no workspace docs.',
+            docsRead: [],
+            docsWritten: [],
+            contentHash: computeSkillContentHash(noDocsMd, null),
+            updatedAt: '2026-12-31T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+
+    const grillSkill = discovered.value.find((s) => s.name === 'grill-me')!;
+    const plainSkill = discovered.value.find((s) => s.name === 'plain-model')!;
+    const docPresence = {
+      'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+      'CONSTRAINTS.md': { exists: false, matches: [] },
+      'docs/adr/*.md': {
+        exists: true,
+        matches: ['docs/adr/0001-init.md', 'docs/adr/0002-docs.md'],
+      },
+    };
+
+    // Act
+    const html = renderSkillInspectorHtml({
+      skill: { ...grillSkill, isSymlink: true },
+      rawMarkdown: grillMd,
+      shadowsLowerScopes: [],
+      workspaceDocPresence: docPresence,
+      nonce: 'nonce-ed-1',
+    });
+    const plainHtml = renderSkillInspectorHtml({
+      skill: plainSkill,
+      rawMarkdown: noDocsMd,
+      shadowsLowerScopes: [],
+      workspaceDocPresence: {},
+      nonce: 'nonce-ed-2',
+    });
+    const noneTriggerHtml = renderSkillInspectorHtml({
+      skill: { ...plainSkill, invocationMode: 'none' },
+      rawMarkdown: noDocsMd,
+      shadowsLowerScopes: [],
+      nonce: 'nonce-ed-3',
+    });
+    const bothTriggerHtml = renderSkillInspectorHtml({
+      skill: { ...plainSkill, invocationMode: 'both' },
+      rawMarkdown: noDocsMd,
+      shadowsLowerScopes: [],
+      nonce: 'nonce-ed-4',
+    });
+
+    // Assert: labeled Key-Value strip
+    expect(html).toContain('class="ins-kv-strip"');
+    expect(html).toContain('Namespace:');
+    expect(html).toContain('data-action="openNamespaceGuide" data-namespace="mattpocock/skills"');
+    expect(html).toContain('mattpocock/skills ↗');
+    expect(html).toContain('Scope:');
+    expect(html).toContain('Workspace');
+    expect(html).toContain('State:');
+    expect(html).toContain('Enabled');
+    expect(html).toContain('Trigger:');
+    expect(html).toContain('You invoke');
+    expect(html).toContain('Group:');
+    expect(html).toContain('Planning');
+    expect(html).toContain('Sets:');
+    expect(html).toContain('architecture, planning');
+    expect(html).toContain('Symlink:');
+    expect(html).toContain('Yes');
+
+    // Assert: unassigned + model-only + both + none + no Markdown Docs when empty
+    expect(plainHtml).toContain('Namespace:');
+    expect(plainHtml).toContain('Unassigned');
+    expect(plainHtml).toContain('Model-only');
+    expect(plainHtml).not.toContain('Symlink:');
+    expect(plainHtml).not.toContain('Markdown Docs');
+    expect(noneTriggerHtml).toContain('Trigger:');
+    expect(noneTriggerHtml).toContain('>None<');
+    expect(bothTriggerHtml).toContain('You or model');
+
+    // Assert: boxless editorial layout, zero Produces / External Writes, inline code formatting
+    expect(html).not.toContain('class="ins-card"');
+    expect(html).not.toContain('class="facts-grid"');
+    expect(html).not.toContain('>Produces<');
+    expect(html).not.toContain('External Writes');
+    expect(html).toContain('<code class="md-inline-code">AGENTS.md</code>');
+    expect(html).toContain('<code class="md-inline-code">docs/specs/*.md</code>');
+    expect(html).toContain('<code class="md-inline-code">GLOSSARY.md</code>');
+    expect(html).toContain('<code class="md-inline-code">user-only</code>');
+    expect(html).toContain('<code class="md-inline-code">research</code>');
+    expect(html).not.toContain('<script>x</script>');
+
+    // Assert: 2-column Markdown Docs section with present, glob count, and dashed missing pills
+    expect(html).toContain('Markdown Docs');
+    expect(html).toContain('User-visible workspace .md files');
+    expect(html).toContain('↓');
+    expect(html).toContain('Reads');
+    expect(html).toContain('✎');
+    expect(html).toContain('Writes');
+    expect(html).toContain('data-open-md-doc="GLOSSARY.md"');
+    expect(html).toContain('Loads canonical terms before questioning.');
+    expect(html).toContain('data-open-md-doc="CONSTRAINTS.md"');
+    expect(html).toContain('md-doc-pill reads missing');
+    expect(html).toContain('not in repo');
+    expect(html).toContain('data-open-md-doc="docs/adr/*.md"');
+    expect(html).toContain('<span class="md-doc-count">2</span>');
+    expect(html).toContain('Records accepted architectural decisions.');
+
+    // Assert: CSP nonce intact, zero inline handlers, clicking pill fires openWorkspaceDoc postMessage
+    expect(html).toContain("script-src 'nonce-nonce-ed-1';");
+    expect(html).not.toMatch(
+      /\bon(?:click|change|input|load|error|keydown|keyup|mouseover|submit)\s*=/i,
+    );
+    const scriptSrc = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
+    const clickListeners: Array<(ev: unknown) => void> = [];
+    const postedMessages: unknown[] = [];
+    const docPillBtn = {
+      getAttribute: (name: string) =>
+        name === 'data-open-md-doc' ? 'docs/adr/*.md' : null,
+      closest: (selector: string) => (selector === 'button' ? docPillBtn : null),
+    };
+    const sandbox: Record<string, unknown> = {
+      document: {
+        addEventListener: (type: string, fn: (ev: unknown) => void) => {
+          if (type === 'click') clickListeners.push(fn);
+        },
+        querySelectorAll: () => [],
+        getElementById: () => null,
+      },
+      acquireVsCodeApi: () => ({
+        postMessage: (msg: unknown) => postedMessages.push(msg),
+        getState: () => null,
+        setState: () => {},
+      }),
+      addEventListener: () => {},
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+    };
+    sandbox.globalThis = sandbox;
+    sandbox.window = sandbox;
+    new vm.Script(scriptSrc).runInContext(vm.createContext(sandbox));
+    for (const fn of clickListeners) {
+      fn({ target: docPillBtn });
+    }
+    expect(postedMessages).toEqual([
+      {
+        type: 'openWorkspaceDoc',
+        pattern: 'docs/adr/*.md',
+        exists: true,
+        matches: ['docs/adr/0001-init.md', 'docs/adr/0002-docs.md'],
+      },
+    ]);
+  });
+
+  it('SkillBaseExtension_OpenWorkspaceDocRouting_HandlesZeroOneMultipleMatchesMultiRootAndDisposalSafety', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\n---\n# Grill Me\n';
+    const fs = new InMemoryFileSystem({
+      '/repo/GLOSSARY.md': '# Glossary\n',
+      '/repo/docs/adr/0001-first.md': '# ADR 1\n',
+      '/repo/docs/adr/0002-second.md': '# ADR 2\n',
+      '/repo2/CONSTRAINTS.md': '# Constraints in Repo 2\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Reads `GLOSSARY.md` and `docs/adr/*.md`.',
+            docsRead: [
+              { path: 'GLOSSARY.md', purpose: 'Loads glossary.' },
+              { path: 'MISSING.md', purpose: 'Optional missing file.' },
+            ],
+            docsWritten: [
+              { path: 'docs/adr/*.md', purpose: 'Writes ADRs.' },
+              { path: 'CONSTRAINTS.md', purpose: 'Updates constraints.' },
+            ],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createEnhancedFakeHost(fs, ['/repo', '/repo2']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups[0]!;
+    const grillNode = (await ext.treeProvider.getChildren(mpGroup))[0]!;
+    await fake.runCommand('skillbase.openSkillFile', grillNode);
+    const grillSkill = ext.treeProvider.getSnapshot().skills[0]!;
+    const inspectorPanel = fake.webviewPanels.get(`skill:${grillSkill.scopeId}:grill-me`)!;
+
+    // Assert live workspaceDocPresence was rendered into Skill Inspector HTML
+    expect(inspectorPanel.html).toContain('data-open-md-doc="GLOSSARY.md" data-doc-present="true"');
+    expect(inspectorPanel.html).toContain('data-open-md-doc="MISSING.md" data-doc-present="false"');
+    expect(inspectorPanel.html).toContain('<span class="md-doc-count">2</span>');
+
+    // Act 1: 0 matches -> calm info message
+    await inspectorPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'MISSING.md' });
+    // Act 2: 1 match in first root -> opens directly without QuickPick
+    await inspectorPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'GLOSSARY.md' });
+    // Act 3: 1 match in second workspace root -> resolves to /repo2/CONSTRAINTS.md
+    await inspectorPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'CONSTRAINTS.md' });
+    // Act 4: >1 matches -> QuickPick with sorted paths, opens picked file
+    fake.quickPickQueue.push('docs/adr/0002-second.md');
+    await inspectorPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'docs/adr/*.md' });
+    // Act 5: >1 matches cancelled QuickPick -> does not open file
+    fake.quickPickQueue.push(undefined);
+    await inspectorPanel.sendMessage({ type: 'openWorkspaceDoc', pattern: 'docs/adr/*.md' });
+
+    // Assert
+    expect(fake.infoMessages).toContain('"MISSING.md" is not in this workspace yet.');
+    expect(fake.openedFiles).toEqual([
+      '/repo/GLOSSARY.md',
+      '/repo2/CONSTRAINTS.md',
+      '/repo/docs/adr/0002-second.md',
+    ]);
+    expect(fake.quickPickCalls).toHaveLength(2);
+    expect(fake.quickPickCalls[0]!.items).toEqual([
+      'docs/adr/0001-first.md',
+      'docs/adr/0002-second.md',
+    ]);
+
+    // Act 6: Disposal during async QuickPick prevents post-disposal openFile
+    let resolvePendingPick!: (value: string | undefined) => void;
+    const pendingPickHost: VsCodeHost = {
+      ...fake.host,
+      showQuickPick: () =>
+        new Promise<string | undefined>((resolve) => {
+          resolvePendingPick = resolve;
+        }),
+    };
+    const ext2 = activateSkillBaseExtension(pendingPickHost, service, { debounceMs: 20 });
+    await ext2.refresh();
+    await fake.runCommand('skillbase.openSkillFile', grillNode);
+    const panel2 = fake.webviewPanels.get(`skill:${grillSkill.scopeId}:grill-me`)!;
+    const pendingMessage = panel2.sendMessage({
+      type: 'openWorkspaceDoc',
+      pattern: 'docs/adr/*.md',
+    });
+    // Wait a microtask for resolveWorkspaceDocPresence to reach showQuickPick
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    ext2.dispose();
+    resolvePendingPick('docs/adr/0001-first.md');
+    await pendingMessage;
+
+    expect(fake.openedFiles).toHaveLength(3);
+    ext.dispose();
   });
 });

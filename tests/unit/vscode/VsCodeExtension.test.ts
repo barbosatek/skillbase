@@ -166,6 +166,7 @@ function createFakeVsCodeHost(
         },
       };
     },
+    openFile: async () => {},
     openMarkdownPreview: async (filePath) => {
       openedPreviews.push(filePath);
     },

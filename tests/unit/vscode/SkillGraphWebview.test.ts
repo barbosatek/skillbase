@@ -157,6 +157,7 @@ function createGraphTestHost(config: Record<string, unknown> = {}) {
       };
     },
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
+    openFile: async () => {},
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
     openWebviewPanel: (panelId, title, html, onMessage) => {

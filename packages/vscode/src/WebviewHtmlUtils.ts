@@ -22,6 +22,27 @@ export function formatArrows(input: string): string {
   return input.replace(/\s*->\s*/g, ' → ');
 }
 
+export function formatInlineCode(text: string): string {
+  return escapeHtml(text).replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>');
+}
+
+export function collectDocPatternsFromSkills(skills: readonly Skill[]): string[] {
+  const patterns = new Set<string>();
+  for (const skill of skills) {
+    const exp = skill.explanation;
+    if (exp === null) {
+      continue;
+    }
+    for (const ref of exp.docsRead) {
+      patterns.add(ref.path);
+    }
+    for (const ref of exp.docsWritten) {
+      patterns.add(ref.path);
+    }
+  }
+  return [...patterns].sort((a, b) => a.localeCompare(b));
+}
+
 export function indexSkillsByWorkspacePrecedence(skills: readonly Skill[]): Map<string, Skill> {
   const byName = new Map<string, Skill>();
   for (const skill of skills) {

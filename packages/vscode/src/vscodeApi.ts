@@ -110,6 +110,7 @@ export interface VsCodeHost {
   createStatusBarItem(commandId: string): StatusBarHandle;
   createFileSystemWatcher(globPattern: string): FileSystemWatcherHandle;
   onDidChangeWorkspaceFolders(listener: () => void): Disposable;
+  openFile(filePath: string): Promise<void>;
   openMarkdownPreview(filePath: string): Promise<void>;
   openVirtualMarkdownPreview(id: string, content: string): Promise<void>;
   openWebviewPanel(

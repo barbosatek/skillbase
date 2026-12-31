@@ -3,6 +3,7 @@ import type {
   NamespaceSkillGraph,
   SkillGraphJourney,
   SkillGraphJourneyStep,
+  WorkspaceDocPresence,
   WorkspaceDocReference,
 } from '@skillbase/core';
 import {
@@ -108,6 +109,7 @@ export interface LearnFlowWebviewPayload {
   readonly edges: NamespaceSkillGraph['edges'];
   readonly journeys: NamespaceSkillGraph['journeys'];
   readonly skills: Readonly<Record<string, LearnFlowSkillMeta>>;
+  readonly workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>>;
 }
 
 export const LEARN_LAYOUT_METRICS = {
@@ -278,6 +280,7 @@ export function computeProgressiveConstellationLayout(
 
 export function buildLearnFlowPayload(
   graphResult: NamespaceGraphResult,
+  workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>> = {},
 ): LearnFlowWebviewPayload | null {
   const graph = graphResult.graph;
   if (graph === null) {
@@ -308,6 +311,7 @@ export function buildLearnFlowPayload(
     edges: graph.edges,
     journeys: graph.journeys,
     skills,
+    workspaceDocPresence,
   };
 }
 
@@ -405,6 +409,7 @@ body.vscode-high-contrast-light {
   --lw-surface-glass: var(--vscode-editorWidget-background, #000000);
 }
 
+html:has(body.ns-guide-body),
 body.ns-guide-body {
   margin: 0;
   padding: 0;
@@ -415,6 +420,10 @@ body.ns-guide-body {
   background: var(--lw-bg);
   color: var(--lw-ink);
   font-family: var(--lw-font-ui);
+}
+
+body.ns-guide-body > .ns-header {
+  flex: 0 0 auto;
 }
 
 body.ns-guide-body button:focus-visible,
@@ -520,19 +529,30 @@ body.ns-guide-body [tabindex]:focus-visible {
   color: #ffffff;
 }
 
+body.ns-guide-body > main.ns-stage,
 .ns-stage {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
+body.ns-guide-body > main.ns-stage > .ns-panel,
 .ns-panel {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+#ns-panel-learn:not(.hidden),
+#ns-panel-graph:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#ns-panel-skills:not(.hidden) {
+  overflow-y: auto;
 }
 .ns-panel.hidden { display: none; }
 .ns-panel-scroll {
@@ -677,6 +697,7 @@ body.ns-guide-body [tabindex]:focus-visible {
   width: 368px;
   min-width: 300px;
   max-width: 44%;
+  min-height: 0;
   background: var(--lw-surface);
   border-right: 1px solid var(--lw-border);
   display: flex;
@@ -686,11 +707,15 @@ body.ns-guide-body [tabindex]:focus-visible {
 }
 .coach-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px 14px;
+  padding: 16px 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.coach-body > * {
+  flex-shrink: 0;
 }
 
 .lw-step-header-meta { display: flex; flex-direction: column; gap: 8px; }
@@ -1282,8 +1307,12 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
   return `${staleBanner}<div id="learn-root" class="learn-wrap">${initialTaskPicker}</div>`;
 }
 
-export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: string): string {
-  const payload = buildLearnFlowPayload(graphResult);
+export function renderLearnFlowScript(
+  graphResult: NamespaceGraphResult,
+  nonce: string,
+  workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>> = {},
+): string {
+  const payload = buildLearnFlowPayload(graphResult, workspaceDocPresence);
   if (payload === null || payload.journeys.length === 0) {
     return '';
   }

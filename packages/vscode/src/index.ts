@@ -1,6 +1,8 @@
 export {
+  collectDocPatternsFromSkills,
   escapeHtml,
   formatArrows,
+  formatInlineCode,
   indexSkillsByWorkspacePrecedence,
   serializeSafeInlineJson,
 } from './WebviewHtmlUtils.js';

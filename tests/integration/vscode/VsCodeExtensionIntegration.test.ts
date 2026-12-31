@@ -43,7 +43,11 @@ function createRealWatchedVsCodeHost(
   const activeFsWatchers: FSWatcher[] = [];
   const workspaceState = new Map<string, unknown>();
   const quickPickQueue: Array<string | undefined> = [];
+  const quickPickCalls: Array<{ readonly items: readonly string[]; readonly placeHolder: string }> =
+    [];
   const modalQueue: Array<string | undefined> = [];
+  const openedFiles: string[] = [];
+  const infoMessages: string[] = [];
   const panelHtmlById = new Map<string, string>();
   const panelHtmlAssignCountById = new Map<string, number>();
   const panelPostedMessagesById = new Map<string, unknown[]>();
@@ -148,6 +152,9 @@ function createRealWatchedVsCodeHost(
       };
     },
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
+    openFile: async (filePath) => {
+      openedFiles.push(filePath);
+    },
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
     openWebviewPanel: (panelId, _title, html, onMessage) => {
@@ -183,13 +190,18 @@ function createRealWatchedVsCodeHost(
     },
     writeClipboard: async () => {},
     showInputBox: async () => undefined,
-    showQuickPick: async () => quickPickQueue.shift(),
+    showQuickPick: async (items, opts) => {
+      quickPickCalls.push({ items: [...items], placeHolder: opts.placeHolder });
+      return quickPickQueue.shift();
+    },
     showMultiQuickPick: async () => undefined,
     showWarningModal: async () => modalQueue.shift(),
     trashEntry: async (targetPath, info) => {
       await fs.rm(targetPath, { recursive: !info.isSymbolicLink, force: true });
     },
-    showInformationMessage: () => {},
+    showInformationMessage: (msg) => {
+      infoMessages.push(msg);
+    },
     showWarningMessage: () => {},
     showErrorMessage: () => {},
   };
@@ -200,7 +212,10 @@ function createRealWatchedVsCodeHost(
     statusBar,
     workspaceState,
     quickPickQueue,
+    quickPickCalls,
     modalQueue,
+    openedFiles,
+    infoMessages,
     panelHtmlById,
     panelHtmlAssignCountById,
     panelPostedMessagesById,
@@ -508,7 +523,8 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(manifestOnDisk.sets.planning).toEqual(['grill-me']);
     expect(disabledOnDisk).toBe(true);
     expect(updatedHtml).toContain('disabled');
-    expect(updatedHtml).toContain('#planning');
+    expect(updatedHtml).toContain('Sets:');
+    expect(updatedHtml).toContain('planning');
   });
 
   it('Given real skillbase-graphs.json on disk, when opening Namespace Guides across three namespaces, then smart default routes to Learn with journeys, Graph with empty journeys, and Skills with /skillbase-setup banner when no graph exists', async () => {
@@ -1007,5 +1023,138 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
 
     expect(assignCountAfterExplanationsEdit).toBe(3);
     expect(htmlAfterExplanationsEdit).toContain('Live explanation written on disk.');
+  });
+
+  it('Given real workspace .md files on disk, when opening Skill Inspector and Namespace Guide and sending openWorkspaceDoc for missing, exact, and glob patterns, then live presence renders accurately and host opens exact or QuickPick-selected real files', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-md-docs-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, 'docs', 'adr'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, 'GLOSSARY.md'), '# Glossary\n');
+    await fs.writeFile(path.join(repoDir, 'docs', 'adr', '0001-core.md'), '# ADR 0001\n');
+    await fs.writeFile(path.join(repoDir, 'docs', 'adr', '0002-ux.md'), '# ADR 0002\n');
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+    );
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-explanations.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Clarifies requirements against `GLOSSARY.md`.',
+            docsRead: [
+              { path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' },
+              { path: 'CONSTRAINTS.md', purpose: 'Checks hard project rules.' },
+            ],
+            docsWritten: [{ path: 'docs/adr/*.md', purpose: 'Records accepted ADRs.' }],
+            taskGroup: 'Planning',
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T00:00:00.000Z',
+          },
+        },
+        namespaces: {},
+      }),
+    );
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+    ]);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-graphs.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Editorial flow',
+              summary: 'Clarify first.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [{ id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' }],
+            edges: [],
+            journeys: [
+              {
+                id: 'plan',
+                title: 'Plan -> Decide',
+                category: 'Planning',
+                userPrompt: 'Clarify requirements before building.',
+                tagline: 'Walk the decision tree.',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: [],
+                    note: 'Clarify first.',
+                    prompt: '/grill-me plan feature',
+                  },
+                ],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-31T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const grillNode = (await ext.treeProvider.getChildren(mpGroup))[0]!;
+    const grillSkill = ext.treeProvider.getSnapshot().skills[0]!;
+    const inspectorId = `skill:${grillSkill.scopeId}:grill-me`;
+    const nsId = 'namespace:mattpocock/skills';
+
+    // Act
+    await watched.commands.get('skillbase.openSkillFile')?.(grillNode);
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+
+    const inspectorHtml = watched.panelHtmlById.get(inspectorId) ?? '';
+    const nsHtml = watched.panelHtmlById.get(nsId) ?? '';
+
+    const inspectorOnMessage = watched.panelOnMessageById.get(inspectorId);
+    const nsOnMessage = watched.panelOnMessageById.get(nsId);
+
+    // Exact match from Skill Inspector
+    await inspectorOnMessage?.({ type: 'openWorkspaceDoc', pattern: 'GLOSSARY.md' });
+    // Missing file from Skill Inspector
+    await inspectorOnMessage?.({ type: 'openWorkspaceDoc', pattern: 'CONSTRAINTS.md' });
+    // Glob multi-match from Namespace Guide -> QuickPick picks second ADR
+    watched.quickPickQueue.push('docs/adr/0002-ux.md');
+    await nsOnMessage?.({ type: 'openWorkspaceDoc', pattern: 'docs/adr/*.md' });
+
+    ext.dispose();
+
+    // Assert
+    expect(inspectorHtml).toContain('<code class="md-inline-code">GLOSSARY.md</code>');
+    expect(inspectorHtml).toContain('data-open-md-doc="GLOSSARY.md" data-doc-present="true"');
+    expect(inspectorHtml).toContain('data-open-md-doc="CONSTRAINTS.md" data-doc-present="false"');
+    expect(inspectorHtml).toContain('<span class="md-doc-count">2</span>');
+    expect(nsHtml).toContain('"docs/adr/*.md":{"exists":true,"matches":["docs/adr/0001-core.md","docs/adr/0002-ux.md"]}');
+    expect(watched.infoMessages).toContain('"CONSTRAINTS.md" is not in this workspace yet.');
+    expect(watched.quickPickCalls[0]?.items).toEqual([
+      'docs/adr/0001-core.md',
+      'docs/adr/0002-ux.md',
+    ]);
+    expect(watched.openedFiles).toEqual([
+      path.join(repoDir, 'GLOSSARY.md'),
+      path.join(repoDir, 'docs', 'adr', '0002-ux.md'),
+    ]);
   });
 });
