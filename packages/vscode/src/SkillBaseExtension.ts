@@ -276,7 +276,7 @@ export function activateSkillBaseExtension(
           graphResult,
           invocationFilter,
         );
-        if (isDisposed || !openPanels.has(panelId)) {
+        if (isDisposed || openPanels.get(panelId) !== entry) {
           continue;
         }
         if (nextSignature === entry.metadataSignature) {
@@ -554,11 +554,15 @@ export function activateSkillBaseExtension(
   };
 
   const openNamespaceGuidePanel = async (namespaceKey: string): Promise<void> => {
+    const initialExisting = openPanels.get(`namespace:${namespaceKey}`);
     const workspaceOpts = getWorkspaceOpts();
     const [result, graphRes] = await Promise.all([
       service.getNamespaceGuide(namespaceKey, workspaceOpts),
       service.getNamespaceGraph(namespaceKey, workspaceOpts),
     ]);
+    if (isDisposed) {
+      return;
+    }
     if (!result.ok) {
       host.showErrorMessage(`SkillBase: ${result.error.message}`);
       return;
@@ -567,6 +571,9 @@ export function activateSkillBaseExtension(
     const canonical = result.value.namespace;
     const panelId = `namespace:${canonical}`;
     const existing = openPanels.get(panelId);
+    if (initialExisting !== undefined && existing !== initialExisting) {
+      return;
+    }
     const graphResult = graphRes.ok ? graphRes.value : undefined;
     const invocationFilter = treeProvider.getInvocationFilter();
     const metadataSignature = computeNamespaceGuideMetadataSignature(
@@ -586,10 +593,19 @@ export function activateSkillBaseExtension(
           invocationFilter,
           nonce: createNonce(),
         });
+        if (isDisposed || openPanels.get(panelId) !== existing) {
+          return;
+        }
         existing.metadataSignature = metadataSignature;
         existing.panel.update(title, html);
       } else {
         await existing.panel.postMessage(buildSkillsStatusUpdatedMessage(result.value));
+        if (isDisposed || openPanels.get(panelId) !== existing) {
+          return;
+        }
+      }
+      if (isDisposed || openPanels.get(panelId) !== existing) {
+        return;
       }
       existing.panel.reveal();
       return;
@@ -602,11 +618,16 @@ export function activateSkillBaseExtension(
       invocationFilter,
       nonce: createNonce(),
     });
+    if (isDisposed) {
+      return;
+    }
     const panel = host.openWebviewPanel(panelId, title, html, async (rawMessage) => {
       await handleWebviewMessage(rawMessage);
     });
     panel.onDidDispose(() => {
-      openPanels.delete(panelId);
+      if (openPanels.get(panelId)?.panel === panel) {
+        openPanels.delete(panelId);
+      }
     });
     openPanels.set(panelId, {
       kind: 'namespace',

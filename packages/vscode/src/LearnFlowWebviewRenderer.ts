@@ -4,6 +4,12 @@ import type {
   SkillGraphJourney,
   SkillGraphJourneyStep,
 } from '@skillbase/core';
+import {
+  escapeHtml,
+  formatArrows,
+  indexSkillsByWorkspacePrecedence,
+  serializeSafeInlineJson,
+} from './WebviewHtmlUtils.js';
 
 export type NamespaceGuideSegment = 'learn' | 'graph' | 'skills';
 
@@ -22,6 +28,14 @@ export interface NamespaceGuideWebviewState {
   readonly activeDetour: LearnFlowDetourState | null;
   readonly activeHelper: string | null;
   readonly detailsOpen: boolean;
+  readonly fgSelectedId: string | null;
+  readonly fgLens: 'reflow' | 'inplace';
+  readonly fgDepth: '1hop' | 'full';
+  readonly fgSearch: string;
+  readonly skillsSearch: string;
+  readonly skillsMode: 'all' | 'user' | 'internal';
+  readonly taskGroup: string;
+  readonly workflowOpen: boolean;
 }
 
 export interface ProgressiveLayoutBox {
@@ -115,28 +129,6 @@ export const LEARN_LAYOUT_METRICS = {
   DETOUR_DY: -144,
   TURNAROUND_PAD_X: 84,
 } as const;
-
-function escapeHtmlText(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function serializeSafeInlineJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
-function formatArrows(text: string): string {
-  return text.replace(/\s*->\s*/g, ' → ');
-}
 
 /**
  * Selects the default Namespace Guide segment:
@@ -292,11 +284,8 @@ export function buildLearnFlowPayload(
   }
 
   const skills: Record<string, LearnFlowSkillMeta> = {};
-  for (const skill of graphResult.skills) {
-    if (skills[skill.name] !== undefined && skill.scopeKind !== 'workspace') {
-      continue;
-    }
-    skills[skill.name] = {
+  for (const [name, skill] of indexSkillsByWorkspacePrecedence(graphResult.skills)) {
+    skills[name] = {
       scopeId: skill.scopeId,
       status: skill.status,
       invocationMode: skill.invocationMode,
@@ -1241,8 +1230,8 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
   if (graph === null || graph.journeys.length === 0) {
     return `<div class="ns-panel-scroll">
       <div class="banner banner-warn">
-        <span>No Learning Journeys stored for <strong>${escapeHtmlText(graphResult.namespace)}</strong> yet. Run <code>${escapeHtmlText(setupCmd)}</code> in your harness to generate guided walkthroughs and the interactive Skill Graph.</span>
-        <button class="primary" data-copy="${escapeHtmlText(setupCmd)}">Copy Command</button>
+        <span>No Learning Journeys stored for <strong>${escapeHtml(graphResult.namespace)}</strong> yet. Run <code>${escapeHtml(setupCmd)}</code> in your harness to generate guided walkthroughs and the interactive Skill Graph.</span>
+        <button class="primary" data-copy="${escapeHtml(setupCmd)}">Copy Command</button>
       </div>
       <p style="color:var(--lw-ink-muted);font-size:12.5px;margin-top:12px;">Switch to the <strong>${graph !== null ? 'Graph' : 'Skills'}</strong> segment to explore this Namespace now.</p>
     </div>`;
@@ -1251,8 +1240,8 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
   const staleBanner =
     graphResult.status === 'stale'
       ? `<div class="learn-stale-wrap"><div class="banner banner-warn" style="margin-top:0;">
-          <span><strong>Stale skill graph:</strong> Skills in <code>${escapeHtmlText(graphResult.namespace)}</code> changed since this graph was generated.</span>
-          <button data-copy="${escapeHtmlText(setupCmd)}">Copy Refresh Command</button>
+          <span><strong>Stale skill graph:</strong> Skills in <code>${escapeHtml(graphResult.namespace)}</code> changed since this graph was generated.</span>
+          <button data-copy="${escapeHtml(setupCmd)}">Copy Refresh Command</button>
         </div></div>`
       : '';
 
@@ -1260,7 +1249,7 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
   const initialTaskPicker = `<div class="task-picker"><div class="task-picker-inner">
     <div class="tp-head">
       <h2>Choose a workflow to walk through</h2>
-      <p>${escapeHtmlText(graph.mentalModel.headline)} — ${escapeHtmlText(graph.mentalModel.summary)}</p>
+      <p>${escapeHtml(graph.mentalModel.headline)} — ${escapeHtml(graph.mentalModel.summary)}</p>
     </div>
     <div class="tp-grid">
       ${graph.journeys
@@ -1270,11 +1259,11 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
           const quote = j.userPrompt ?? j.title;
           const tagline = j.tagline ?? j.title;
           const stepLabel = `${j.steps.length} ${j.steps.length === 1 ? 'step' : 'steps'}`;
-          return `<button class="tp-card" data-pick-journey="${escapeHtmlText(j.id)}">
-            <div class="tp-card-top"><span class="tp-cat">${escapeHtmlText(category)}</span><span>${escapeHtmlText(stepLabel)}</span></div>
-            <div class="tp-title">${escapeHtmlText(formattedTitle)}</div>
-            <div class="tp-quote">“${escapeHtmlText(quote)}”</div>
-            <div class="tp-tagline">${escapeHtmlText(tagline)}</div>
+          return `<button class="tp-card" data-pick-journey="${escapeHtml(j.id)}">
+            <div class="tp-card-top"><span class="tp-cat">${escapeHtml(category)}</span><span>${escapeHtml(stepLabel)}</span></div>
+            <div class="tp-title">${escapeHtml(formattedTitle)}</div>
+            <div class="tp-quote">“${escapeHtml(quote)}”</div>
+            <div class="tp-tagline">${escapeHtml(tagline)}</div>
             <div class="tp-foot"><span>Start flow →</span></div>
           </button>`;
         })
@@ -1283,7 +1272,7 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
     ${
       routerSkill !== null
         ? `<div class="tp-router-note">
-            <span>Not sure which workflow fits your task? Start with <code>/${escapeHtmlText(routerSkill)}</code> in your harness.</span>
+            <span>Not sure which workflow fits your task? Start with <code>/${escapeHtml(routerSkill)}</code> in your harness.</span>
           </div>`
         : ''
     }
@@ -1301,7 +1290,7 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
   const jsonLiteral = serializeSafeInlineJson(payload);
   const metricsLiteral = serializeSafeInlineJson(LEARN_LAYOUT_METRICS);
 
-  return `<script nonce="${escapeHtmlText(nonce)}">
+  return `<script nonce="${escapeHtml(nonce)}">
 (function () {
   const data = ${jsonLiteral};
   const LW = ${metricsLiteral};
@@ -1336,21 +1325,48 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
   const restoredMaxRevealed = sameNs && typeof saved.maxRevealed === 'number'
     ? Math.max(restoredStep, Math.min(saved.maxRevealed, maxIdx))
     : restoredStep;
-  const restoredDetour = sameNs && saved.activeDetour && typeof saved.activeDetour === 'object' && typeof saved.activeDetour.target === 'string'
-    ? {
-        target: saved.activeDetour.target,
-        label: String(saved.activeDetour.label || ''),
-        kind: String(saved.activeDetour.kind || 'detour'),
+  const restoredStepObj = activeJourneyObj ? (activeJourneyObj.steps[restoredStep] || null) : null;
+  const validNodeIds = new Set(data.nodes.map((n) => n.id));
+  let restoredDetour = null;
+  if (
+    sameNs &&
+    restoredStepObj &&
+    saved.activeDetour &&
+    typeof saved.activeDetour === 'object' &&
+    typeof saved.activeDetour.target === 'string' &&
+    validNodeIds.has(saved.activeDetour.target)
+  ) {
+    const targetId = saved.activeDetour.target;
+    const matchingForkEdge = data.edges.find(
+      (e) =>
+        (e.from === restoredStepObj.node && e.to === targetId && (e.kind === 'detour' || e.kind === 'alternative-to')) ||
+        (e.to === restoredStepObj.node && e.from === targetId && e.kind === 'alternative-to'),
+    );
+    if (matchingForkEdge) {
+      restoredDetour = {
+        target: targetId,
+        label: String(saved.activeDetour.label || matchingForkEdge.label || ''),
+        kind: String(matchingForkEdge.kind || saved.activeDetour.kind || 'detour'),
         summary: typeof saved.activeDetour.summary === 'string' ? saved.activeDetour.summary : undefined,
-      }
-    : null;
+      };
+    }
+  }
+  const restoredHelper =
+    sameNs &&
+    restoredStepObj &&
+    typeof saved.activeHelper === 'string' &&
+    validNodeIds.has(saved.activeHelper) &&
+    Array.isArray(restoredStepObj.invokes) &&
+    restoredStepObj.invokes.includes(saved.activeHelper)
+      ? saved.activeHelper
+      : null;
 
   const state = {
     journeyId: restoredJourney,
     stepIndex: restoredStep,
     maxRevealed: restoredMaxRevealed,
     activeDetour: restoredDetour,
-    activeHelper: sameNs && typeof saved.activeHelper === 'string' ? saved.activeHelper : null,
+    activeHelper: restoredHelper,
     detailsOpen: sameNs ? Boolean(saved.detailsOpen) : false,
     playing: false,
     playTimer: null,
@@ -1701,13 +1717,13 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
     }, { passive: false });
 
     wrap.addEventListener('mousedown', (e) => {
+      state.panMoved = false;
       if (e.target.closest('.lw-svg-node') || e.target.closest('.lw-hud-top') || e.target.closest('.helper-popover') || e.target.closest('.canvas-legend')) return;
       if (camRaf !== null) {
         globalThis.cancelAnimationFrame(camRaf);
         camRaf = null;
       }
       state.panning = true;
-      state.panMoved = false;
       state.panDownX = e.clientX;
       state.panDownY = e.clientY;
       state.panStartX = e.clientX - state.cam.tx;
@@ -1955,7 +1971,9 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
     }
 
     bindCanvasNavigation();
-    globalThis.requestAnimationFrame(() => fitLearnCamera(layout.bounds, state.camInit && dir !== 'start'));
+    globalThis.requestAnimationFrame(() => {
+      fitLearnCamera(layout.bounds, state.camInit && dir !== 'start');
+    });
   }
 
   function renderTaskPicker() {
@@ -2303,7 +2321,9 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
       state.activeHelper = null;
       persistLearnState();
       renderHelperPopover();
-      root.querySelectorAll('[data-peek-helper]').forEach((el) => el.classList.remove('active'));
+      root.querySelectorAll('[data-peek-helper]').forEach((el) => {
+        el.classList.remove('active');
+      });
       return;
     }
 
@@ -2335,7 +2355,20 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
     const toggleDetails = target.closest('[data-toggle-details]');
     if (toggleDetails) {
       state.detailsOpen = !state.detailsOpen;
-      render();
+      persistLearnState();
+      toggleDetails.setAttribute('aria-expanded', state.detailsOpen ? 'true' : 'false');
+      const card = toggleDetails.closest('.lw-details-card');
+      if (card) {
+        card.classList.toggle('is-open', state.detailsOpen);
+        const content = card.querySelector('.lw-details-content');
+        if (content) {
+          if (state.detailsOpen) {
+            content.removeAttribute('hidden');
+          } else {
+            content.setAttribute('hidden', '');
+          }
+        }
+      }
       return;
     }
 
@@ -2382,7 +2415,9 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
         state.activeHelper = null;
         persistLearnState();
         renderHelperPopover();
-        root.querySelectorAll('[data-peek-helper]').forEach((el) => el.classList.remove('active'));
+        root.querySelectorAll('[data-peek-helper]').forEach((el) => {
+        el.classList.remove('active');
+      });
       } else if (state.activeDetour) {
         state.activeDetour = null;
         state.learnDir = 'return';
@@ -2426,7 +2461,9 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
 
   globalThis.addEventListener('skillbase:learn-tab-shown', () => {
     if (state.journeyId) {
-      globalThis.requestAnimationFrame(() => fitLearnCamera(lastBounds, false));
+      globalThis.requestAnimationFrame(() => {
+        fitLearnCamera(lastBounds, false);
+      });
     }
   });
 

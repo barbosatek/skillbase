@@ -1,4 +1,10 @@
 import type { NamespaceGraphResult, NamespaceGuideResult, Skill } from '@skillbase/core';
+import {
+  escapeHtml,
+  formatArrows,
+  indexSkillsByWorkspacePrecedence,
+  serializeSafeInlineJson,
+} from './WebviewHtmlUtils.js';
 
 export interface SkillsDirectorySkillItem {
   readonly name: string;
@@ -23,28 +29,6 @@ export interface SkillsDirectoryRenderInput {
   readonly graphResult?: NamespaceGraphResult;
   readonly allSkills: readonly Skill[];
   readonly linkifyStep: (step: string, skillsByName: ReadonlyMap<string, Skill>) => string;
-}
-
-function escapeHtmlText(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function serializeSafeInlineJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
-function formatArrows(input: string): string {
-  return input.replace(/\s*->\s*/g, ' → ');
 }
 
 function sortTaskGroups(groups: readonly string[]): string[] {
@@ -109,20 +93,20 @@ function renderSkillCardHtml(item: SkillsDirectorySkillItem): string {
   const roleLabel = formatArrows(item.role ?? item.taskGroup);
   const producesText = item.produces ? `Produces: ${item.produces}` : item.taskGroup;
 
-  return `<div class="sk-card ${item.status === 'disabled' ? 'is-disabled' : ''}" data-open-skill-card="1" data-scope-id="${escapeHtmlText(item.scopeId)}" data-skill-name="${escapeHtmlText(item.name)}" role="button" tabindex="0">
+  return `<div class="sk-card ${item.status === 'disabled' ? 'is-disabled' : ''}" data-open-skill-card="1" data-scope-id="${escapeHtml(item.scopeId)}" data-skill-name="${escapeHtml(item.name)}" role="button" tabindex="0">
     <div class="sk-card-top">
-      <span class="sk-card-name">/${escapeHtmlText(item.name)}</span>
-      <button class="sk-status-pill ${statusCls}" data-action="${statusAction}" data-scope-id="${escapeHtmlText(item.scopeId)}" data-skill-name="${escapeHtmlText(item.name)}" title="${escapeHtmlText(statusTitle)}">
+      <span class="sk-card-name">/${escapeHtml(item.name)}</span>
+      <button class="sk-status-pill ${statusCls}" data-action="${statusAction}" data-scope-id="${escapeHtml(item.scopeId)}" data-skill-name="${escapeHtml(item.name)}" title="${escapeHtml(statusTitle)}">
         <span class="status-dot ${item.status}"></span>${statusTxt}
       </button>
     </div>
     <div class="sk-card-sub">
-      <span>${escapeHtmlText(roleLabel)}</span>
+      <span>${escapeHtml(roleLabel)}</span>
       ${item.isInternal ? '<span class="sk-inv-tag">Internal helper</span>' : ''}
     </div>
-    <p class="sk-card-summary">${escapeHtmlText(item.summary)}</p>
+    <p class="sk-card-summary">${escapeHtml(item.summary)}</p>
     <div class="sk-card-foot">
-      <span class="sk-card-produces" title="${escapeHtmlText(item.produces ?? item.taskGroup)}">${escapeHtmlText(producesText)}</span>
+      <span class="sk-card-produces" title="${escapeHtml(item.produces ?? item.taskGroup)}">${escapeHtml(producesText)}</span>
       <span class="sk-card-cta">Inspect →</span>
     </div>
   </div>`;
@@ -503,28 +487,23 @@ export function renderSkillsDirectorySection(input: SkillsDirectoryRenderInput):
   const hasGraph = graphResult?.graph !== null && graphResult?.graph !== undefined;
   const payload = buildSkillsDirectoryPayload(guideResult, graphResult);
 
-  const skillsByName = new Map<string, Skill>();
-  for (const s of allSkills) {
-    if (!skillsByName.has(s.name) || s.scopeKind === 'workspace') {
-      skillsByName.set(s.name, s);
-    }
-  }
+  const skillsByName = indexSkillsByWorkspacePrecedence(allSkills);
 
   const missingCount = skills.filter((s) => s.explanationStatus === 'missing').length;
   const staleCount = skills.filter((s) => s.explanationStatus === 'stale').length;
 
   const noGraphBanner = !hasGraph
     ? `<div class="banner banner-warn" style="margin-top:0;">
-        <span>No Skill Graph stored for <code>${escapeHtmlText(namespace)}</code> yet. Run <code>${escapeHtmlText(setupCmd)}</code> in your harness to unlock <strong>Learn</strong> walkthroughs and the interactive <strong>Graph</strong>.</span>
-        <button class="primary" data-copy="${escapeHtmlText(setupCmd)}">Copy Command</button>
+        <span>No Skill Graph stored for <code>${escapeHtml(namespace)}</code> yet. Run <code>${escapeHtml(setupCmd)}</code> in your harness to unlock <strong>Learn</strong> walkthroughs and the interactive <strong>Graph</strong>.</span>
+        <button class="primary" data-copy="${escapeHtml(setupCmd)}">Copy Command</button>
       </div>`
     : '';
 
   const guideBanner =
     hasGraph && (guide === null || missingCount > 0 || staleCount > 0)
       ? `<div class="banner banner-warn" style="margin-top:0;">
-          <span>${guide === null ? 'No Namespace Guide metadata stored yet.' : `${missingCount} missing, ${staleCount} stale explanations.`} Run <code>${escapeHtmlText(setupCmd)}</code> to update.</span>
-          <button data-copy="${escapeHtmlText(setupCmd)}">Copy Command</button>
+          <span>${guide === null ? 'No Namespace Guide metadata stored yet.' : `${missingCount} missing, ${staleCount} stale explanations.`} Run <code>${escapeHtml(setupCmd)}</code> to update.</span>
+          <button data-copy="${escapeHtml(setupCmd)}">Copy Command</button>
         </div>`
       : '';
 
@@ -568,7 +547,7 @@ export function renderSkillsDirectorySection(input: SkillsDirectoryRenderInput):
             );
             return `<section class="sk-section">
               <div class="sk-section-head">
-                <span class="sk-section-title">${escapeHtmlText(group)}</span>
+                <span class="sk-section-title">${escapeHtml(group)}</span>
                 <span class="sk-section-cnt">${list.length} ${list.length === 1 ? 'skill' : 'skills'}</span>
               </div>
               <div class="sk-grid">${list.map(renderSkillCardHtml).join('')}</div>
@@ -597,7 +576,7 @@ export function renderSkillsDirectorySection(input: SkillsDirectoryRenderInput):
       ${sortedGroups
         .map(
           (g) =>
-            `<button class="sk-pill-btn" data-tg="${escapeHtmlText(g)}">${escapeHtmlText(g)} <span class="sk-pill-cnt">${groupCounts.get(g) ?? 0}</span></button>`,
+            `<button class="sk-pill-btn" data-tg="${escapeHtml(g)}">${escapeHtml(g)} <span class="sk-pill-cnt">${groupCounts.get(g) ?? 0}</span></button>`,
         )
         .join('')}
     </div>
@@ -616,7 +595,7 @@ export function renderSkillsDirectoryScript(
   const payload = buildSkillsDirectoryPayload(guideResult, graphResult);
   const jsonLiteral = serializeSafeInlineJson(payload);
 
-  return `<script nonce="${escapeHtmlText(nonce)}">
+  return `<script nonce="${escapeHtml(nonce)}">
 (function () {
   const data = ${jsonLiteral};
   const root = document.getElementById('skills-dir-root');
@@ -851,9 +830,6 @@ export function renderSkillsDirectoryScript(
       const next = updatesByKey.get(item.scopeId + '::' + item.name);
       if (!next) continue;
       item.status = next.status;
-      if (Array.isArray(next.sets)) {
-        item.sets = next.sets;
-      }
     }
 
     gridBody.querySelectorAll('.sk-card[data-scope-id][data-skill-name]').forEach((card) => {

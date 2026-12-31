@@ -60,7 +60,11 @@ function createSampleGraph(sourceHash: string): NamespaceSkillGraph {
         title: 'Idea to Tested Code',
         steps: [
           { node: 'grill-me', invokes: [], note: 'Clarify requirements before editing code.' },
-          { node: 'implement', invokes: ['tdd'], note: 'Build vertically using red-green-refactor.' },
+          {
+            node: 'implement',
+            invokes: ['tdd'],
+            note: 'Build vertically using red-green-refactor.',
+          },
         ],
       },
     ],
@@ -190,7 +194,8 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       expect(potetoGraphRes.value.status).toBe('missing');
       expect(potetoGraphRes.value.graph).toBeNull();
       const missingMd = formatNamespaceGraphMarkdown(potetoGraphRes.value);
-      expect(missingMd).toContain('/skillbase-graph poteto');
+      expect(missingMd).toContain('/skillbase-setup poteto');
+      expect(missingMd).not.toContain('/skillbase-graph');
     }
 
     expect(unknownRes.ok).toBe(false);
@@ -200,6 +205,8 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       expect(mpStaleRes.value.status).toBe('stale');
       const staleMd = formatNamespaceGraphMarkdown(mpStaleRes.value);
       expect(staleMd).toContain('Stale graph');
+      expect(staleMd).toContain('/skillbase-setup mattpocock/skills');
+      expect(staleMd).not.toContain('/skillbase-graph');
     }
   });
 
@@ -215,9 +222,7 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
             mentalModel: { headline: '', summary: '' },
             layers: [{ id: 'l1', label: 'L1', band: 'invalid-band', color: '#fff' }],
             nodes: [{ id: 'n1', layer: 'missing-layer', order: 0, role: 'x' }],
-            edges: [
-              { from: 'n1', to: 'ghost', kind: 'bad-kind', label: 'x', evidence: 'e' },
-            ],
+            edges: [{ from: 'n1', to: 'ghost', kind: 'bad-kind', label: 'x', evidence: 'e' }],
             journeys: [
               {
                 id: 'j1',
@@ -304,9 +309,9 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(first[0]?.removedLegacySkills).toEqual(['skillbase-graph']);
     expect(second.every((r) => r.action === 'up-to-date')).toBe(true);
     expect(statuses.every((s) => s.installed && s.upToDate)).toBe(true);
-    expect(
-      await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
-    ).toBe(false);
+    expect(await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`)).toBe(
+      false,
+    );
     expect(await fs.exists('/home/dev/.agents/skills/skillbase-graph')).toBe(false);
     expect(
       await fs.readFile(`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
@@ -413,7 +418,9 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
               setupSkill: 'a',
               principles: [],
             },
-            layers: [{ id: 's', label: 'S', band: 'spine', color: '#4ec9b0', defaultCollapsed: true }],
+            layers: [
+              { id: 's', label: 'S', band: 'spine', color: '#4ec9b0', defaultCollapsed: true },
+            ],
             nodes: [
               { id: 'a', layer: 's', order: 0, role: 'R' },
               { id: 'b', layer: 's', order: 1, role: 'R' },
@@ -427,9 +434,9 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       }),
     );
     await service.deleteSkill('a', { scopeFilter: 'workspace' });
-    const afterPrune = JSON.parse(
-      await fs.readFile('/repo/.agents/skillbase-graphs.json'),
-    ) as { namespaces: Record<string, NamespaceSkillGraph> };
+    const afterPrune = JSON.parse(await fs.readFile('/repo/.agents/skillbase-graphs.json')) as {
+      namespaces: Record<string, NamespaceSkillGraph>;
+    };
 
     // Assert
     expect(statusWithArray.ok).toBe(true);
@@ -862,15 +869,15 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
 
     // Act — 1. Delete invoked helper skill 'tdd'
     const delHelperRes = await service.deleteSkill('tdd', { scopeFilter: 'workspace' });
-    const afterHelper = JSON.parse(
-      await fs.readFile('/repo/.agents/skillbase-graphs.json'),
-    ) as { namespaces: Record<string, NamespaceSkillGraph> };
+    const afterHelper = JSON.parse(await fs.readFile('/repo/.agents/skillbase-graphs.json')) as {
+      namespaces: Record<string, NamespaceSkillGraph>;
+    };
 
     // Act — 2. Delete primary step + router skill 'grill-me'
     const delStepRes = await service.deleteSkill('grill-me', { scopeFilter: 'workspace' });
-    const afterStep = JSON.parse(
-      await fs.readFile('/repo/.agents/skillbase-graphs.json'),
-    ) as { namespaces: Record<string, NamespaceSkillGraph> };
+    const afterStep = JSON.parse(await fs.readFile('/repo/.agents/skillbase-graphs.json')) as {
+      namespaces: Record<string, NamespaceSkillGraph>;
+    };
     const validatedAfter = await service.validateGraphs({ scopeFilter: 'workspace' });
 
     // Assert — after deleting 'tdd'

@@ -163,10 +163,13 @@ describe('CLI graph command and unified setup-skill', () => {
     });
 
     const missingMermaidIo = createCapturedIo();
-    const missingMermaidCode = await runCli(['graph', 'poteto', '--mermaid', '--scope', 'workspace'], {
-      service,
-      io: missingMermaidIo.io,
-    });
+    const missingMermaidCode = await runCli(
+      ['graph', 'poteto', '--mermaid', '--scope', 'workspace'],
+      {
+        service,
+        io: missingMermaidIo.io,
+      },
+    );
 
     const validIo = createCapturedIo();
     const validCode = await runCli(['graph', '--validate', '--scope', 'workspace'], {
@@ -233,5 +236,64 @@ describe('CLI graph command and unified setup-skill', () => {
     expect(invalidIo.getStderr()).toContain('Invalid JSON');
     expect(usageCode).toBe(1);
     expect(unknownCode).toBe(1);
+  });
+
+  it('Given missing and stale namespace graphs, when graph command renders Markdown, then hints reference /skillbase-setup and never /skillbase-graph', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\n---\n# Grill v2\n';
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          react: { source: 'poteto' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skills/react/SKILL.md': '---\nname: react\n---\n',
+      '/repo/.agents/skillbase-graphs.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Spine',
+              summary: 'Summary.',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' }],
+            nodes: [{ id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' }],
+            edges: [],
+            journeys: [],
+            sourceHash: 'outdated-hash',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+          },
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const missingIo = createCapturedIo();
+    const missingCode = await runCli(['graph', 'poteto', '--scope', 'workspace'], {
+      service,
+      io: missingIo.io,
+    });
+    const staleIo = createCapturedIo();
+    const staleCode = await runCli(['graph', 'mattpocock', '--scope', 'workspace'], {
+      service,
+      io: staleIo.io,
+    });
+
+    // Assert
+    expect(missingCode).toBe(0);
+    expect(missingIo.getStdout()).toContain('/skillbase-setup poteto');
+    expect(missingIo.getStdout()).not.toContain('/skillbase-graph');
+
+    expect(staleCode).toBe(0);
+    expect(staleIo.getStdout()).toContain('/skillbase-setup mattpocock/skills');
+    expect(staleIo.getStdout()).not.toContain('/skillbase-graph');
   });
 });

@@ -1071,4 +1071,132 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     expect(gridBody.innerHTML).toContain('sk-card is-disabled');
     expect(gridBody.innerHTML).toContain('Disabled');
   });
+
+  it('openNamespaceGuidePanel_DisposedOrPanelClosedWhileAwaitingAsyncReadsOrPostMessage_DoesNotOpenUpdateOrReveal', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\n---\n# Grill Me\n';
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+    ]);
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skillbase-graphs.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(mpHash),
+        },
+      }),
+    });
+
+    // Case 1: Extension disposed while awaiting Promise.all([getNamespaceGuide, getNamespaceGraph])
+    const service1 = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake1 = createLiveSyncFakeHost(fs, ['/repo']);
+    let releaseGuide1!: () => void;
+    const origGetGuide1 = service1.getNamespaceGuide.bind(service1);
+    service1.getNamespaceGuide = async (ns, opts) => {
+      await new Promise<void>((resolve) => {
+        releaseGuide1 = resolve;
+      });
+      return origGetGuide1(ns, opts);
+    };
+    const ext1 = activateSkillBaseExtension(fake1.host, service1, { debounceMs: 20 });
+    await ext1.refresh();
+    const groups1 = await ext1.treeProvider.getChildren();
+    const mpGroup1 = groups1.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+
+    // Act 1
+    const pendingOpen1 = fake1.runCommand('skillbase.viewNamespaceGuide', mpGroup1);
+    await Promise.resolve();
+    ext1.dispose();
+    releaseGuide1();
+    await pendingOpen1;
+
+    // Assert 1: panel must never be opened after extension disposal
+    expect(fake1.panels.size).toBe(0);
+
+    // Case 2: Existing panel closed while awaiting postMessage inside openNamespaceGuidePanel
+    const service2 = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    let openPanelCount = 0;
+    let releasePostMessage!: () => void;
+    let simulateClosePanel!: () => void;
+    const fake2 = createLiveSyncFakeHost(fs, ['/repo']);
+    const baseOpenWebview = fake2.host.openWebviewPanel;
+    let deferNextPostMessage = false;
+    const wrappedHost: VsCodeHost = {
+      ...fake2.host,
+      openWebviewPanel: (panelId, title, html, onMessage) => {
+        openPanelCount += 1;
+        const inner = baseOpenWebview(panelId, title, html, onMessage);
+        simulateClosePanel = () => {
+          inner.dispose();
+        };
+        return {
+          ...inner,
+          postMessage: async (msg) => {
+            if (deferNextPostMessage) {
+              await new Promise<void>((resolve) => {
+                releasePostMessage = resolve;
+              });
+            }
+            await inner.postMessage(msg);
+          },
+        };
+      },
+    };
+    const ext2 = activateSkillBaseExtension(wrappedHost, service2, { debounceMs: 20 });
+    await ext2.refresh();
+    const groups2 = await ext2.treeProvider.getChildren();
+    const mpGroup2 = groups2.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+
+    await fake2.runCommand('skillbase.viewNamespaceGuide', mpGroup2);
+    const trackedPanel2 = fake2.panels.get('namespace:mattpocock/skills')!;
+    expect(openPanelCount).toBe(1);
+    expect(trackedPanel2.htmlAssignCount).toBe(1);
+    expect(trackedPanel2.revealedCount).toBe(0);
+
+    // Act 2: Re-open existing panel (unchanged metadata -> calls postMessage), close panel before postMessage finishes
+    deferNextPostMessage = true;
+    const pendingReveal = fake2.runCommand('skillbase.viewNamespaceGuide', mpGroup2);
+    await new Promise((r) => setTimeout(r, 10));
+    simulateClosePanel();
+    releasePostMessage();
+    await pendingReveal;
+
+    // Assert 2: closed panel must not be updated or revealed
+    expect(trackedPanel2.disposed).toBe(true);
+    expect(trackedPanel2.htmlAssignCount).toBe(1);
+    expect(trackedPanel2.revealedCount).toBe(0);
+    expect(openPanelCount).toBe(1);
+
+    // Case 3: Existing panel closed while awaiting getNamespaceGuide/getNamespaceGraph reads
+    deferNextPostMessage = false;
+    await fake2.runCommand('skillbase.viewNamespaceGuide', mpGroup2);
+    expect(openPanelCount).toBe(2);
+    const trackedPanel3 = fake2.panels.get('namespace:mattpocock/skills')!;
+    let releaseGuide3!: () => void;
+    const origGetGuide2 = service2.getNamespaceGuide.bind(service2);
+    service2.getNamespaceGuide = async (ns, opts) => {
+      await new Promise<void>((resolve) => {
+        releaseGuide3 = resolve;
+      });
+      return origGetGuide2(ns, opts);
+    };
+
+    // Act 3
+    const pendingReopen3 = fake2.runCommand('skillbase.viewNamespaceGuide', mpGroup2);
+    await Promise.resolve();
+    simulateClosePanel();
+    releaseGuide3();
+    await pendingReopen3;
+
+    // Assert 3: closed panel must not be re-opened, updated, or revealed
+    expect(openPanelCount).toBe(2);
+    expect(trackedPanel3.htmlAssignCount).toBe(1);
+    expect(trackedPanel3.revealedCount).toBe(0);
+
+    ext2.dispose();
+  });
 });

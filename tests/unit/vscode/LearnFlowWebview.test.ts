@@ -587,4 +587,458 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       }
     }
   });
+
+  it('renderLearnFlowScript_ClickRevealedStepCardAfterBackgroundPan_ActivatesImmediatelyWhileStillSuppressingDragClick', () => {
+    // Arrange
+    const harness = runLearnScriptInHarness(makeGraphResult(), {
+      namespace: 'mattpocock/skills',
+      segment: 'learn',
+      journeyId: 'feature-delivery',
+      stepIndex: 1,
+      maxRevealed: 1,
+      activeDetour: null,
+      activeHelper: null,
+      detailsOpen: false,
+    });
+
+    const wrap = harness.getById('learn-canvas-wrap')!;
+    const step0Node = harness.querySelector('[data-jump-step="0"]')!;
+    expect(step0Node).not.toBeNull();
+    expect(harness.getPersistedState().stepIndex).toBe(1);
+
+    // Act 1: Pan background (mousedown -> mousemove 40px -> mouseup) then fire an accidental drag-end click without new mousedown
+    wrap.dispatch('mousedown', { target: wrap, clientX: 100, clientY: 100 });
+    harness.dispatchGlobal('mousemove', { clientX: 140, clientY: 100 });
+    harness.dispatchGlobal('mouseup', {});
+    harness.getById('learn-root')!.dispatch('click', { target: step0Node });
+
+    // Assert 1: Accidental click from the completed drag is suppressed
+    expect(harness.getPersistedState().stepIndex).toBe(1);
+
+    // Act 2: Pan background again (mousedown -> mousemove 40px -> mouseup), then deliberately click revealed step 0 card (mousedown on node -> mouseup -> click on node)
+    wrap.dispatch('mousedown', { target: wrap, clientX: 100, clientY: 100 });
+    harness.dispatchGlobal('mousemove', { clientX: 140, clientY: 100 });
+    harness.dispatchGlobal('mouseup', {});
+    wrap.dispatch('mousedown', { target: step0Node, clientX: 140, clientY: 100 });
+    harness.dispatchGlobal('mouseup', {});
+    harness.getById('learn-root')!.dispatch('click', { target: step0Node });
+
+    // Assert 2: Step 0 card click activates immediately without being swallowed
+    expect(harness.getPersistedState().stepIndex).toBe(0);
+  });
+
+  it('renderLearnFlowScript_RestoreSavedState_DropsStaleOrIncompatibleDetourAndHelperWhilePreservingValidOnes', () => {
+    // Arrange
+    const graphResult = makeGraphResult();
+
+    // Act 1: Saved state references removed/non-existent detour target and removed helper
+    const staleRemoved = runLearnScriptInHarness(graphResult, {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 3,
+      maxRevealed: 3,
+      activeDetour: { target: 'deleted-skill', label: 'old detour', kind: 'detour' },
+      activeHelper: 'deleted-helper',
+      detailsOpen: false,
+    });
+
+    // Act 2: Saved state references existing graph nodes that do NOT match step 3's detour edges or invokes list
+    const incompatibleExisting = runLearnScriptInHarness(graphResult, {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 3,
+      maxRevealed: 3,
+      activeDetour: { target: 'grill-me', label: 'not a detour from step 3', kind: 'detour' },
+      activeHelper: 'domain-modeling',
+      detailsOpen: false,
+    });
+
+    // Act 3: Valid detour on step 3 (implement-issue -> prototype)
+    const validDetour = runLearnScriptInHarness(graphResult, {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 3,
+      maxRevealed: 3,
+      activeDetour: {
+        target: 'prototype',
+        label: 'detour to spike unknown UI',
+        kind: 'detour',
+      },
+      activeHelper: null,
+      detailsOpen: false,
+    });
+
+    // Act 4: Valid helper on step 3 (implement-issue invokes tdd)
+    const validHelper = runLearnScriptInHarness(graphResult, {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 3,
+      maxRevealed: 3,
+      activeDetour: null,
+      activeHelper: 'tdd',
+      detailsOpen: false,
+    });
+
+    // Assert
+    expect(staleRemoved.getPersistedState().activeDetour).toBeNull();
+    expect(staleRemoved.getPersistedState().activeHelper).toBeNull();
+    expect(staleRemoved.getById('learn-root')!.innerHTML).not.toContain('lw-detour-banner');
+    expect(staleRemoved.getById('helper-popover')!.hasAttribute('hidden')).toBe(true);
+
+    expect(incompatibleExisting.getPersistedState().activeDetour).toBeNull();
+    expect(incompatibleExisting.getPersistedState().activeHelper).toBeNull();
+    expect(incompatibleExisting.getById('learn-root')!.innerHTML).not.toContain('lw-detour-banner');
+    expect(incompatibleExisting.getById('helper-popover')!.hasAttribute('hidden')).toBe(true);
+
+    expect(validDetour.getPersistedState().activeDetour).toMatchObject({
+      target: 'prototype',
+      kind: 'detour',
+    });
+    expect(validDetour.getById('learn-root')!.innerHTML).toContain('lw-detour-banner');
+
+    expect(validHelper.getPersistedState().activeHelper).toBe('tdd');
+    expect(validHelper.getById('helper-popover')!.hasAttribute('hidden')).toBe(false);
+    expect(validHelper.getById('helper-popover')!.innerHTML).toContain('/tdd');
+  });
+
+  it('renderLearnFlowScript_ToggleDetailsAccordion_UpdatesDomAndPersistsInPlaceWithoutRebuildingSvgOrResettingCamera', () => {
+    // Arrange
+    const harness = runLearnScriptInHarness(makeGraphResult(), {
+      namespace: 'mattpocock/skills',
+      journeyId: 'feature-delivery',
+      stepIndex: 0,
+      maxRevealed: 0,
+      activeDetour: null,
+      activeHelper: null,
+      detailsOpen: false,
+    });
+
+    const svgBefore = harness.getById('learn-svg')!;
+    const vpBefore = harness.getById('learn-vp')!;
+    const wrap = harness.getById('learn-canvas-wrap')!;
+
+    // Apply manual pan + zoom to move camera away from auto-fit default
+    wrap.dispatch('wheel', {
+      deltaY: -120,
+      clientX: 300,
+      clientY: 200,
+      preventDefault: () => {},
+    });
+    wrap.dispatch('mousedown', { target: wrap, clientX: 200, clientY: 200 });
+    harness.dispatchGlobal('mousemove', { clientX: 280, clientY: 250 });
+    harness.dispatchGlobal('mouseup', {});
+    const manualTransform = vpBefore.getAttribute('transform');
+    expect(manualTransform).toBeTruthy();
+
+    const detailsCard = harness.querySelector('.lw-details-card')!;
+    const detailsToggle = harness.querySelector('[data-toggle-details]')!;
+    const detailsContent = harness.querySelector('.lw-details-content')!;
+    expect(detailsCard.classList.contains('is-open')).toBe(false);
+    expect(detailsToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(detailsContent.hasAttribute('hidden')).toBe(true);
+
+    // Act 1: Open details accordion
+    harness.getById('learn-root')!.dispatch('click', { target: detailsToggle });
+
+    // Assert 1: Accordion opens in place, state persisted, SVG element and camera transform preserved
+    expect(detailsCard.classList.contains('is-open')).toBe(true);
+    expect(detailsToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(detailsContent.hasAttribute('hidden')).toBe(false);
+    expect(harness.getPersistedState().detailsOpen).toBe(true);
+    expect(harness.getById('learn-svg')).toBe(svgBefore);
+    expect(harness.getById('learn-vp')).toBe(vpBefore);
+    expect(harness.getById('learn-vp')!.getAttribute('transform')).toBe(manualTransform);
+
+    // Act 2: Close details accordion
+    harness.getById('learn-root')!.dispatch('click', { target: detailsToggle });
+
+    // Assert 2: Accordion closes in place without touching SVG or camera
+    expect(detailsCard.classList.contains('is-open')).toBe(false);
+    expect(detailsToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(detailsContent.hasAttribute('hidden')).toBe(true);
+    expect(harness.getPersistedState().detailsOpen).toBe(false);
+    expect(harness.getById('learn-svg')).toBe(svgBefore);
+    expect(harness.getById('learn-vp')!.getAttribute('transform')).toBe(manualTransform);
+  });
 });
+
+interface LearnDomElement {
+  readonly tagName: string;
+  readonly id: string;
+  readonly classList: {
+    add(...tokens: string[]): void;
+    remove(...tokens: string[]): void;
+    toggle(token: string, force?: boolean): boolean;
+    contains(token: string): boolean;
+  };
+  innerHTML: string;
+  textContent: string;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  hasAttribute(name: string): boolean;
+  dispatch(type: string, event: Record<string, unknown>): void;
+}
+
+function runLearnScriptInHarness(
+  graphResult: NamespaceGraphResult,
+  initialSavedState: Record<string, unknown>,
+) {
+  const scriptHtml = renderLearnFlowScript(graphResult, 'nonce-learn-harness');
+  const scriptSource = scriptHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
+
+  class FakeClassList {
+    private readonly set = new Set<string>();
+    constructor(initial = '') {
+      this.setFromString(initial);
+    }
+    setFromString(val: string) {
+      this.set.clear();
+      for (const token of val.split(/\s+/).filter(Boolean)) {
+        this.set.add(token);
+      }
+    }
+    add(...tokens: string[]) {
+      for (const t of tokens) if (t) this.set.add(t);
+    }
+    remove(...tokens: string[]) {
+      for (const t of tokens) this.set.delete(t);
+    }
+    toggle(token: string, force?: boolean): boolean {
+      if (force === undefined) {
+        if (this.set.has(token)) {
+          this.set.delete(token);
+          return false;
+        }
+        this.set.add(token);
+        return true;
+      }
+      if (force) this.set.add(token);
+      else this.set.delete(token);
+      return force;
+    }
+    contains(token: string): boolean {
+      return this.set.has(token);
+    }
+    toString(): string {
+      return [...this.set].join(' ');
+    }
+  }
+
+  class FakeEl implements LearnDomElement {
+    readonly tagName: string;
+    readonly attrs = new Map<string, string>();
+    readonly children: FakeEl[] = [];
+    readonly listeners = new Map<string, Array<(ev: unknown) => void>>();
+    readonly style: Record<string, string> = {};
+    readonly classList = new FakeClassList();
+    parent: FakeEl | null = null;
+    textContent = '';
+    private _innerHTML = '';
+
+    constructor(tagName: string, attrs: Record<string, string> = {}) {
+      this.tagName = tagName.toUpperCase();
+      for (const [k, v] of Object.entries(attrs)) {
+        this.setAttribute(k, v);
+      }
+    }
+
+    get id(): string {
+      return this.attrs.get('id') ?? '';
+    }
+
+    get innerHTML(): string {
+      return this._innerHTML;
+    }
+
+    set innerHTML(val: string) {
+      this._innerHTML = val;
+      if (this.id === 'learn-root' && val.includes('learn-svg')) {
+        this.children.length = 0;
+        const detailsOpen = val.includes('class="lw-details-card is-open"');
+        const detailsCard = new FakeEl('div', {
+          class: detailsOpen ? 'lw-details-card is-open' : 'lw-details-card',
+        });
+        const detailsToggle = new FakeEl('button', {
+          class: 'lw-details-toggle',
+          'data-toggle-details': '1',
+          'aria-expanded': detailsOpen ? 'true' : 'false',
+        });
+        const detailsContent = new FakeEl('div', {
+          class: 'lw-details-content',
+          ...(detailsOpen ? {} : { hidden: '' }),
+        });
+        detailsCard.append(detailsToggle, detailsContent);
+
+        const wrap = new FakeEl('div', { id: 'learn-canvas-wrap', class: 'learn-canvas-wrap' });
+        const svg = new FakeEl('svg', { id: 'learn-svg', class: 'flow-svg' });
+        const pop = new FakeEl('div', {
+          id: 'helper-popover',
+          class: 'helper-popover',
+          ...(val.includes('id="helper-popover" class="helper-popover" hidden')
+            ? { hidden: '' }
+            : {}),
+        });
+        wrap.append(svg, pop);
+        this.append(detailsCard, wrap);
+      } else if (this.id === 'learn-svg') {
+        this.children.length = 0;
+        const vp = new FakeEl('g', { id: 'learn-vp', transform: 'translate(0, 0) scale(1)' });
+        vp.append(
+          new FakeEl('g', { id: 'lw-edges' }),
+          new FakeEl('g', { id: 'lw-pulses' }),
+          new FakeEl('g', { id: 'lw-nodes' }),
+        );
+        this.append(vp);
+      }
+    }
+
+    append(...nodes: FakeEl[]) {
+      for (const node of nodes) {
+        node.parent = this;
+        this.children.push(node);
+      }
+    }
+
+    remove() {
+      if (!this.parent) return;
+      const idx = this.parent.children.indexOf(this);
+      if (idx >= 0) this.parent.children.splice(idx, 1);
+      this.parent = null;
+    }
+
+    setAttribute(name: string, value: string) {
+      const str = String(value);
+      this.attrs.set(name, str);
+      if (name === 'class') {
+        this.classList.setFromString(str);
+      }
+    }
+
+    getAttribute(name: string): string | null {
+      if (name === 'class') return this.classList.toString();
+      return this.attrs.has(name) ? this.attrs.get(name)! : null;
+    }
+
+    removeAttribute(name: string) {
+      this.attrs.delete(name);
+    }
+
+    hasAttribute(name: string): boolean {
+      return this.attrs.has(name);
+    }
+
+    addEventListener(type: string, fn: (ev: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const fn of this.listeners.get(type) ?? []) {
+        fn(event);
+      }
+    }
+
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: 900, height: 600 };
+    }
+
+    matches(selector: string): boolean {
+      const idMatch = selector.match(/^#([a-zA-Z0-9_-]+)$/);
+      if (idMatch) return this.id === idMatch[1];
+
+      const clsMatch = selector.match(/^\.([a-zA-Z0-9_-]+)$/);
+      if (clsMatch) return this.classList.contains(clsMatch[1]!);
+
+      const attrValMatch = selector.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+      if (attrValMatch) return this.attrs.get(attrValMatch[1]!) === attrValMatch[2]!;
+
+      const attrOnlyMatch = selector.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+      if (attrOnlyMatch) return this.attrs.has(attrOnlyMatch[1]!);
+
+      return false;
+    }
+
+    closest(selector: string): FakeEl | null {
+      if (this.matches(selector)) return this;
+      return this.parent ? this.parent.closest(selector) : null;
+    }
+
+    querySelectorAll(selector: string): FakeEl[] {
+      const out: FakeEl[] = [];
+      const walk = (el: FakeEl) => {
+        for (const child of el.children) {
+          if (child.matches(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+
+    querySelector(selector: string): FakeEl | null {
+      return this.querySelectorAll(selector)[0] ?? null;
+    }
+  }
+
+  const docRoot = new FakeEl('html');
+  const panelLearn = new FakeEl('section', { id: 'ns-panel-learn', class: 'ns-panel' });
+  const learnRoot = new FakeEl('div', { id: 'learn-root', class: 'learn-wrap' });
+  panelLearn.append(learnRoot);
+  docRoot.append(panelLearn);
+
+  let persistedState: Record<string, unknown> = { ...initialSavedState };
+  const postedMessages: unknown[] = [];
+  const globalListeners = new Map<string, Array<(ev: unknown) => void>>();
+  let rafNow = 0;
+
+  const sandbox: Record<string, unknown> = {
+    document: {
+      activeElement: null,
+      getElementById: (id: string) => docRoot.querySelector(`#${id}`),
+      querySelector: (sel: string) => docRoot.querySelector(sel),
+      querySelectorAll: (sel: string) => docRoot.querySelectorAll(sel),
+      createElementNS: (_ns: string, tag: string) => new FakeEl(tag),
+    },
+    acquireVsCodeApi: () => ({
+      postMessage: (msg: unknown) => postedMessages.push(msg),
+      getState: () => persistedState,
+      setState: (next: Record<string, unknown>) => {
+        persistedState = next;
+      },
+    }),
+    addEventListener: (type: string, fn: (ev: unknown) => void) => {
+      const list = globalListeners.get(type) ?? [];
+      list.push(fn);
+      globalListeners.set(type, list);
+    },
+    requestAnimationFrame: (fn: (ts: number) => void) => {
+      rafNow += 1000;
+      fn(rafNow);
+      return 1;
+    },
+    cancelAnimationFrame: () => {},
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    console,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  new vm.Script(scriptSource).runInContext(vm.createContext(sandbox));
+
+  return {
+    getById: (id: string) => docRoot.querySelector(`#${id}`),
+    querySelector: (sel: string) => docRoot.querySelector(sel),
+    getPersistedState: () => persistedState,
+    postedMessages,
+    dispatchGlobal: (type: string, event: Record<string, unknown>) => {
+      for (const fn of globalListeners.get(type) ?? []) {
+        fn(event);
+      }
+    },
+  };
+}

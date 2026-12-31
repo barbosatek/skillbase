@@ -32,8 +32,7 @@ export function formatSkillGraphMermaid(graph: NamespaceSkillGraph): string {
   }
 
   for (const edge of graph.edges) {
-    const arrow =
-      edge.kind === 'invokes' ? '==>' : edge.kind === 'flows-into' ? '-->' : '-.->';
+    const arrow = edge.kind === 'invokes' ? '==>' : edge.kind === 'flows-into' ? '-->' : '-.->';
     const safeEdgeLabel = edge.label.replace(/"/g, "'");
     lines.push(
       `  ${sanitizeMermaidId(edge.from)} ${arrow}|"${edge.kind}: ${safeEdgeLabel}"| ${sanitizeMermaidId(edge.to)}`,
@@ -55,7 +54,7 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
   if (status === 'missing' || graph === null) {
     lines.push('');
     lines.push(
-      `> No SkillBase graph is stored for this namespace yet. Run \`/skillbase-graph ${namespace}\` in your agent harness to generate one.`,
+      `> No SkillBase graph is stored for this namespace yet. Run \`/skillbase-setup ${namespace}\` in your agent harness to generate one.`,
     );
     return `${lines.join('\n')}\n`;
   }
@@ -63,7 +62,7 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
   if (status === 'stale') {
     lines.push('');
     lines.push(
-      `> **Stale graph:** One or more skills in \`${namespace}\` changed since this graph was generated. Run \`/skillbase-graph ${namespace}\` to refresh.`,
+      `> **Stale graph:** One or more skills in \`${namespace}\` changed since this graph was generated. Run \`/skillbase-setup ${namespace}\` to refresh.`,
     );
   }
 

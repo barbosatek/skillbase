@@ -9,15 +9,19 @@ import {
   activateSkillBaseExtension,
   buildSkillResourceUri,
   escapeHtml,
+  formatArrows,
+  indexSkillsByWorkspacePrecedence,
   linkifyWorkflowStep,
   parseDraggedSkills,
   renderNamespaceGuideHtml,
   renderSkillInspectorHtml,
   serializeDraggedSkills,
+  serializeSafeInlineJson,
   SkillDecorationProvider,
   type FileDecorationProviderLike,
   type FileSystemWatcherHandle,
   type MultiQuickPickItem,
+  type NamespaceGuideWebviewState,
   type SkillBaseTreeNode,
   type SkillSetTreeNode,
   type StatusBarHandle,
@@ -939,5 +943,219 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     const scripts = [...freshHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
     expect(scripts).toHaveLength(1);
     expect(() => new vm.Script(scripts[0]![1]!)).not.toThrow();
+  });
+
+  it('renderInspectorAndNamespaceGuideHtml_ScriptCloseTagInScopeIdOrNamespace_EscapesInlineJsonWithoutScriptBreakout', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+    const baseSkill = discovered.value[0]!;
+    const evilScopeId = 'workspace:agent-skills:</script><script>alert("xss")</script>';
+    const evilNamespace = 'evil/</script><script>alert("ns")</script>';
+
+    // Act
+    const inspectorHtml = renderSkillInspectorHtml({
+      skill: { ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace },
+      rawMarkdown: '# Grill',
+      shadowsLowerScopes: [],
+      nonce: 'nonce-safe-json-1',
+    });
+    const guideHtml = renderNamespaceGuideHtml({
+      guideResult: {
+        namespace: evilNamespace,
+        guide: null,
+        skills: [{ ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace }],
+      },
+      allSkills: [{ ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace }],
+      invocationFilter: 'all',
+      nonce: 'nonce-safe-json-2',
+    });
+
+    // Assert
+    expect(inspectorHtml).not.toContain('</script><script>alert("xss")');
+    expect(guideHtml).not.toContain('</script><script>alert("ns")');
+    expect(inspectorHtml).toContain('\\u003c/script\\u003e');
+    expect(guideHtml).toContain('\\u003c/script\\u003e');
+
+    const inspectorScripts = [...inspectorHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(inspectorScripts).toHaveLength(1);
+    expect(() => new vm.Script(inspectorScripts[0]![1]!)).not.toThrow();
+
+    const guideScripts = [...guideHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(guideScripts.length).toBeGreaterThanOrEqual(2);
+    for (const match of guideScripts) {
+      expect(() => new vm.Script(match[1]!)).not.toThrow();
+    }
+  });
+
+  it('renderInspectorAndNamespaceGuideHtml_RapidDoubleClickCopyButton_ClearsPreviousTimerAndRestoresOriginalLabel', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+    const skill = discovered.value[0]!;
+
+    const inspectorHtml = renderSkillInspectorHtml({
+      skill,
+      rawMarkdown: '# Grill',
+      shadowsLowerScopes: [],
+      nonce: 'nonce-copy-1',
+    });
+    const guideHtml = renderNamespaceGuideHtml({
+      guideResult: {
+        namespace: 'mattpocock/skills',
+        guide: null,
+        skills: [skill],
+      },
+      allSkills: [skill],
+      invocationFilter: 'all',
+      nonce: 'nonce-copy-2',
+    });
+
+    const inspectorScript = inspectorHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
+    const guideShellScript = guideHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
+
+    const runCopyDoubleClickCheck = (scriptSource: string, initialLabel: string) => {
+      const clickListeners: Array<(ev: unknown) => void> = [];
+      let nextTimerId = 1;
+      const activeTimers = new Map<number, () => void>();
+      const clearedTimerIds: number[] = [];
+      const postedMessages: unknown[] = [];
+
+      const copyButton = {
+        textContent: initialLabel,
+        getAttribute: (name: string) => (name === 'data-copy' ? '/skillbase-setup grill-me' : null),
+        closest: (selector: string) => (selector === 'button' ? copyButton : null),
+      };
+
+      const sandbox: Record<string, unknown> = {
+        document: {
+          addEventListener: (type: string, fn: (ev: unknown) => void) => {
+            if (type === 'click') clickListeners.push(fn);
+          },
+          querySelectorAll: () => [],
+          querySelector: () => null,
+          getElementById: () => null,
+        },
+        acquireVsCodeApi: () => ({
+          postMessage: (msg: unknown) => postedMessages.push(msg),
+          getState: () => null,
+          setState: () => {},
+        }),
+        addEventListener: () => {},
+        dispatchEvent: () => true,
+        CustomEvent: class CustomEvent {
+          constructor(public readonly type: string) {}
+        },
+        Event: class Event {
+          constructor(public readonly type: string) {}
+        },
+        setTimeout: (fn: () => void) => {
+          const id = nextTimerId++;
+          activeTimers.set(id, fn);
+          return id;
+        },
+        clearTimeout: (id: number) => {
+          clearedTimerIds.push(id);
+          activeTimers.delete(id);
+        },
+      };
+      sandbox.globalThis = sandbox;
+      sandbox.window = sandbox;
+
+      new vm.Script(scriptSource).runInContext(vm.createContext(sandbox));
+
+      // Act: rapid double-click before first timeout expires
+      for (const fn of clickListeners) {
+        fn({ target: copyButton, stopPropagation: () => {} });
+      }
+      const labelAfterFirstClick = copyButton.textContent;
+      for (const fn of clickListeners) {
+        fn({ target: copyButton, stopPropagation: () => {} });
+      }
+      const labelAfterSecondClick = copyButton.textContent;
+
+      // Flush remaining scheduled timers
+      for (const callback of [...activeTimers.values()]) {
+        callback();
+      }
+
+      return {
+        labelAfterFirstClick,
+        labelAfterSecondClick,
+        finalLabel: copyButton.textContent,
+        clearedTimerIds,
+        postedCount: postedMessages.length,
+      };
+    };
+
+    // Act
+    const inspectorResult = runCopyDoubleClickCheck(inspectorScript, 'Copy Command');
+    const guideResult = runCopyDoubleClickCheck(guideShellScript, 'Copy Command');
+
+    // Assert
+    for (const res of [inspectorResult, guideResult]) {
+      expect(res.postedCount).toBe(2);
+      expect(res.labelAfterFirstClick).toBe('Copied');
+      expect(res.labelAfterSecondClick).toBe('Copied');
+      expect(res.clearedTimerIds).toEqual([1]);
+      expect(res.finalLabel).toBe('Copy Command');
+    }
+  });
+
+  it('WebviewHtmlUtils_EscapeInlineJsonArrowsAndWorkspacePrecedence_NormalizesAllEdgeCases', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/home/dev/.agents/skills/global-only/SKILL.md': '---\nname: global-only\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+    const globalTdd = discovered.value.find((s) => s.name === 'tdd' && s.scopeKind === 'global')!;
+    const wsTdd = discovered.value.find((s) => s.name === 'tdd' && s.scopeKind === 'workspace')!;
+    const globalOnly = discovered.value.find((s) => s.name === 'global-only')!;
+
+    // Act
+    const escaped = escapeHtml(`<a href="x" data-y='z'>&</a>`);
+    const safeJson = serializeSafeInlineJson({ text: '</script>&\u2028\u2029' });
+    const arrows = formatArrows('idea -> spec->code');
+    const wsFirstIndex = indexSkillsByWorkspacePrecedence([wsTdd, globalTdd, globalOnly]);
+    const globalFirstIndex = indexSkillsByWorkspacePrecedence([globalTdd, wsTdd, globalOnly]);
+    const stateContract: NamespaceGuideWebviewState = {
+      segment: 'learn',
+      journeyId: 'main',
+      stepIndex: 0,
+      maxRevealed: 0,
+      activeDetour: null,
+      activeHelper: null,
+      detailsOpen: false,
+      fgSelectedId: 'tdd',
+      fgLens: 'reflow',
+      fgDepth: '1hop',
+      fgSearch: '',
+      skillsSearch: '',
+      skillsMode: 'all',
+      taskGroup: 'ALL',
+      workflowOpen: false,
+    };
+
+    // Assert
+    expect(escaped).toBe('&lt;a href=&quot;x&quot; data-y=&#39;z&#39;&gt;&amp;&lt;/a&gt;');
+    expect(safeJson).toBe('{"text":"\\u003c/script\\u003e\\u0026\\u2028\\u2029"}');
+    expect(arrows).toBe('idea → spec → code');
+    expect(wsFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
+    expect(globalFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
+    expect(wsFirstIndex.get('global-only')?.scopeKind).toBe('global');
+    expect(stateContract.fgLens).toBe('reflow');
+    expect(stateContract.skillsMode).toBe('all');
   });
 });

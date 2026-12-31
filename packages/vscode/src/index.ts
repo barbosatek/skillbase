@@ -1,5 +1,10 @@
 export {
   escapeHtml,
+  formatArrows,
+  indexSkillsByWorkspacePrecedence,
+  serializeSafeInlineJson,
+} from './WebviewHtmlUtils.js';
+export {
   linkifyWorkflowStep,
   renderNamespaceGuideHtml,
   renderSkillInspectorHtml,

@@ -3,6 +3,11 @@ import {
   type NamespaceGraphResult,
   type NamespaceSkillGraph,
 } from '@skillbase/core';
+import {
+  escapeHtml,
+  indexSkillsByWorkspacePrecedence,
+  serializeSafeInlineJson,
+} from './WebviewHtmlUtils.js';
 
 export interface SkillGraphWebviewSkillMeta {
   readonly scopeId: string;
@@ -29,24 +34,6 @@ export interface SkillGraphWebviewPayload {
   readonly skills: Readonly<Record<string, SkillGraphWebviewSkillMeta>>;
 }
 
-function escapeHtmlAttr(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function serializeSafeInlineJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
 export function buildSkillGraphPayload(
   graphResult: NamespaceGraphResult,
 ): SkillGraphWebviewPayload | null {
@@ -56,11 +43,8 @@ export function buildSkillGraphPayload(
   }
 
   const skills: Record<string, SkillGraphWebviewSkillMeta> = {};
-  for (const skill of graphResult.skills) {
-    if (skills[skill.name] !== undefined && skill.scopeKind !== 'workspace') {
-      continue;
-    }
-    skills[skill.name] = {
+  for (const [name, skill] of indexSkillsByWorkspacePrecedence(graphResult.skills)) {
+    skills[name] = {
       scopeId: skill.scopeId,
       status: skill.status,
       invocationMode: skill.invocationMode,
@@ -547,10 +531,10 @@ export function renderSkillGraphSection(graphResult: NamespaceGraphResult): stri
   if (graph === null) {
     return `<div class="sg-empty-wrap"><div class="sg-empty">
       <h2>No Mental-Model Skill Graph Yet</h2>
-      <p>Generate an interactive, animated Skill Graph showing how skills in <strong>${escapeHtmlAttr(graphResult.namespace)}</strong> flow into each other, invoke runtime primitives, and form playable journeys.</p>
+      <p>Generate an interactive, animated Skill Graph showing how skills in <strong>${escapeHtml(graphResult.namespace)}</strong> flow into each other, invoke runtime primitives, and form playable journeys.</p>
       <div class="code-row" style="width:100%;max-width:520px;">
-        <span>${escapeHtmlAttr(cmd)}</span>
-        <button class="primary" data-copy="${escapeHtmlAttr(cmd)}">Copy Command</button>
+        <span>${escapeHtml(cmd)}</span>
+        <button class="primary" data-copy="${escapeHtml(cmd)}">Copy Command</button>
       </div>
     </div></div>`;
   }
@@ -558,18 +542,18 @@ export function renderSkillGraphSection(graphResult: NamespaceGraphResult): stri
   const staleBanner =
     graphResult.status === 'stale'
       ? `<div class="sg-stale-wrap"><div class="banner banner-warn" style="margin-top:0;">
-          <span><strong>Stale skill graph:</strong> Skills in <code>${escapeHtmlAttr(graphResult.namespace)}</code> changed since this graph was generated.</span>
-          <button data-copy="${escapeHtmlAttr(cmd)}">Copy Refresh Command</button>
+          <span><strong>Stale skill graph:</strong> Skills in <code>${escapeHtml(graphResult.namespace)}</code> changed since this graph was generated.</span>
+          <button data-copy="${escapeHtml(cmd)}">Copy Refresh Command</button>
         </div></div>`
       : '';
 
   const routerPill =
     graph.mentalModel.routerSkill !== null
-      ? `<button class="sg-pivot-chip" data-sg-pivot="${escapeHtmlAttr(graph.mentalModel.routerSkill)}">Router: /${escapeHtmlAttr(graph.mentalModel.routerSkill)}</button>`
+      ? `<button class="sg-pivot-chip" data-sg-pivot="${escapeHtml(graph.mentalModel.routerSkill)}">Router: /${escapeHtml(graph.mentalModel.routerSkill)}</button>`
       : '';
   const setupPill =
     graph.mentalModel.setupSkill !== null
-      ? `<button class="sg-pivot-chip" data-sg-pivot="${escapeHtmlAttr(graph.mentalModel.setupSkill)}">Setup: /${escapeHtmlAttr(graph.mentalModel.setupSkill)}</button>`
+      ? `<button class="sg-pivot-chip" data-sg-pivot="${escapeHtml(graph.mentalModel.setupSkill)}">Setup: /${escapeHtml(graph.mentalModel.setupSkill)}</button>`
       : '';
 
   return `<div class="sg-shell">
@@ -609,12 +593,12 @@ export function renderSkillGraphSection(graphResult: NamespaceGraphResult): stri
 
         <div class="sg-rules-box hidden" id="sg-rules-box">
           <div class="sg-rules-head">
-            <strong>${escapeHtmlAttr(graph.mentalModel.headline)}</strong>
+            <strong>${escapeHtml(graph.mentalModel.headline)}</strong>
             <button class="sg-ins-close" id="sg-close-rules" aria-label="Close rules">×</button>
           </div>
-          <p>${escapeHtmlAttr(graph.mentalModel.summary)}</p>
+          <p>${escapeHtml(graph.mentalModel.summary)}</p>
           ${routerPill || setupPill ? `<div class="sg-rules-pivots">${routerPill}${setupPill}</div>` : ''}
-          ${graph.mentalModel.principles.length > 0 ? `<ul>${graph.mentalModel.principles.map((p) => `<li>${escapeHtmlAttr(p)}</li>`).join('')}</ul>` : ''}
+          ${graph.mentalModel.principles.length > 0 ? `<ul>${graph.mentalModel.principles.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>` : ''}
         </div>
 
         <div class="lw-cam-controls sg-cam-hud">
@@ -649,7 +633,7 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
 
   const jsonLiteral = serializeSafeInlineJson(payload);
 
-  return `<script nonce="${escapeHtmlAttr(nonce)}">
+  return `<script nonce="${escapeHtml(nonce)}">
 (function () {
   const graph = ${jsonLiteral};
   const svg = document.getElementById('sg-svg');
@@ -776,7 +760,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       const w = PAD * 2 + topNodes.length * NODE_W + Math.max(0, topNodes.length - 1) * GAP_X;
       const h = HEAD_H + NODE_H + PAD;
       boxes.push({ layer: topLayer, x: spineStartX, y: cursorY, w, h, collapsed: false, count: topNodes.length });
-      topNodes.forEach((n, i) => positions.set(n.id, { x: spineStartX + PAD + i * (NODE_W + GAP_X), y: cursorY + HEAD_H, w: NODE_W, h: NODE_H, layer: topLayer, node: n }));
+      topNodes.forEach((n, i) => {
+        positions.set(n.id, { x: spineStartX + PAD + i * (NODE_W + GAP_X), y: cursorY + HEAD_H, w: NODE_W, h: NODE_H, layer: topLayer, node: n });
+      });
       cursorY += h + 56;
     }
 
@@ -801,7 +787,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
     if (leftLayer && leftNodes.length > 0) {
       const leftH = HEAD_H + leftNodes.length * NODE_H + Math.max(0, leftNodes.length - 1) * GAP_Y + PAD;
       boxes.push({ layer: leftLayer, x: leftX, y: 26, w: leftW, h: leftH, collapsed: false, count: leftNodes.length });
-      leftNodes.forEach((n, idx) => positions.set(n.id, { x: leftX + PAD, y: 26 + HEAD_H + idx * (NODE_H + GAP_Y), w: NODE_W, h: NODE_H, layer: leftLayer, node: n }));
+      leftNodes.forEach((n, idx) => {
+        positions.set(n.id, { x: leftX + PAD, y: 26 + HEAD_H + idx * (NODE_H + GAP_Y), w: NODE_W, h: NODE_H, layer: leftLayer, node: n });
+      });
       leftBottomY = 26 + leftH;
     }
 
@@ -812,7 +800,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       if (isCollapsed) {
         const h = 46;
         boxes.push({ layer: fLayer, x: spineStartX, y: cursorY, w: spineW, h, collapsed: true, count: fNodes.length });
-        fNodes.forEach((n, idx) => positions.set(n.id, { x: spineStartX + PAD + (idx % maxCols) * 32, y: cursorY + 10, w: NODE_W, h: NODE_H, layer: fLayer, node: n, hiddenByCollapse: true }));
+        fNodes.forEach((n, idx) => {
+          positions.set(n.id, { x: spineStartX + PAD + (idx % maxCols) * 32, y: cursorY + 10, w: NODE_W, h: NODE_H, layer: fLayer, node: n, hiddenByCollapse: true });
+        });
         cursorY += h + 38;
       } else {
         const cols = Math.min(fNodes.length, maxCols);
@@ -934,7 +924,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       const ids = leftCols.get(col);
       const { rows, subGapX, w, h } = packSideCol(ids);
       const x0 = cursorLeftEdge - w, startY = centerY - h / 2;
-      ids.forEach((id, i) => placeNode(id, x0 + Math.floor(i / rows) * (NODE_W + subGapX), startY + (i % rows) * (NODE_H + GAP_Y), 'left'));
+      ids.forEach((id, i) => {
+        placeNode(id, x0 + Math.floor(i / rows) * (NODE_W + subGapX), startY + (i % rows) * (NODE_H + GAP_Y), 'left');
+      });
       sideMinY = Math.min(sideMinY, startY - HEAD_H);
       sideMaxY = Math.max(sideMaxY, startY + h + PAD);
       if (col === -1) {
@@ -949,7 +941,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       const ids = rightCols.get(col);
       const { rows, subGapX, w, h } = packSideCol(ids);
       const x0 = cursorRightEdge, startY = centerY - h / 2;
-      ids.forEach((id, i) => placeNode(id, x0 + Math.floor(i / rows) * (NODE_W + subGapX), startY + (i % rows) * (NODE_H + GAP_Y), 'right'));
+      ids.forEach((id, i) => {
+        placeNode(id, x0 + Math.floor(i / rows) * (NODE_W + subGapX), startY + (i % rows) * (NODE_H + GAP_Y), 'right');
+      });
       sideMinY = Math.min(sideMinY, startY - HEAD_H);
       sideMaxY = Math.max(sideMaxY, startY + h + PAD);
       if (col === 1) {
@@ -965,7 +959,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       const startX = centerX - rowW / 2;
       const baseY = centerY - NODE_H / 2 - ROW_GAP - rowH;
       const startY = rowW + PAD * 2 <= innerCorridorW ? baseY : Math.min(baseY, sideMinY - rowH - PAD - 32);
-      topIds.forEach((id, idx) => placeNode(id, startX + (idx % cols) * (NODE_W + gapX), startY + Math.floor(idx / cols) * (NODE_H + GAP_Y), 'top'));
+      topIds.forEach((id, idx) => {
+        placeNode(id, startX + (idx % cols) * (NODE_W + gapX), startY + Math.floor(idx / cols) * (NODE_H + GAP_Y), 'top');
+      });
       focusZones.push({ label: 'Detours & Alternatives', x: startX - PAD, y: startY - HEAD_H, w: rowW + PAD * 2, h: rowH + HEAD_H + PAD, color: edgeMeta.detour.color });
     }
     if (bottomIds.length > 0) {
@@ -974,7 +970,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       const startX = centerX - rowW / 2;
       const baseY = centerY + NODE_H / 2 + ROW_GAP;
       const startY = rowW + PAD * 2 <= innerCorridorW ? baseY : Math.max(baseY, sideMaxY + HEAD_H + 34);
-      bottomIds.forEach((id, idx) => placeNode(id, startX + (idx % cols) * (NODE_W + gapX), startY + Math.floor(idx / cols) * (NODE_H + GAP_Y), 'bottom'));
+      bottomIds.forEach((id, idx) => {
+        placeNode(id, startX + (idx % cols) * (NODE_W + gapX), startY + Math.floor(idx / cols) * (NODE_H + GAP_Y), 'bottom');
+      });
       focusZones.push({ label: 'Calls Under the Hood (Runtime Invokes)', x: startX - PAD, y: startY - HEAD_H, w: rowW + PAD * 2, h: rowH + HEAD_H + PAD, color: edgeMeta.invokes.color });
     }
 
@@ -1359,7 +1357,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
     if (state.focusLens === 'inplace') state.collapsedLayers.delete(node.layer);
     persistGraphState();
     renderInspector();
-    requestAnimationFrame(() => renderGraph({ autoFit: true }));
+    requestAnimationFrame(() => {
+      renderGraph({ autoFit: true });
+    });
   }
 
   document.addEventListener('click', (e) => {
@@ -1457,8 +1457,12 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
   document.getElementById('sg-btn-mermaid').addEventListener('click', () => {
     if (vscodeApi) vscodeApi.postMessage({ type: 'copyText', text: graph.mermaid });
   });
-  document.getElementById('sg-back-full').addEventListener('click', () => exitFocus(true));
-  document.getElementById('sg-ins-close').addEventListener('click', () => exitFocus(true));
+  document.getElementById('sg-back-full').addEventListener('click', () => {
+    exitFocus(true);
+  });
+  document.getElementById('sg-ins-close').addEventListener('click', () => {
+    exitFocus(true);
+  });
   document.getElementById('sg-ins-open').addEventListener('click', () => {
     if (!state.selectedId || !vscodeApi) return;
     const meta = graph.skills[state.selectedId];
@@ -1496,8 +1500,12 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
   });
   window.addEventListener('mouseup', () => { state.panning = false; canvasWrap.classList.remove('panning'); });
 
-  document.getElementById('sg-zoom-in').addEventListener('click', () => animateCamera(Math.min(2.2, state.scale * 1.2), state.tx, state.ty, 180));
-  document.getElementById('sg-zoom-out').addEventListener('click', () => animateCamera(Math.max(0.28, state.scale * 0.82), state.tx, state.ty, 180));
+  document.getElementById('sg-zoom-in').addEventListener('click', () => {
+    animateCamera(Math.min(2.2, state.scale * 1.2), state.tx, state.ty, 180);
+  });
+  document.getElementById('sg-zoom-out').addEventListener('click', () => {
+    animateCamera(Math.max(0.28, state.scale * 0.82), state.tx, state.ty, 180);
+  });
   document.getElementById('sg-zoom-fit').addEventListener('click', () => {
     if (state.selectedId) fitNodesToView(computeHighlightSet(state.selectedId).nodes, true, 1.15);
     else fitBoundsToView(activeLayout.bounds, true, 1.08);
@@ -1541,7 +1549,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
   });
 
   if (typeof MutationObserver === 'function') {
-    const themeObserver = new MutationObserver(() => renderGraph({ instantNodes: true, autoFit: false }));
+    const themeObserver = new MutationObserver(() => {
+      renderGraph({ instantNodes: true, autoFit: false });
+    });
     themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
 

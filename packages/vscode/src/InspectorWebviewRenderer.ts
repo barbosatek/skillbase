@@ -20,6 +20,9 @@ import {
   renderSkillsDirectorySection,
   SKILLS_DIRECTORY_STYLES,
 } from './SkillsDirectoryWebviewRenderer.js';
+import { escapeHtml, formatArrows, serializeSafeInlineJson } from './WebviewHtmlUtils.js';
+
+export { escapeHtml } from './WebviewHtmlUtils.js';
 
 export interface SkillInspectorRenderContext {
   readonly skill: Skill;
@@ -35,15 +38,6 @@ export interface NamespaceGuideRenderContext {
   readonly allSkills: readonly Skill[];
   readonly invocationFilter: InvocationFilter;
   readonly nonce: string;
-}
-
-export function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function escapeRegex(text: string): string {
@@ -79,10 +73,6 @@ export function linkifyWorkflowStep(
           : 'dot-disabled';
     return `<button class="workflow-chip" data-action="openSkillInspector" data-scope-id="${escapeHtml(skill.scopeId)}" data-skill-name="${escapeHtml(skill.name)}" title="Inspect ${escapeHtml(skill.name)} (${escapeHtml(skill.status)})"><span class="status-dot ${dotClass}"></span>/${escapeHtml(name)}</button>`;
   });
-}
-
-function formatArrows(input: string): string {
-  return input.replace(/\s*->\s*/g, ' → ');
 }
 
 function formatExamplePromptHtml(example: string): string {
@@ -533,7 +523,19 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
   <script nonce="${escapeHtml(nonce)}">
     (function () {
       const vscode = acquireVsCodeApi();
-      const stateKey = ${JSON.stringify(stateKey)};
+      const stateKey = ${serializeSafeInlineJson(stateKey)};
+      const copyResetTimers = new Map();
+      const copyOrigLabels = new Map();
+
+      if (typeof globalThis.addEventListener === 'function') {
+        globalThis.addEventListener('pagehide', () => {
+          for (const timer of copyResetTimers.values()) {
+            globalThis.clearTimeout(timer);
+          }
+          copyResetTimers.clear();
+          copyOrigLabels.clear();
+        });
+      }
 
       function applyTab(tab, persist) {
         if (tab !== 'explanation' && tab !== 'raw') return;
@@ -567,9 +569,23 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         const copyText = target.getAttribute('data-copy');
         if (copyText !== null) {
           vscode.postMessage({ type: 'copyText', text: copyText });
-          const orig = target.textContent;
+          if (!copyOrigLabels.has(target)) {
+            copyOrigLabels.set(target, target.textContent);
+          }
+          const prevTimer = copyResetTimers.get(target);
+          if (prevTimer !== undefined) {
+            globalThis.clearTimeout(prevTimer);
+          }
           target.textContent = 'Copied';
-          globalThis.setTimeout(() => { target.textContent = orig; }, 1200);
+          const timer = globalThis.setTimeout(() => {
+            copyResetTimers.delete(target);
+            const orig = copyOrigLabels.get(target);
+            copyOrigLabels.delete(target);
+            if (orig !== undefined) {
+              target.textContent = orig;
+            }
+          }, 1200);
+          copyResetTimers.set(target, timer);
           return;
         }
         const action = target.getAttribute('data-action');
@@ -654,8 +670,20 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
   <script nonce="${escapeHtml(nonce)}">
     (function () {
       const vscode = globalThis.__skillbaseVsCodeApi || (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi());
-      const currentNamespace = ${JSON.stringify(namespace)};
-      const defaultSeg = ${JSON.stringify(defaultSegment)};
+      const currentNamespace = ${serializeSafeInlineJson(namespace)};
+      const defaultSeg = ${serializeSafeInlineJson(defaultSegment)};
+      const copyResetTimers = new Map();
+      const copyOrigLabels = new Map();
+
+      if (typeof globalThis.addEventListener === 'function') {
+        globalThis.addEventListener('pagehide', () => {
+          for (const timer of copyResetTimers.values()) {
+            globalThis.clearTimeout(timer);
+          }
+          copyResetTimers.clear();
+          copyOrigLabels.clear();
+        });
+      }
 
       function applySegment(seg, persist) {
         if (seg !== 'learn' && seg !== 'graph' && seg !== 'skills') return;
@@ -711,9 +739,23 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
         const copyText = target.getAttribute('data-copy');
         if (copyText !== null) {
           vscode.postMessage({ type: 'copyText', text: copyText });
-          const orig = target.textContent;
+          if (!copyOrigLabels.has(target)) {
+            copyOrigLabels.set(target, target.textContent);
+          }
+          const prevTimer = copyResetTimers.get(target);
+          if (prevTimer !== undefined) {
+            globalThis.clearTimeout(prevTimer);
+          }
           target.textContent = 'Copied';
-          globalThis.setTimeout(() => { target.textContent = orig; }, 1200);
+          const timer = globalThis.setTimeout(() => {
+            copyResetTimers.delete(target);
+            const orig = copyOrigLabels.get(target);
+            copyOrigLabels.delete(target);
+            if (orig !== undefined) {
+              target.textContent = orig;
+            }
+          }, 1200);
+          copyResetTimers.set(target, timer);
           return;
         }
         const action = target.getAttribute('data-action');
