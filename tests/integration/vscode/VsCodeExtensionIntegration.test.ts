@@ -3,7 +3,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { computeSkillContentHash, NodeFileSystem, SkillBaseService } from '@skillbase/core';
+import {
+  computeNamespaceGraphHash,
+  computeSkillContentHash,
+  NodeFileSystem,
+  SkillBaseService,
+} from '@skillbase/core';
 import {
   activateSkillBaseExtension,
   type FileSystemWatcherHandle,
@@ -531,5 +536,151 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(disabledOnDisk).toBe(true);
     expect(updatedHtml).toContain('disabled');
     expect(updatedHtml).toContain('#planning');
+  });
+
+  it('Given real skillbase-graphs.json on disk, when opening Namespace Guides across three namespaces, then smart default routes to Learn with journeys, Graph with empty journeys, and Skills with /skillbase-setup banner when no graph exists', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-learn-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const tddMd = '---\nname: tdd\n---\n# TDD\n';
+    const graphOnlyMd = '---\nname: map-skill\n---\n# Map Skill\n';
+    const plainMd = '---\nname: plain-skill\n---\n# Plain Skill\n';
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'map-skill'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'plain-skill'), { recursive: true });
+
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'), tddMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'map-skill', 'SKILL.md'), graphOnlyMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'plain-skill', 'SKILL.md'), plainMd);
+
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          'map-skill': { source: 'acme/graph-only' },
+          'plain-skill': { source: 'acme/no-graph' },
+        },
+      }),
+    );
+
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+      { name: 'tdd', contentHash: computeSkillContentHash(tddMd, null) },
+    ]);
+    const graphOnlyHash = computeNamespaceGraphHash([
+      { name: 'map-skill', contentHash: computeSkillContentHash(graphOnlyMd, null) },
+    ]);
+
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-graphs.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Spine + helpers',
+              summary: 'Structured delivery.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Plan before coding.'],
+            },
+            layers: [
+              { id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' },
+              { id: 'helpers', label: 'Helpers', band: 'bottom', color: '#e5c07b' },
+            ],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery interview' },
+              { id: 'tdd', layer: 'helpers', order: 0, role: 'Red-green loop' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'invokes',
+                label: 'tests behavior',
+                evidence: 'Verified on disk.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'ship-feature',
+                title: 'Idea -> Ship',
+                category: 'Delivery',
+                userPrompt: 'Ship a well-tested feature from an idea.',
+                tagline: 'Clarify first, then build with TDD.',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: ['tdd'],
+                    note: 'Interview and align on test seams.',
+                    prompt: '/grill-me billing checkout',
+                  },
+                ],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+          'acme/graph-only': {
+            namespace: 'acme/graph-only',
+            authorDisplayName: 'Acme Graph Only',
+            mentalModel: {
+              headline: 'Graph without journeys',
+              summary: 'Nodes only.',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' }],
+            nodes: [{ id: 'map-skill', layer: 'spine', order: 0, role: 'Mapper' }],
+            edges: [],
+            journeys: [],
+            sourceHash: graphOnlyHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const graphOnlyGroup = groups.find((g) => g.kind === 'group' && g.label === 'acme/graph-only')!;
+    const noGraphGroup = groups.find((g) => g.kind === 'group' && g.label === 'acme/no-graph')!;
+
+    // Act
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(graphOnlyGroup);
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(noGraphGroup);
+
+    const learnHtml = watched.panelHtmlById.get('namespace:mattpocock/skills') ?? '';
+    const graphHtml = watched.panelHtmlById.get('namespace:acme/graph-only') ?? '';
+    const skillsHtml = watched.panelHtmlById.get('namespace:acme/no-graph') ?? '';
+
+    ext.dispose();
+
+    // Assert
+    expect(learnHtml).toContain('class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"');
+    expect(learnHtml).toContain('Idea → Ship');
+    expect(learnHtml).toContain('Ship a well-tested feature from an idea.');
+
+    expect(graphHtml).toContain('class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="graph"');
+
+    expect(skillsHtml).toContain('class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"');
+    expect(skillsHtml).toContain('/skillbase-setup acme/no-graph');
   });
 });

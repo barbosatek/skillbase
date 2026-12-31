@@ -268,9 +268,14 @@ describe('VS Code Skill Graph Webview and Dual Companion Skill Auto-Install', ()
     });
 
     // Assert
-    expect(htmlWithoutGraph).toContain('data-ns-tab="guide"');
+    expect(htmlWithoutGraph).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"',
+    );
     expect(htmlWithoutGraph).toContain('/skillbase-setup mattpocock/skills');
-    expect(htmlWithGraph).toContain('data-ns-tab="graph"');
+    expect(htmlWithGraph).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"',
+    );
+    expect(htmlWithGraph).toContain('data-ns-seg="graph"');
     expect(htmlWithGraph).toContain('Stale skill graph');
     expect(htmlWithGraph).not.toContain('</script><script>alert(1)');
   });

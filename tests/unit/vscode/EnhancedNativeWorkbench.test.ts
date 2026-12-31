@@ -364,6 +364,10 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     // Missing explanation defaults Raw SKILL.md tab to active
     expect(missingHtml).toContain('class="tab-btn active" data-tab="raw"');
     expect(guideHtml).toContain('Matt Pocock');
+    expect(guideHtml).toContain('class="ns-header"');
+    expect(guideHtml).toContain('data-ns-seg="learn"');
+    expect(guideHtml).toContain('data-ns-seg="graph"');
+    expect(guideHtml).toContain('data-ns-seg="skills"');
     expect(linked).toContain('data-skill-name="grill-me-plus"');
     expect(linked).toContain('data-skill-name="grill-me"');
   });
