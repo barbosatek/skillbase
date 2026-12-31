@@ -388,10 +388,6 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         : '';
 
   const exp = skill.explanation;
-  const isReadOnly =
-    exp !== null &&
-    (exp.externalWrites.length === 0 ||
-      (exp.externalWrites.length === 1 && exp.externalWrites[0]?.toLowerCase() === 'none'));
 
   const explanationSection =
     exp === null
@@ -413,16 +409,16 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         </div>
         <div class="facts-grid">
           <div class="fact-card">
-            <div class="fact-label">Produces</div>
-            <div class="fact-value">${escapeHtml(exp.produces ?? 'None specified')}</div>
+            <div class="fact-label">Reads</div>
+            <div class="fact-value">${exp.docsRead.length === 0 ? '<span class="pill pill-ok">None</span>' : exp.docsRead.map((d) => `<span class="pill" title="${escapeHtml(d.purpose)}">${escapeHtml(d.path)}</span>`).join(' ')}</div>
           </div>
           <div class="fact-card">
             <div class="fact-label">Task Group</div>
             <div class="fact-value">${escapeHtml(exp.taskGroup ?? 'Uncategorized')}</div>
           </div>
           <div class="fact-card">
-            <div class="fact-label">External Writes</div>
-            <div class="fact-value">${isReadOnly ? '<span class="pill pill-ok">Read-only (none)</span>' : exp.externalWrites.map((w) => `<span class="pill pill-warn">${escapeHtml(w)}</span>`).join(' ')}</div>
+            <div class="fact-label">Writes</div>
+            <div class="fact-value">${exp.docsWritten.length === 0 ? '<span class="pill pill-ok">Read-only (none)</span>' : exp.docsWritten.map((d) => `<span class="pill pill-warn" title="${escapeHtml(d.purpose)}">${escapeHtml(d.path)}</span>`).join(' ')}</div>
           </div>
         </div>
         ${

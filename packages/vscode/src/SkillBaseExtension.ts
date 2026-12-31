@@ -1278,23 +1278,14 @@ function formatCompanionSyncMessage(
 ): string | null {
   const installed = results.filter((r) => r.action === 'installed');
   const updated = results.filter((r) => r.action === 'updated');
-  const removedLegacy = [...new Set(results.flatMap((r) => r.removedLegacySkills ?? []))].sort(
-    (a, b) => a.localeCompare(b),
-  );
-  const legacySuffix =
-    removedLegacy.length > 0 ? `; removed legacy ${removedLegacy.join(', ')}` : '';
 
   if (installed.length > 0) {
     const summary = installed.map((r) => `${r.status.name} v${r.status.bundledVersion}`).join(', ');
-    return `SkillBase: Installed companion skill (${summary})${legacySuffix}.`;
+    return `SkillBase: Installed companion skill (${summary}).`;
   }
   if (updated.length > 0) {
     const summary = updated.map((r) => `${r.status.name} v${r.status.bundledVersion}`).join(', ');
-    return `SkillBase: Updated companion skill (${summary})${legacySuffix}.`;
-  }
-  if (removedLegacy.length > 0) {
-    const names = results.map((r) => r.status.name).join(', ');
-    return `SkillBase: Companion skill (${names}) is up-to-date${legacySuffix}.`;
+    return `SkillBase: Updated companion skill (${summary}).`;
   }
   if (!includeUpToDate) {
     return null;

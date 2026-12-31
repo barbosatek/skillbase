@@ -65,11 +65,12 @@ export {
   type UserConfig,
   type ValidateExplanationsResult,
   type ValidateGraphsResult,
+  type WorkspaceDocPresence,
+  type WorkspaceDocReference,
 } from './domain/types.js';
 export {
   BUNDLED_COMPANION_SKILLS,
   extractCompanionSkillVersion,
-  LEGACY_COMPANION_SKILL_NAMES,
   renderSetupCompanionSkillMarkdown,
   SETUP_COMPANION_SKILL_NAME,
   SETUP_COMPANION_SKILL_VERSION,
@@ -86,6 +87,10 @@ export {
   parseOpenAiYamlAllowImplicitInvocation,
   serializeExplanations,
 } from './explanations/ExplanationStore.js';
+export {
+  EXCLUDED_WORKSPACE_DOC_DIRS,
+  WorkspaceDocResolver,
+} from './explanations/WorkspaceDocResolver.js';
 export type {
   DirEntry,
   FileStat,

@@ -3,6 +3,7 @@ import type {
   NamespaceSkillGraph,
   SkillGraphJourney,
   SkillGraphJourneyStep,
+  WorkspaceDocReference,
 } from '@skillbase/core';
 import {
   escapeHtml,
@@ -94,8 +95,8 @@ export interface LearnFlowSkillMeta {
   readonly summary: string;
   readonly whenToUse: readonly string[];
   readonly howItWorks: readonly string[];
-  readonly produces: string | null;
-  readonly externalWrites: readonly string[];
+  readonly docsRead: readonly WorkspaceDocReference[];
+  readonly docsWritten: readonly WorkspaceDocReference[];
   readonly examples: readonly string[];
 }
 
@@ -293,8 +294,8 @@ export function buildLearnFlowPayload(
       summary: skill.explanation?.summary ?? skill.description ?? 'No explanation stored yet.',
       whenToUse: skill.explanation?.whenToUse ?? [],
       howItWorks: skill.explanation?.howItWorks ?? [],
-      produces: skill.explanation?.produces ?? null,
-      externalWrites: skill.explanation?.externalWrites ?? [],
+      docsRead: skill.explanation?.docsRead ?? [],
+      docsWritten: skill.explanation?.docsWritten ?? [],
       examples: skill.explanation?.examples ?? [],
     };
   }
@@ -2035,7 +2036,7 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
     const whyCopy = activeDetour
       ? ((detourSentences && detourSentences.slice(0, 2).join(' ')) || detourSummary || 'Optional branch from this step.')
       : step.note;
-    const writes = ((sk && sk.externalWrites) || []).filter((w) => w && w.toLowerCase() !== 'none');
+    const writes = (sk && sk.docsWritten) || [];
     const atLast = state.stepIndex >= journey.steps.length - 1;
 
     root.innerHTML =
@@ -2078,14 +2079,6 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
             '<div class="lw-coach-section">' +
               '<span class="lw-section-label">Why this step runs now</span>' +
               '<p class="lw-why-text">' + esc(whyCopy) + '</p>' +
-            '</div>' +
-
-            '<div class="lw-coach-section">' +
-              '<span class="lw-section-label">Produces</span>' +
-              '<div class="lw-produces-callout">' +
-                '<svg class="lw-produces-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>' +
-                '<p class="lw-produces-text">' + esc((sk && sk.produces) || 'Updated session context') + '</p>' +
-              '</div>' +
             '</div>' +
 
             (invokes.length > 0
@@ -2132,7 +2125,7 @@ export function renderLearnFlowScript(graphResult: NamespaceGraphResult, nonce: 
                   ? '<div class="lw-detail-group"><span class="lw-section-label">When to Use</span><ul class="lw-detail-list">' + sk.whenToUse.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></div>'
                   : '') +
                 (writes.length
-                  ? '<div class="lw-detail-group"><span class="lw-section-label">External Writes</span><div class="lw-write-chips">' + writes.map((w) => '<span class="lw-write-chip">' + esc(w) + '</span>').join('') + '</div></div>'
+                  ? '<div class="lw-detail-group"><span class="lw-section-label">Writes</span><div class="lw-write-chips">' + writes.map((w) => '<span class="lw-write-chip">' + esc(w.path) + '</span>').join('') + '</div></div>'
                   : '') +
                 '<div class="lw-detail-group"><button class="lw-pop-link" data-learn-open-skill="' + esc(focusSkillId) + '">Open in Skill Inspector ↗</button></div>' +
               '</div>' +

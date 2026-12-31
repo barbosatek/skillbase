@@ -267,22 +267,6 @@ function summarizeCompanionActions(
   return 'up-to-date';
 }
 
-function collectRemovedLegacySkills(
-  results: readonly CompanionSkillInstallResult[],
-): readonly string[] {
-  return [...new Set(results.flatMap((r) => r.removedLegacySkills ?? []))].sort((a, b) =>
-    a.localeCompare(b),
-  );
-}
-
-function formatLegacyCleanupLine(removedLegacySkills: readonly string[]): string | null {
-  if (removedLegacySkills.length === 0) {
-    return null;
-  }
-  const noun = removedLegacySkills.length === 1 ? 'skill' : 'skills';
-  return `Removed legacy companion ${noun}: ${removedLegacySkills.join(', ')}.`;
-}
-
 function formatCompanionInstallLine(result: CompanionSkillInstallResult): string {
   if (result.action === 'installed') {
     return `Installed companion skill ${result.status.name} v${result.status.bundledVersion} to ${result.status.installPath}.`;
@@ -788,7 +772,6 @@ export async function runCli(
 
   if (command === 'setup-skill') {
     const results = await service.installAllCompanionSkills();
-    const removedLegacySkills = collectRemovedLegacySkills(results);
     if (asJson) {
       io.stdout(
         `${JSON.stringify(
@@ -796,7 +779,6 @@ export async function runCli(
             action: summarizeCompanionActions(results),
             status: results[0]?.status,
             skills: results,
-            removedLegacySkills,
           },
           null,
           2,
@@ -804,10 +786,6 @@ export async function runCli(
       );
     } else {
       const lines = results.map(formatCompanionInstallLine);
-      const cleanupLine = formatLegacyCleanupLine(removedLegacySkills);
-      if (cleanupLine !== null) {
-        lines.push(cleanupLine);
-      }
       io.stdout(`${lines.join('\n')}\n`);
     }
     return 0;

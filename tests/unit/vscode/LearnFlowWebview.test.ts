@@ -44,9 +44,9 @@ function makeSkill(overrides: Partial<Skill> = {}): Skill {
       summary: `Summary for ${name}.`,
       whenToUse: [`When you need ${name}.`],
       howItWorks: [`Runs ${name} step 1.`, `Runs ${name} step 2.`],
-      produces: `Artifact from ${name}`,
+      docsRead: [{ path: 'GLOSSARY.md', purpose: `Reads domain terms for ${name}.` }],
+      docsWritten: [],
       taskGroup: 'Planning',
-      externalWrites: ['none'],
       platformLimits: [],
       differences: [],
       examples: [`/${name} example argument`],
@@ -350,11 +350,28 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
 
   it('computeProgressiveConstellationLayout_EmptyJourneyOrOutOfRangeStep_HandlesSafely', () => {
     // Arrange
-    const emptyJourney: SkillGraphJourney = { id: 'empty', title: 'Empty', steps: [] };
+    const emptyJourney: SkillGraphJourney = {
+      id: 'empty',
+      title: 'Empty',
+      category: 'General',
+      userPrompt: 'Empty journey test.',
+      tagline: 'Empty test journey.',
+      steps: [],
+    };
     const singleJourney: SkillGraphJourney = {
       id: 'one',
       title: 'One',
-      steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Start here.' }],
+      category: 'General',
+      userPrompt: 'Single-step journey test.',
+      tagline: 'One step test.',
+      steps: [
+        {
+          node: 'grill-me',
+          invokes: ['tdd'],
+          note: 'Start here.',
+          prompt: '/grill-me start here',
+        },
+      ],
     };
 
     // Act
@@ -478,9 +495,19 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       },
       journeys: [
         {
-          id: 'legacy',
+          id: 'minimal',
           title: 'Plan -> Build',
-          steps: [{ node: 'grill-me', invokes: [], note: 'Start planning.' }],
+          category: 'Workflow',
+          userPrompt: 'Plan and build a small change.',
+          tagline: 'Plan first, then build.',
+          steps: [
+            {
+              node: 'grill-me',
+              invokes: [],
+              note: 'Start planning.',
+              prompt: '/grill-me plan the change',
+            },
+          ],
         },
       ],
     });
@@ -564,6 +591,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
           node: 'release-notes',
           invokes: ['writing-for-agents', 'tdd'],
           note: 'Publish release notes after merge.',
+          prompt: '/release-notes draft release summary',
         },
       ],
     };

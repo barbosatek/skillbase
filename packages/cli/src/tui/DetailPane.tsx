@@ -86,14 +86,19 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
               {explanation.whenToUse[0]}
             </Text>
           ) : null}
-          {explanation.produces !== null ? (
-            <Text color="gray">Produces: {explanation.produces}</Text>
-          ) : null}
           {explanation.taskGroup !== null ? (
             <Text color="gray">Task Group: {explanation.taskGroup}</Text>
           ) : null}
-          {explanation.externalWrites.length > 0 ? (
-            <Text color="gray">External Writes: {explanation.externalWrites.join(', ')}</Text>
+          {explanation.docsRead.length > 0 ? (
+            <Text color="gray">
+              Reads: {explanation.docsRead.map((doc) => `${doc.path} — ${doc.purpose}`).join('; ')}
+            </Text>
+          ) : null}
+          {explanation.docsWritten.length > 0 ? (
+            <Text color="gray">
+              Writes:{' '}
+              {explanation.docsWritten.map((doc) => `${doc.path} — ${doc.purpose}`).join('; ')}
+            </Text>
           ) : null}
           {explanation.platformLimits.length > 0 ? (
             <Text color="gray">Limits: {explanation.platformLimits.join('; ')}</Text>

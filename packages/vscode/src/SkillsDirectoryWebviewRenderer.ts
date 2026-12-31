@@ -15,7 +15,6 @@ export interface SkillsDirectorySkillItem {
   readonly role: string | null;
   readonly isInternal: boolean;
   readonly summary: string;
-  readonly produces: string | null;
 }
 
 export interface SkillsDirectoryPayload {
@@ -70,7 +69,6 @@ export function buildSkillsDirectoryPayload(
     role: roleBySkill.get(skill.name) ?? null,
     isInternal: skill.invocationMode === 'model-only' || invokedSet.has(skill.name),
     summary: skill.explanation?.summary ?? skill.description ?? 'No explanation yet.',
-    produces: skill.explanation?.produces ?? null,
   }));
 
   return {
@@ -91,7 +89,6 @@ function renderSkillCardHtml(item: SkillsDirectorySkillItem): string {
       ? 'Resolve active/disabled conflict in Skill Inspector'
       : 'Click to toggle enabled/disabled';
   const roleLabel = formatArrows(item.role ?? item.taskGroup);
-  const producesText = item.produces ? `Produces: ${item.produces}` : item.taskGroup;
 
   return `<div class="sk-card ${item.status === 'disabled' ? 'is-disabled' : ''}" data-open-skill-card="1" data-scope-id="${escapeHtml(item.scopeId)}" data-skill-name="${escapeHtml(item.name)}" role="button" tabindex="0">
     <div class="sk-card-top">
@@ -106,7 +103,7 @@ function renderSkillCardHtml(item: SkillsDirectorySkillItem): string {
     </div>
     <p class="sk-card-summary">${escapeHtml(item.summary)}</p>
     <div class="sk-card-foot">
-      <span class="sk-card-produces" title="${escapeHtml(item.produces ?? item.taskGroup)}">${escapeHtml(producesText)}</span>
+      <span class="sk-card-produces" title="${escapeHtml(item.taskGroup)}">${escapeHtml(item.taskGroup)}</span>
       <span class="sk-card-cta">Inspect →</span>
     </div>
   </div>`;
@@ -644,7 +641,6 @@ export function renderSkillsDirectoryScript(
     const statusAction = item.status === 'conflict' ? 'openSkillInspector' : 'toggleSkill';
     const statusTitle = item.status === 'conflict' ? 'Resolve active/disabled conflict in Skill Inspector' : 'Click to toggle enabled/disabled';
     const roleLabel = formatArrows(item.role || item.taskGroup);
-    const producesText = item.produces ? 'Produces: ' + item.produces : item.taskGroup;
     return (
       '<div class="sk-card ' + (item.status === 'disabled' ? 'is-disabled' : '') + '" data-open-skill-card="1" data-scope-id="' + esc(item.scopeId) + '" data-skill-name="' + esc(item.name) + '" role="button" tabindex="0">' +
         '<div class="sk-card-top">' +
@@ -659,7 +655,7 @@ export function renderSkillsDirectoryScript(
         '</div>' +
         '<p class="sk-card-summary">' + esc(item.summary) + '</p>' +
         '<div class="sk-card-foot">' +
-          '<span class="sk-card-produces" title="' + esc(item.produces || item.taskGroup) + '">' + esc(producesText) + '</span>' +
+          '<span class="sk-card-produces" title="' + esc(item.taskGroup) + '">' + esc(item.taskGroup) + '</span>' +
           '<span class="sk-card-cta">Inspect →</span>' +
         '</div>' +
       '</div>'

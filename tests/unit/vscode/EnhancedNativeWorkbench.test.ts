@@ -244,11 +244,15 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         skills: {
           'stale-one': {
             summary: 'Old',
+            docsRead: [],
+            docsWritten: [],
             contentHash: '0'.repeat(64),
             updatedAt: '2026-12-27T00:00:00Z',
           },
           dup: {
             summary: 'Also stale',
+            docsRead: [],
+            docsWritten: [],
             contentHash: '0'.repeat(64),
             updatedAt: '2026-12-27T00:00:00Z',
           },
@@ -318,9 +322,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             summary: 'Runs an interview for <teams> & "devs".',
             whenToUse: ['When requirements feel ambiguous before coding.'],
             howItWorks: ['Walks each decision branch.', 'Outputs shared decisions.'],
-            produces: 'Decisions',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Reads canonical terms.' }],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: ['Manual only'],
             differences: ['Wrapper around grilling'],
             examples: ["/grill-me design 'my' CLI"],
@@ -421,9 +425,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         skills: {
           'grill-me': {
             summary: 'Runs a structured interview.',
-            produces: 'Design decisions',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: ['Manual only'],
             differences: [],
             examples: ['/grill-me'],
@@ -432,6 +436,8 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
           },
           'stale-one': {
             summary: 'Stale summary',
+            docsRead: [],
+            docsWritten: [],
             contentHash: '0'.repeat(64),
             updatedAt: '2026-12-27T00:00:00Z',
           },
@@ -611,36 +617,36 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         skills: {
           'grill-me': {
             summary: 'Runs a structured interview.',
-            produces: 'Design decisions',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             examples: ['/grill-me plan feature'],
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
           tdd: {
             summary: 'Drives red-green-refactor loops.',
-            produces: 'Failing and passing tests',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Testing',
-            externalWrites: ['none'],
             examples: ['/tdd'],
             contentHash: computeSkillContentHash(tddMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
           'hidden-helper': {
             summary: 'Model-only background helper.',
-            produces: 'Context summary',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Testing',
-            externalWrites: ['none'],
             examples: [],
             contentHash: computeSkillContentHash(hiddenMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
           'dup-skill': {
             summary: 'Exists in both active and disabled directories.',
-            produces: 'None',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             examples: [],
             contentHash: computeSkillContentHash(dupMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
@@ -697,7 +703,17 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
           {
             id: 'main',
             title: 'Idea -> Ship',
-            steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+            category: 'Core Delivery',
+            userPrompt: 'Build a feature from idea to ship.',
+            tagline: 'Clarify first, then build.',
+            steps: [
+              {
+                node: 'grill-me',
+                invokes: ['tdd'],
+                note: 'Clarify first.',
+                prompt: '/grill-me plan the feature',
+              },
+            ],
           },
         ],
         sourceHash: 'h1',
@@ -740,11 +756,11 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(htmlWithoutJourneys).toContain('data-toggle-wf="1" aria-expanded="true"');
     expect(htmlWithoutJourneys).not.toContain('class="sk-wf-list" hidden');
 
-    // Assert: grouped skill cards, human role subtitle, Internal helper tags, Produces footer, status pills
+    // Assert: grouped skill cards, human role subtitle, Internal helper tags, taskGroup footer, status pills
     expect(htmlWithJourneys).toContain('class="sk-section"');
     expect(htmlWithJourneys).toContain('Discovery → Decisions');
     expect(htmlWithJourneys).toContain('Internal helper');
-    expect(htmlWithJourneys).toContain('Produces: Design decisions');
+    expect(htmlWithJourneys).toContain('class="sk-card-produces" title="Planning">Planning<');
     expect(htmlWithJourneys).toContain('Inspect →');
     // Enabled and disabled skills toggle in place
     expect(htmlWithJourneys).toContain(
@@ -848,9 +864,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             summary: 'Runs a structured interview before writing code.',
             whenToUse: ['Before writing a spec or PRD.'],
             howItWorks: ['Walks each decision branch systematically.'],
-            produces: 'Resolved design decisions',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: ['Manual slash only'],
             differences: ['Interactive grilling instead of passive summary'],
             examples: ['/grill-me design billing checkout'],
@@ -859,9 +875,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
           },
           dup: {
             summary: 'Stale conflicted skill summary.',
-            produces: 'Artifact',
+            docsRead: [],
+            docsWritten: [{ path: 'docs/specs/file.md', purpose: 'Writes draft spec.' }],
             taskGroup: 'Planning',
-            externalWrites: ['Writes .agents/file.md'],
             examples: ['/dup'],
             contentHash: '0'.repeat(64),
             updatedAt: '2026-12-30T00:00:00Z',
@@ -930,7 +946,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(conflictShadowHtml).toContain('View Shadowed Copy');
     expect(conflictShadowHtml).toContain('Stale explanation:');
     expect(conflictShadowHtml).toContain('/skillbase-setup dup');
-    expect(conflictShadowHtml).toContain('Writes .agents/file.md');
+    expect(conflictShadowHtml).toContain('docs/specs/file.md');
 
     // Assert: strict CSP, zero external CDNs, zero inline handlers, valid vm.Script
     expect(freshHtml).toContain(

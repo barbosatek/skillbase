@@ -402,9 +402,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
         skills: {
           'grill-me': {
             summary: 'Runs a structured interview.',
-            produces: 'Resolved plan',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: [],
             differences: [],
             examples: ['/grill-me'],
@@ -425,33 +425,12 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(refreshedSkill?.explanation?.summary).toBe('Runs a structured interview.');
   });
 
-  it('Given a home directory with legacy managed and custom companion skills and default autoInstallCompanionSkill enabled, when VS Code extension activates, then skillbase-setup installs, managed legacy skills are removed, and custom skills remain on disk', async () => {
+  it('Given a clean home directory and default autoInstallCompanionSkill enabled, when VS Code extension activates, then skillbase-setup installs automatically on disk', async () => {
     // Arrange
     const root = await createTempDir('skillbase-vscode-auto-install-');
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
     await fs.mkdir(path.join(repoDir, '.agents', 'skills'), { recursive: true });
-    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'skillbase-explain'), {
-      recursive: true,
-    });
-    await fs.mkdir(path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph'), {
-      recursive: true,
-    });
-    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'skillbase-graph'), {
-      recursive: true,
-    });
-    await fs.writeFile(
-      path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md'),
-      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy\n',
-    );
-    await fs.writeFile(
-      path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph', 'SKILL.md'),
-      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled\n',
-    );
-    await fs.writeFile(
-      path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md'),
-      '---\nname: skillbase-graph\ndescription: Custom user skill\n---\nkeep me\n',
-    );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
     const watched = createRealWatchedVsCodeHost(repoDir, { config: {} });
@@ -461,24 +440,8 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     const setupPath = path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md');
-    const explainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
-    const disabledGraphDir = path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph');
-    const customGraphPath = path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md');
-
     const setupExists = await fs
       .access(setupPath)
-      .then(() => true)
-      .catch(() => false);
-    const explainExists = await fs
-      .access(explainDir)
-      .then(() => true)
-      .catch(() => false);
-    const disabledGraphExists = await fs
-      .access(disabledGraphDir)
-      .then(() => true)
-      .catch(() => false);
-    const customGraphExists = await fs
-      .access(customGraphPath)
       .then(() => true)
       .catch(() => false);
     const discoveredNames = ext.treeProvider.getSnapshot().skills.map((s) => s.name);
@@ -486,12 +449,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
 
     // Assert
     expect(setupExists).toBe(true);
-    expect(explainExists).toBe(false);
-    expect(disabledGraphExists).toBe(false);
-    expect(customGraphExists).toBe(true);
     expect(discoveredNames).toContain('skillbase-setup');
-    expect(discoveredNames).not.toContain('skillbase-explain');
-    expect(discoveredNames).toContain('skillbase-graph');
   });
 
   it('Given real skills and an empty skill set on disk, when toggling a native checkbox, dragging a skill onto the set, and refreshing an open Inspector WebviewPanel, then disk state and live panel HTML stay in sync', async () => {
@@ -893,7 +851,17 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
               {
                 id: 'ship',
                 title: 'Idea -> Ship',
-                steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+                category: 'Core Delivery',
+                userPrompt: 'Build a feature from idea to ship.',
+                tagline: 'Clarify first, then build with TDD.',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: ['tdd'],
+                    note: 'Clarify first.',
+                    prompt: '/grill-me clarify the feature',
+                  },
+                ],
               },
             ],
             sourceHash: mpHash,
@@ -963,7 +931,17 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
               {
                 id: 'ship',
                 title: 'Idea -> Ship Fast',
-                steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+                category: 'Core Delivery',
+                userPrompt: 'Build a feature fast with tests.',
+                tagline: 'Clarify first, then ship fast.',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: ['tdd'],
+                    note: 'Clarify first.',
+                    prompt: '/grill-me clarify fast',
+                  },
+                ],
               },
             ],
             sourceHash: mpHash,
@@ -984,9 +962,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
         skills: {
           'grill-me': {
             summary: 'Live explanation written on disk.',
-            produces: 'Decisions',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             examples: ['/grill-me'],
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-31T02:00:00.000Z',

@@ -207,7 +207,14 @@ function createSampleGraph(
         category: 'Delivery',
         userPrompt: 'Build a feature test-first.',
         tagline: 'Clarify then loop.',
-        steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Interview first.' }],
+        steps: [
+          {
+            node: 'grill-me',
+            invokes: ['tdd'],
+            note: 'Interview first.',
+            prompt: '/grill-me design the feature',
+          },
+        ],
       },
     ],
     sourceHash,
@@ -363,9 +370,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         skills: {
           'grill-me': {
             summary: 'Original interview summary.',
-            produces: 'Decisions',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             examples: ['/grill-me'],
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-30T00:00:00.000Z',
@@ -429,9 +436,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         skills: {
           'grill-me': {
             summary: 'Refreshed interview explanation summary.',
-            produces: 'Decisions',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             examples: ['/grill-me'],
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-31T02:00:00.000Z',
@@ -546,18 +553,18 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         skills: {
           'grill-me': {
             summary: 'Runs a structured interview.',
-            produces: 'Decisions',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             examples: ['/grill-me'],
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-30T00:00:00.000Z',
           },
           tdd: {
             summary: 'Drives red-green-refactor loops.',
-            produces: 'Tests',
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Testing',
-            externalWrites: ['none'],
             examples: ['/tdd'],
             contentHash: computeSkillContentHash(tddMd, null),
             updatedAt: '2026-12-30T00:00:00.000Z',
