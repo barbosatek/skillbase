@@ -753,7 +753,7 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     const notAutoInstalled = !(await fs.exists(
-      '/home/dev/.agents/skills/skillbase-explain/SKILL.md',
+      '/home/dev/.agents/skills/skillbase-setup/SKILL.md',
     ));
 
     const groups = await ext.treeProvider.getChildren();
@@ -786,37 +786,43 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(grillItem.tooltip).toContain('Runs a structured design interview.');
     expect(staleItem.description).toContain('stale');
     expect(staleItem.tooltip).toContain('Stale explanation');
-    expect(plainItem.tooltip).toContain('/skillbase-explain plain-one');
+    expect(plainItem.tooltip).toContain('/skillbase-setup plain-one');
 
     expect(fake.openedWebviews).toHaveLength(3);
     expect(fake.openedWebviews[0]?.html).toContain('Runs a structured design interview.');
     expect(fake.openedWebviews[1]?.html).toContain('data-tab="raw"');
+    expect(fake.openedWebviews[1]?.html).toContain('/skillbase-setup plain-one');
     expect(fake.openedWebviews[2]?.html).toContain('Matt Pocock');
+    expect(fake.openedWebviews[2]?.html).toContain('/skillbase-setup mattpocock/skills');
 
     expect(fake.openedPreviews).toHaveLength(1);
     expect(fake.openedPreviews[0]).toContain('grill-me/SKILL.md');
 
-    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-setup/SKILL.md')).toBe(true);
   });
 
-  it('Given default autoInstallCompanionSkill enabled, when extension activates, then companion skill installs automatically once, stays silent when up-to-date, and updates when outdated', async () => {
+  it('Given default autoInstallCompanionSkill enabled with legacy skills on disk, when extension activates, then skillbase-setup installs, managed legacy skills are removed, custom legacy skills stay intact, and outdated copies auto-update', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
         skills: { tdd: { source: 'mattpocock/skills' } },
       }),
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/home/dev/.agents/skills/skillbase-explain/SKILL.md':
+        '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy',
+      '/home/dev/.agents/skills/skillbase-graph/SKILL.md':
+        '---\nname: skillbase-graph\ndescription: Custom graph skill\n---\ncustom',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     // Empty config map -> uses defaultValue (true) for autoInstallCompanionSkill
     const fake = createFakeVsCodeHost(['/repo'], { config: {} });
 
-    // Act — 1. First activation installs companion skill automatically
+    // Act — 1. First activation installs skillbase-setup and removes managed legacy skillbase-explain
     const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    const installedCountAfterFirst = fake.infoMessages.filter((m) =>
+    const firstInstallMsg = fake.infoMessages.find((m) =>
       m.includes('Installed companion skill'),
-    ).length;
+    );
 
     // Command Palette viewNamespaceGuide via QuickPick
     fake.quickPickQueue.push('mattpocock/skills');
@@ -836,20 +842,34 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     const msgCountAfterSecond = fake.infoMessages.length;
     ext2.dispose();
 
-    // Act — 3. Outdated companion skill auto-updates on activation
+    // Act — 3. Outdated skillbase-setup auto-updates on activation
     await fs.writeFile(
-      '/home/dev/.agents/skills/skillbase-explain/SKILL.md',
-      '---\nname: skillbase-explain\nskillbase-companion-version: 0.5.0\n---\n',
+      '/home/dev/.agents/skills/skillbase-setup/SKILL.md',
+      '---\nname: skillbase-setup\nskillbase-companion-version: 0.5.0\n---\n',
     );
     const ext3 = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
     await new Promise((resolve) => setTimeout(resolve, 20));
     ext3.dispose();
 
+    // Act — 4. Up-to-date skillbase-setup + newly present managed legacy skill notifies on cleanup
+    await fs.writeFile(
+      '/home/dev/.agents/skills-disabled/skillbase-graph/SKILL.md',
+      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled',
+    );
+    const ext4 = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    ext4.dispose();
+
     // Assert
-    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain/SKILL.md')).toBe(true);
-    expect(installedCountAfterFirst).toBe(1);
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-setup/SKILL.md')).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain')).toBe(false);
+    expect(await fs.exists('/home/dev/.agents/skills/skillbase-graph/SKILL.md')).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills-disabled/skillbase-graph')).toBe(false);
+    expect(firstInstallMsg).toContain('skillbase-setup');
+    expect(firstInstallMsg).toContain('removed legacy skillbase-explain');
     expect(msgCountAfterSecond).toBe(msgCountBeforeSecond);
     expect(fake.infoMessages.some((m) => m.includes('Updated companion skill'))).toBe(true);
+    expect(fake.infoMessages.some((m) => m.includes('removed legacy skillbase-graph'))).toBe(true);
     expect(fake.openedWebviews).toHaveLength(1);
     expect(fake.openedWebviews[0]?.html).toContain('mattpocock/skills');
     expect(fake.infoMessages.some((m) => m.includes('already up-to-date'))).toBe(true);

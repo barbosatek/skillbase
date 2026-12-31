@@ -3,7 +3,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { computeSkillContentHash, NodeFileSystem, SkillBaseService } from '@skillbase/core';
+import {
+  computeNamespaceGraphHash,
+  computeSkillContentHash,
+  NodeFileSystem,
+  SkillBaseService,
+} from '@skillbase/core';
 import {
   activateSkillBaseExtension,
   type FileSystemWatcherHandle,
@@ -40,6 +45,9 @@ function createRealWatchedVsCodeHost(
   const quickPickQueue: Array<string | undefined> = [];
   const modalQueue: Array<string | undefined> = [];
   const panelHtmlById = new Map<string, string>();
+  const panelHtmlAssignCountById = new Map<string, number>();
+  const panelPostedMessagesById = new Map<string, unknown[]>();
+  const panelOnMessageById = new Map<string, (msg: unknown) => Promise<void> | void>();
   const checkboxListenersByView = new Map<
     string,
     Set<(changes: readonly { readonly node: unknown; readonly checked: boolean }[]) => void>
@@ -61,10 +69,13 @@ function createRealWatchedVsCodeHost(
       >();
       checkboxListenersByView.set(_viewId, listeners);
       if (options?.dragAndDrop !== undefined) {
-        dndByView.set(_viewId, options.dragAndDrop as unknown as {
-          handleDrag?: (sources: readonly unknown[]) => string | undefined;
-          handleDrop?: (target: unknown, payload: string) => Promise<void> | void;
-        });
+        dndByView.set(
+          _viewId,
+          options.dragAndDrop as unknown as {
+            handleDrag?: (sources: readonly unknown[]) => string | undefined;
+            handleDrop?: (target: unknown, payload: string) => Promise<void> | void;
+          },
+        );
       }
       return {
         setDescription: (desc) => {
@@ -85,11 +96,11 @@ function createRealWatchedVsCodeHost(
       };
     },
     registerFileDecorationProvider: () => ({ dispose: () => {} }),
-    getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
-    updateWorkspaceState: async <T,>(key: string, value: T) => {
+    getWorkspaceState: <T>(key: string) => workspaceState.get(key) as T | undefined,
+    updateWorkspaceState: async <T>(key: string, value: T) => {
       workspaceState.set(key, value);
     },
-    getConfiguration: <T,>(key: string, defaultValue: T) =>
+    getConfiguration: <T>(key: string, defaultValue: T) =>
       config.has(key) ? (config.get(key) as T) : defaultValue,
     registerCommand: (id, handler) => {
       commands.set(id, handler);
@@ -112,13 +123,9 @@ function createRealWatchedVsCodeHost(
       const listeners = new Set<() => void>();
       let nativeWatcher: FSWatcher | null = null;
       if (globPattern.includes('.agents/skills/**')) {
-        nativeWatcher = fsWatch(
-          path.join(workspaceRoot, '.agents'),
-          { recursive: true },
-          () => {
-            for (const fn of listeners) fn();
-          },
-        );
+        nativeWatcher = fsWatch(path.join(workspaceRoot, '.agents'), { recursive: true }, () => {
+          for (const fn of listeners) fn();
+        });
         activeFsWatchers.push(nativeWatcher);
       }
       return {
@@ -143,17 +150,27 @@ function createRealWatchedVsCodeHost(
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
-    openWebviewPanel: (panelId, _title, html) => {
+    openWebviewPanel: (panelId, _title, html, onMessage) => {
       panelHtmlById.set(panelId, html);
+      panelHtmlAssignCountById.set(panelId, 1);
+      panelPostedMessagesById.set(panelId, []);
+      panelOnMessageById.set(panelId, onMessage);
       return {
         update: (_nextTitle, nextHtml) => {
           panelHtmlById.set(panelId, nextHtml);
+          panelHtmlAssignCountById.set(panelId, (panelHtmlAssignCountById.get(panelId) ?? 0) + 1);
         },
         reveal: () => {},
-        postMessage: async () => {},
+        postMessage: async (msg) => {
+          const list = panelPostedMessagesById.get(panelId);
+          if (list !== undefined) {
+            list.push(msg);
+          }
+        },
         onDidDispose: () => ({ dispose: () => {} }),
         dispose: () => {
           panelHtmlById.delete(panelId);
+          panelOnMessageById.delete(panelId);
         },
       };
     },
@@ -185,6 +202,9 @@ function createRealWatchedVsCodeHost(
     quickPickQueue,
     modalQueue,
     panelHtmlById,
+    panelHtmlAssignCountById,
+    panelPostedMessagesById,
+    panelOnMessageById,
     checkboxListenersByView,
     dndByView,
     getViewDescription: () => viewDescription,
@@ -405,12 +425,33 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(refreshedSkill?.explanation?.summary).toBe('Runs a structured interview.');
   });
 
-  it('Given a clean home directory on disk and default autoInstallCompanionSkill enabled, when VS Code extension activates, then both companion skills install automatically on disk', async () => {
+  it('Given a home directory with legacy managed and custom companion skills and default autoInstallCompanionSkill enabled, when VS Code extension activates, then skillbase-setup installs, managed legacy skills are removed, and custom skills remain on disk', async () => {
     // Arrange
     const root = await createTempDir('skillbase-vscode-auto-install-');
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
     await fs.mkdir(path.join(repoDir, '.agents', 'skills'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'skillbase-explain'), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph'), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(homeDir, '.agents', 'skills', 'skillbase-graph'), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md'),
+      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy\n',
+    );
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph', 'SKILL.md'),
+      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled\n',
+    );
+    await fs.writeFile(
+      path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md'),
+      '---\nname: skillbase-graph\ndescription: Custom user skill\n---\nkeep me\n',
+    );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
     const watched = createRealWatchedVsCodeHost(repoDir, { config: {} });
@@ -419,23 +460,37 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    const explainPath = path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md');
-    const graphPath = path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md');
-    const explainExists = await fs
-      .access(explainPath)
+    const setupPath = path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md');
+    const explainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
+    const disabledGraphDir = path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-graph');
+    const customGraphPath = path.join(homeDir, '.agents', 'skills', 'skillbase-graph', 'SKILL.md');
+
+    const setupExists = await fs
+      .access(setupPath)
       .then(() => true)
       .catch(() => false);
-    const graphExists = await fs
-      .access(graphPath)
+    const explainExists = await fs
+      .access(explainDir)
+      .then(() => true)
+      .catch(() => false);
+    const disabledGraphExists = await fs
+      .access(disabledGraphDir)
+      .then(() => true)
+      .catch(() => false);
+    const customGraphExists = await fs
+      .access(customGraphPath)
       .then(() => true)
       .catch(() => false);
     const discoveredNames = ext.treeProvider.getSnapshot().skills.map((s) => s.name);
     ext.dispose();
 
     // Assert
-    expect(explainExists).toBe(true);
-    expect(graphExists).toBe(true);
-    expect(discoveredNames).toContain('skillbase-explain');
+    expect(setupExists).toBe(true);
+    expect(explainExists).toBe(false);
+    expect(disabledGraphExists).toBe(false);
+    expect(customGraphExists).toBe(true);
+    expect(discoveredNames).toContain('skillbase-setup');
+    expect(discoveredNames).not.toContain('skillbase-explain');
     expect(discoveredNames).toContain('skillbase-graph');
   });
 
@@ -496,5 +551,483 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(disabledOnDisk).toBe(true);
     expect(updatedHtml).toContain('disabled');
     expect(updatedHtml).toContain('#planning');
+  });
+
+  it('Given real skillbase-graphs.json on disk, when opening Namespace Guides across three namespaces, then smart default routes to Learn with journeys, Graph with empty journeys, and Skills with /skillbase-setup banner when no graph exists', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-learn-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const tddMd = '---\nname: tdd\n---\n# TDD\n';
+    const graphOnlyMd = '---\nname: map-skill\n---\n# Map Skill\n';
+    const plainMd = '---\nname: plain-skill\n---\n# Plain Skill\n';
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'map-skill'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'plain-skill'), { recursive: true });
+
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'), tddMd);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'map-skill', 'SKILL.md'),
+      graphOnlyMd,
+    );
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'plain-skill', 'SKILL.md'), plainMd);
+
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          'map-skill': { source: 'acme/graph-only' },
+          'plain-skill': { source: 'acme/no-graph' },
+        },
+      }),
+    );
+
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+      { name: 'tdd', contentHash: computeSkillContentHash(tddMd, null) },
+    ]);
+    const graphOnlyHash = computeNamespaceGraphHash([
+      { name: 'map-skill', contentHash: computeSkillContentHash(graphOnlyMd, null) },
+    ]);
+
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-graphs.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Spine + helpers',
+              summary: 'Structured delivery.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Plan before coding.'],
+            },
+            layers: [
+              { id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' },
+              { id: 'helpers', label: 'Helpers', band: 'bottom', color: '#e5c07b' },
+            ],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery interview' },
+              { id: 'tdd', layer: 'helpers', order: 0, role: 'Red-green loop' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'invokes',
+                label: 'tests behavior',
+                evidence: 'Verified on disk.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'ship-feature',
+                title: 'Idea -> Ship',
+                category: 'Delivery',
+                userPrompt: 'Ship a well-tested feature from an idea.',
+                tagline: 'Clarify first, then build with TDD.',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: ['tdd'],
+                    note: 'Interview and align on test seams.',
+                    prompt: '/grill-me billing checkout',
+                  },
+                ],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+          'acme/graph-only': {
+            namespace: 'acme/graph-only',
+            authorDisplayName: 'Acme Graph Only',
+            mentalModel: {
+              headline: 'Graph without journeys',
+              summary: 'Nodes only.',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#4ec9b0' }],
+            nodes: [{ id: 'map-skill', layer: 'spine', order: 0, role: 'Mapper' }],
+            edges: [],
+            journeys: [],
+            sourceHash: graphOnlyHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const graphOnlyGroup = groups.find((g) => g.kind === 'group' && g.label === 'acme/graph-only')!;
+    const noGraphGroup = groups.find((g) => g.kind === 'group' && g.label === 'acme/no-graph')!;
+
+    // Act
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(graphOnlyGroup);
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(noGraphGroup);
+
+    const learnHtml = watched.panelHtmlById.get('namespace:mattpocock/skills') ?? '';
+    const graphHtml = watched.panelHtmlById.get('namespace:acme/graph-only') ?? '';
+    const skillsHtml = watched.panelHtmlById.get('namespace:acme/no-graph') ?? '';
+
+    ext.dispose();
+
+    // Assert
+    expect(learnHtml).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"',
+    );
+    expect(learnHtml).toContain('Idea → Ship');
+    expect(learnHtml).toContain('Ship a well-tested feature from an idea.');
+
+    expect(graphHtml).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="graph"',
+    );
+
+    expect(skillsHtml).toContain(
+      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"',
+    );
+    expect(skillsHtml).toContain('/skillbase-setup acme/no-graph');
+  });
+
+  it('Given real workspace skills including a conflicted skill on disk, when toggling a normal skill from an open Namespace Guide Skills card and clicking a Conflict pill, then the normal skill moves to skills-disabled on disk while the Conflict pill opens Skill Inspector without modifying either directory', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-skills-dir-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const dupActiveMd = '---\nname: dup\n---\n# Dup Active Copy\n';
+    const dupDisabledMd = '---\nname: dup\n---\n# Dup Disabled Copy\n';
+
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'dup'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills-disabled', 'dup'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'), dupActiveMd);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      dupDisabledMd,
+    );
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+      { name: 'dup', contentHash: computeSkillContentHash(dupActiveMd, null) },
+    ]);
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-graphs.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Spine',
+              summary: 'Structured delivery.',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery -> Decisions' },
+              { id: 'dup', layer: 'spine', order: 1, role: 'Conflicted helper' },
+            ],
+            edges: [],
+            journeys: [],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+
+    const nsHtml = watched.panelHtmlById.get('namespace:mattpocock/skills') ?? '';
+    const nsOnMessage = watched.panelOnMessageById.get('namespace:mattpocock/skills');
+    const grillSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'grill-me')!;
+    const dupSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'dup')!;
+
+    // Act 1: Toggle grill-me via Namespace Guide Skills card status pill
+    await nsOnMessage?.({
+      type: 'toggleSkill',
+      scopeId: grillSkill.scopeId,
+      skillName: 'grill-me',
+    });
+
+    // Act 2: Click Conflict pill on dup -> opens Skill Inspector instead of toggling
+    await nsOnMessage?.({
+      type: 'openSkillInspector',
+      scopeId: dupSkill.scopeId,
+      skillName: 'dup',
+    });
+
+    const grillDisabledOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const grillActiveOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const dupActiveContent = await fs.readFile(
+      path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'),
+      'utf8',
+    );
+    const dupDisabledContent = await fs.readFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      'utf8',
+    );
+    const dupInspectorHtml = watched.panelHtmlById.get(`skill:${dupSkill.scopeId}:dup`) ?? '';
+
+    ext.dispose();
+
+    // Assert
+    expect(nsHtml).toContain(
+      `data-action="toggleSkill" data-scope-id="${grillSkill.scopeId}" data-skill-name="grill-me"`,
+    );
+    expect(nsHtml).toContain(
+      `class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="${dupSkill.scopeId}" data-skill-name="dup"`,
+    );
+    expect(grillDisabledOnDisk).toBe(true);
+    expect(grillActiveOnDisk).toBe(false);
+    expect(dupActiveContent).toBe(dupActiveMd);
+    expect(dupDisabledContent).toBe(dupDisabledMd);
+    expect(dupInspectorHtml).toContain('Active / Disabled Conflict');
+    expect(dupInspectorHtml).toContain('Conflicted helper');
+  });
+
+  it('Given an open Namespace Guide on real disk with WorkspaceWatcher active, when toggling a skill and then editing skillbase-graphs.json and skillbase-explanations.json on disk, then toggle sends incremental postMessage without replacing HTML while store edits trigger full live HTML refreshes', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-vscode-live-sync-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const tddMd = '---\nname: tdd\n---\n# TDD\n';
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
+    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'), tddMd);
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+        },
+      }),
+    );
+
+    const mpHash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+      { name: 'tdd', contentHash: computeSkillContentHash(tddMd, null) },
+    ]);
+    const graphsFile = path.join(repoDir, '.agents', 'skillbase-graphs.json');
+    await fs.writeFile(
+      graphsFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Initial Spine Headline',
+              summary: 'Structured delivery.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Clarify first.'],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' },
+              { id: 'tdd', layer: 'spine', order: 1, role: 'Red-green loop' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'invokes',
+                label: 'runs TDD',
+                evidence: 'Verified.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'ship',
+                title: 'Idea -> Ship',
+                steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-30T00:00:00.000Z',
+          },
+        },
+      }),
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+    const watched = createRealWatchedVsCodeHost(repoDir);
+    const ext = activateSkillBaseExtension(watched.host, service, { debounceMs: 50 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const nsPanelId = 'namespace:mattpocock/skills';
+    await watched.commands.get('skillbase.viewNamespaceGuide')?.(mpGroup);
+    expect(watched.panelHtmlAssignCountById.get(nsPanelId)).toBe(1);
+
+    // Act 1: Toggle grill-me via sidebar checkbox -> real disk move + debounced watcher still must NOT replace HTML
+    const children = await ext.treeProvider.getChildren(mpGroup);
+    const grillNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
+    for (const listener of watched.checkboxListenersByView.get('skillbase.skillsView') ?? []) {
+      await listener([{ node: grillNode, checked: false }]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const grillDisabledOnDisk = await fs
+      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const assignCountAfterToggle = watched.panelHtmlAssignCountById.get(nsPanelId);
+    const postedAfterToggle = [...(watched.panelPostedMessagesById.get(nsPanelId) ?? [])];
+
+    // Act 2: Modify skillbase-graphs.json on real disk -> WorkspaceWatcher triggers full HTML re-render
+    await fs.writeFile(
+      graphsFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: 'Matt Pocock',
+            mentalModel: {
+              headline: 'Watched Updated Graph Headline',
+              summary: 'Updated by /skillbase-setup on disk.',
+              routerSkill: 'grill-me',
+              setupSkill: null,
+              principles: ['Clarify first.'],
+            },
+            layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+            nodes: [
+              { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery' },
+              { id: 'tdd', layer: 'spine', order: 1, role: 'Red-green loop' },
+            ],
+            edges: [
+              {
+                from: 'grill-me',
+                to: 'tdd',
+                kind: 'invokes',
+                label: 'runs TDD',
+                evidence: 'Verified.',
+              },
+            ],
+            journeys: [
+              {
+                id: 'ship',
+                title: 'Idea -> Ship Fast',
+                steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+              },
+            ],
+            sourceHash: mpHash,
+            updatedAt: '2026-12-31T01:00:00.000Z',
+          },
+        },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const assignCountAfterGraphEdit = watched.panelHtmlAssignCountById.get(nsPanelId);
+    const htmlAfterGraphEdit = watched.panelHtmlById.get(nsPanelId) ?? '';
+
+    // Act 3: Write skillbase-explanations.json on real disk -> WorkspaceWatcher triggers full HTML re-render
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skillbase-explanations.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Live explanation written on disk.',
+            produces: 'Decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            examples: ['/grill-me'],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-31T02:00:00.000Z',
+          },
+        },
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['1. /grill-me'],
+            updatedAt: '2026-12-31T02:00:00.000Z',
+          },
+        },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const assignCountAfterExplanationsEdit = watched.panelHtmlAssignCountById.get(nsPanelId);
+    const htmlAfterExplanationsEdit = watched.panelHtmlById.get(nsPanelId) ?? '';
+
+    ext.dispose();
+
+    // Assert
+    expect(grillDisabledOnDisk).toBe(true);
+    expect(assignCountAfterToggle).toBe(1);
+    expect(postedAfterToggle.length).toBeGreaterThanOrEqual(1);
+    expect(postedAfterToggle[0]).toEqual({
+      type: 'skillsStatusUpdated',
+      namespace: 'mattpocock/skills',
+      enabledCount: 1,
+      totalCount: 2,
+      skills: expect.arrayContaining([
+        expect.objectContaining({ name: 'grill-me', status: 'disabled' }),
+        expect.objectContaining({ name: 'tdd', status: 'enabled' }),
+      ]),
+    });
+
+    expect(assignCountAfterGraphEdit).toBe(2);
+    expect(htmlAfterGraphEdit).toContain('Watched Updated Graph Headline');
+    expect(htmlAfterGraphEdit).toContain('Idea → Ship Fast');
+
+    expect(assignCountAfterExplanationsEdit).toBe(3);
+    expect(htmlAfterExplanationsEdit).toContain('Live explanation written on disk.');
   });
 });

@@ -100,7 +100,7 @@
       <nav class="tabs" aria-label="Proposal Switcher">
         <button class="tab-btn active" data-view="overview">Overview</button>
         <button class="tab-btn" data-view="a">★ Proposal A: Enhanced Native Workbench</button>
-        <button class="tab-btn" data-view="graph">★ Mental-Model Skill Graph</button>
+        <button class="tab-btn" data-view="ext-v2">★ Extension v2: Unified [ Learn | Graph | Skills ]</button>
         <button class="tab-btn" data-view="d">Proposal D: Hybrid Studio (Long-Term)</button>
         <a id="open-standalone" class="open-link hidden" href="#" target="_blank" rel="noopener">Open Standalone ↗</a>
       </nav>
@@ -136,19 +136,19 @@
 
           <article class="card featured">
             <div class="card-header">
-              <h2>★ Mental-Model Skill Graph</h2>
-              <span class="pill current">Shipped</span>
+              <h2>★ Extension v2: Unified [ Learn | Graph | Skills ]</h2>
+              <span class="pill current">Active Reference</span>
             </div>
-            <p>Reusable zero-CDN interactive SVG graph rendered inside the Namespace Guide from <code>skillbase-graphs.json</code>.</p>
+            <p>Unified VS Code <strong>Namespace Guide</strong> (<code>[ Learn | Graph | Skills ]</code>) and aligned <strong>Skill Inspector</strong> powered by <code>/skillbase-setup</code>.</p>
             <ul>
-              <li><strong>Focus Reflow:</strong> Unrelated skills fade to 0 opacity while connected skills glide into a zero-overlap constellation</li>
-              <li><strong>Auto-Fit Camera:</strong> Smoothly pans and zooms to maximize canvas real estate beside the Pivot Inspector drawer</li>
-              <li><strong>5 Typed Relations:</strong> <code>flows-into</code>, <code>invokes</code>, <code>detour</code>, <code>requires</code>, and <code>alternative-to</code> with animated pulses</li>
-              <li><strong>Playable Walkthroughs:</strong> Step-by-step journeys with <code>1-Hop</code> / <code>Full Chain</code> tracing and Mermaid export</li>
+              <li><strong>Learn View:</strong> Compact Task Picker, Narrative Coach, and progressive 2-tier S-curve SVG constellation with helper popovers and interactive detours</li>
+              <li><strong>Graph View:</strong> Focus Reflow 5-band semantic map, <code>1-Hop</code> / <code>Full Chain</code> tracing, Pivot Inspector drawer, and Mermaid export</li>
+              <li><strong>Skills Directory:</strong> Scannable grouped cards, instant search, invocation filters, collapsible Suggested Workflow, and inline status toggles</li>
+              <li><strong>Live State Sync:</strong> Persists position via <code>vscode.setState()</code> and updates skill status incrementally via <code>postMessage</code></li>
             </ul>
             <div class="card-actions">
-              <button class="btn-primary" data-launch="graph">Preview Skill Graph</button>
-              <a class="btn-secondary" href="./skill-graph/index.html" target="_blank">Open Tab ↗</a>
+              <button class="btn-primary" data-launch="ext-v2">Preview Extension v2</button>
+              <a class="btn-secondary" href="./extension-v2/index.html" target="_blank">Open Tab ↗</a>
             </div>
           </article>
 
@@ -180,7 +180,7 @@
     (function () {
       const SOURCES = {
         a: "./proposal-a-native-inspector/index.html",
-        graph: "./skill-graph/index.html",
+        "ext-v2": "./extension-v2/index.html",
         d: "./proposal-d-hybrid-studio/index.html",
       };
       const overviewEl = document.getElementById("overview");

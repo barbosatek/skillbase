@@ -2,7 +2,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { computeSkillContentHash, NodeFileSystem, SkillBaseService } from '@skillbase/core';
+import {
+  computeSkillContentHash,
+  NodeFileSystem,
+  SETUP_COMPANION_SKILL_NAME,
+  SETUP_COMPANION_SKILL_VERSION,
+  SkillBaseService,
+} from '@skillbase/core';
 
 const tempDirs: string[] = [];
 
@@ -43,7 +49,7 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
     // Act — 1. Install companion skill globally
     const installRes = await service.installCompanionSkill();
     const companionExists = await fs
-      .access(path.join(homeDir, '.agents', 'skills', 'skillbase-explain', 'SKILL.md'))
+      .access(path.join(homeDir, '.agents', 'skills', SETUP_COMPANION_SKILL_NAME, 'SKILL.md'))
       .then(() => true)
       .catch(() => false);
 
@@ -114,5 +120,77 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
       expect(grill?.explanationStatus).toBe('stale');
     }
     expect(Object.keys(storeAfterDelete.skills)).toEqual(['alpha-skill']);
+  });
+
+  it('Given real legacy managed and custom skills plus a disabled skillbase-setup copy on disk, when installAllCompanionSkills runs, then skillbase-setup updates in place without conflict and only SkillBase-managed legacy folders are removed', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-setup-migrate-int-');
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+
+    const disabledSetupDir = path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-setup');
+    const managedExplainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
+    const managedDisabledGraphDir = path.join(
+      homeDir,
+      '.agents',
+      'skills-disabled',
+      'skillbase-graph',
+    );
+    const customGraphDir = path.join(homeDir, '.agents', 'skills', 'skillbase-graph');
+
+    await fs.mkdir(disabledSetupDir, { recursive: true });
+    await fs.mkdir(managedExplainDir, { recursive: true });
+    await fs.mkdir(managedDisabledGraphDir, { recursive: true });
+    await fs.mkdir(customGraphDir, { recursive: true });
+
+    await fs.writeFile(
+      path.join(disabledSetupDir, 'SKILL.md'),
+      '---\nname: skillbase-setup\nskillbase-companion-version: 0.1.0\n---\nold\n',
+    );
+    await fs.writeFile(
+      path.join(managedExplainDir, 'SKILL.md'),
+      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy explain\n',
+    );
+    await fs.writeFile(
+      path.join(managedDisabledGraphDir, 'SKILL.md'),
+      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled graph\n',
+    );
+    await fs.writeFile(
+      path.join(customGraphDir, 'SKILL.md'),
+      '---\nname: skillbase-graph\ndescription: User-authored graph skill\n---\nCustom instructions\n',
+    );
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
+
+    // Act
+    const results = await service.installAllCompanionSkills();
+
+    const activeSetupExists = await fs
+      .access(path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md'))
+      .then(() => true)
+      .catch(() => false);
+    const disabledSetupContent = await fs.readFile(path.join(disabledSetupDir, 'SKILL.md'), 'utf8');
+    const managedExplainExists = await fs
+      .access(managedExplainDir)
+      .then(() => true)
+      .catch(() => false);
+    const managedDisabledGraphExists = await fs
+      .access(managedDisabledGraphDir)
+      .then(() => true)
+      .catch(() => false);
+    const customGraphContent = await fs.readFile(path.join(customGraphDir, 'SKILL.md'), 'utf8');
+
+    // Assert
+    expect(results).toHaveLength(1);
+    expect(results[0]?.action).toBe('updated');
+    expect(results[0]?.status.name).toBe(SETUP_COMPANION_SKILL_NAME);
+    expect(results[0]?.removedLegacySkills).toEqual(['skillbase-explain', 'skillbase-graph']);
+    expect(activeSetupExists).toBe(false);
+    expect(disabledSetupContent).toContain(
+      `skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`,
+    );
+    expect(managedExplainExists).toBe(false);
+    expect(managedDisabledGraphExists).toBe(false);
+    expect(customGraphContent).toContain('Custom instructions');
   });
 });

@@ -49,7 +49,7 @@ Commands:
   set create|add|remove|delete|list        Manage custom skill sets
   scope list|add|remove                    List or manage custom scopes
   gitignore [--local]                      Ignore disabled directory in .gitignore or .git/info/exclude
-  setup-skill                              Install or update bundled companion skills (explain + graph)
+  setup-skill                              Install or update bundled skillbase-setup companion skill
   explain <skill|namespace>                Show stored skill explanation or namespace guide
   explain --status                         List fresh, stale, and missing explanations
   explain --validate                       Validate and sort skillbase-explanations.json files
@@ -265,6 +265,22 @@ function summarizeCompanionActions(
     return 'updated';
   }
   return 'up-to-date';
+}
+
+function collectRemovedLegacySkills(
+  results: readonly CompanionSkillInstallResult[],
+): readonly string[] {
+  return [...new Set(results.flatMap((r) => r.removedLegacySkills ?? []))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+function formatLegacyCleanupLine(removedLegacySkills: readonly string[]): string | null {
+  if (removedLegacySkills.length === 0) {
+    return null;
+  }
+  const noun = removedLegacySkills.length === 1 ? 'skill' : 'skills';
+  return `Removed legacy companion ${noun}: ${removedLegacySkills.join(', ')}.`;
 }
 
 function formatCompanionInstallLine(result: CompanionSkillInstallResult): string {
@@ -772,6 +788,7 @@ export async function runCli(
 
   if (command === 'setup-skill') {
     const results = await service.installAllCompanionSkills();
+    const removedLegacySkills = collectRemovedLegacySkills(results);
     if (asJson) {
       io.stdout(
         `${JSON.stringify(
@@ -779,13 +796,19 @@ export async function runCli(
             action: summarizeCompanionActions(results),
             status: results[0]?.status,
             skills: results,
+            removedLegacySkills,
           },
           null,
           2,
         )}\n`,
       );
     } else {
-      io.stdout(`${results.map(formatCompanionInstallLine).join('\n')}\n`);
+      const lines = results.map(formatCompanionInstallLine);
+      const cleanupLine = formatLegacyCleanupLine(removedLegacySkills);
+      if (cleanupLine !== null) {
+        lines.push(cleanupLine);
+      }
+      io.stdout(`${lines.join('\n')}\n`);
     }
     return 0;
   }
@@ -847,7 +870,7 @@ export async function runCli(
     if (flags.mermaid === true) {
       if (graphResult.value.graph === null) {
         io.stderr(
-          `No skill graph stored for "${graphResult.value.namespace}". Run "/skillbase-graph ${graphResult.value.namespace}" first.\n`,
+          `No skill graph stored for "${graphResult.value.namespace}". Run "/skillbase-setup ${graphResult.value.namespace}" first.\n`,
         );
         return 1;
       }

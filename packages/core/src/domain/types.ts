@@ -141,11 +141,15 @@ export interface SkillGraphJourneyStep {
   readonly node: string;
   readonly invokes: readonly string[];
   readonly note: string;
+  readonly prompt?: string;
 }
 
 export interface SkillGraphJourney {
   readonly id: string;
   readonly title: string;
+  readonly category?: string;
+  readonly userPrompt?: string;
+  readonly tagline?: string;
   readonly steps: readonly SkillGraphJourneyStep[];
 }
 
@@ -217,6 +221,7 @@ export interface CompanionSkillStatus {
 export interface CompanionSkillInstallResult {
   readonly action: 'installed' | 'updated' | 'up-to-date';
   readonly status: CompanionSkillStatus;
+  readonly removedLegacySkills?: readonly string[];
 }
 
 export interface ExplanationStatusEntry {

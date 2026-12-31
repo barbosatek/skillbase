@@ -283,9 +283,7 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
         reveal: () => {
           panel.reveal(vscode.ViewColumn.Active, false);
         },
-        postMessage: async (message) => {
-          await panel.webview.postMessage(message);
-        },
+        postMessage: async (message) => panel.webview.postMessage(message),
         onDidDispose: (listener) => panel.onDidDispose(listener),
         dispose: () => {
           msgSub.dispose();

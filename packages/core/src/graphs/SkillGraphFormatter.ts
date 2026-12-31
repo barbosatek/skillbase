@@ -4,6 +4,14 @@ function sanitizeMermaidId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_]/g, '_');
 }
 
+function nonEmptyText(value: string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export function formatSkillGraphMermaid(graph: NamespaceSkillGraph): string {
   const lines: string[] = ['flowchart LR'];
 
@@ -24,8 +32,7 @@ export function formatSkillGraphMermaid(graph: NamespaceSkillGraph): string {
   }
 
   for (const edge of graph.edges) {
-    const arrow =
-      edge.kind === 'invokes' ? '==>' : edge.kind === 'flows-into' ? '-->' : '-.->';
+    const arrow = edge.kind === 'invokes' ? '==>' : edge.kind === 'flows-into' ? '-->' : '-.->';
     const safeEdgeLabel = edge.label.replace(/"/g, "'");
     lines.push(
       `  ${sanitizeMermaidId(edge.from)} ${arrow}|"${edge.kind}: ${safeEdgeLabel}"| ${sanitizeMermaidId(edge.to)}`,
@@ -47,7 +54,7 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
   if (status === 'missing' || graph === null) {
     lines.push('');
     lines.push(
-      `> No SkillBase graph is stored for this namespace yet. Run \`/skillbase-graph ${namespace}\` in your agent harness to generate one.`,
+      `> No SkillBase graph is stored for this namespace yet. Run \`/skillbase-setup ${namespace}\` in your agent harness to generate one.`,
     );
     return `${lines.join('\n')}\n`;
   }
@@ -55,7 +62,7 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
   if (status === 'stale') {
     lines.push('');
     lines.push(
-      `> **Stale graph:** One or more skills in \`${namespace}\` changed since this graph was generated. Run \`/skillbase-graph ${namespace}\` to refresh.`,
+      `> **Stale graph:** One or more skills in \`${namespace}\` changed since this graph was generated. Run \`/skillbase-setup ${namespace}\` to refresh.`,
     );
   }
 
@@ -90,12 +97,28 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
     for (const journey of graph.journeys) {
       lines.push('');
       lines.push(`### ${journey.title}`);
+      const category = nonEmptyText(journey.category);
+      if (category !== null) {
+        lines.push(`**Category:** ${category}`);
+      }
+      const tagline = nonEmptyText(journey.tagline);
+      if (tagline !== null) {
+        lines.push(`*${tagline}*`);
+      }
+      const userPrompt = nonEmptyText(journey.userPrompt);
+      if (userPrompt !== null) {
+        lines.push(`> "${userPrompt}"`);
+      }
       journey.steps.forEach((step, idx) => {
         const invokesText =
           step.invokes.length > 0
             ? ` *(invokes ${step.invokes.map((s) => `\`/${s}\``).join(', ')})*`
             : '';
         lines.push(`${idx + 1}. **\`/${step.node}\`**${invokesText} — ${step.note}`);
+        const prompt = nonEmptyText(step.prompt);
+        if (prompt !== null) {
+          lines.push(`   - **Prompt:** \`${prompt}\``);
+        }
       });
     }
   }

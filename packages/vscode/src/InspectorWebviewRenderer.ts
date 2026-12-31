@@ -5,15 +5,30 @@ import type {
   Skill,
 } from '@skillbase/core';
 import {
+  LEARN_FLOW_STYLES,
+  renderLearnFlowScript,
+  renderLearnFlowSection,
+  resolveDefaultNamespaceSegment,
+} from './LearnFlowWebviewRenderer.js';
+import {
   renderSkillGraphScript,
   renderSkillGraphSection,
   SKILL_GRAPH_STYLES,
 } from './SkillGraphWebviewRenderer.js';
+import {
+  renderSkillsDirectoryScript,
+  renderSkillsDirectorySection,
+  SKILLS_DIRECTORY_STYLES,
+} from './SkillsDirectoryWebviewRenderer.js';
+import { escapeHtml, formatArrows, serializeSafeInlineJson } from './WebviewHtmlUtils.js';
+
+export { escapeHtml } from './WebviewHtmlUtils.js';
 
 export interface SkillInspectorRenderContext {
   readonly skill: Skill;
   readonly rawMarkdown: string;
   readonly shadowsLowerScopes: readonly Skill[];
+  readonly role?: string | null;
   readonly nonce: string;
 }
 
@@ -23,15 +38,6 @@ export interface NamespaceGuideRenderContext {
   readonly allSkills: readonly Skill[];
   readonly invocationFilter: InvocationFilter;
   readonly nonce: string;
-}
-
-export function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function escapeRegex(text: string): string {
@@ -69,107 +75,273 @@ export function linkifyWorkflowStep(
   });
 }
 
+function formatExamplePromptHtml(example: string): string {
+  const spaceIdx = example.indexOf(' ');
+  if (spaceIdx === -1) {
+    return `<span class="lw-prompt-slash">${escapeHtml(example)}</span>`;
+  }
+  return `<span class="lw-prompt-slash">${escapeHtml(example.slice(0, spaceIdx))}</span>${escapeHtml(example.slice(spaceIdx))}`;
+}
+
 const SHARED_STYLES = `
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  padding: 20px 24px 36px;
+  padding: 22px 26px 44px;
   font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-size: var(--vscode-font-size, 13px);
-  color: var(--vscode-editor-foreground, #cccccc);
-  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--lw-ink, var(--vscode-editor-foreground, #cccccc));
+  background: var(--lw-bg, var(--vscode-editor-background, #1e1e1e));
   line-height: 1.55;
 }
-.header {
+.meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 550;
+  background: var(--lw-surface-muted, var(--vscode-badge-background, #3a3d41));
+  color: var(--lw-ink-secondary, var(--vscode-badge-foreground, #ffffff));
+  border: 1px solid var(--lw-border, transparent);
+}
+.pill-link {
+  cursor: pointer;
+  color: var(--lw-accent, #52a9ff);
+  border-color: var(--lw-accent-ring, rgba(82, 169, 255, 0.42));
+  background: var(--lw-accent-soft, rgba(82, 169, 255, 0.18));
+}
+.pill-link:hover { filter: brightness(1.1); }
+.pill-warn {
+  background: var(--lw-helper-soft, rgba(245, 185, 81, 0.15));
+  border-color: var(--lw-helper-border, rgba(245, 185, 81, 0.45));
+  color: var(--lw-helper, var(--vscode-editorWarning-foreground, #cca700));
+}
+.pill-danger {
+  background: var(--sk-err-tint, rgba(241, 76, 76, 0.14));
+  border-color: var(--sk-err-border, var(--vscode-errorForeground, #f14c4c));
+  color: var(--sk-err, var(--vscode-errorForeground, #f14c4c));
+}
+.pill-ok {
+  background: var(--sk-ok-tint, rgba(78, 201, 176, 0.14));
+  border-color: var(--sk-ok-border, rgba(78, 201, 176, 0.34));
+  color: var(--sk-ok, #4ec9b0);
+}
+.actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+button {
+  font-family: inherit; font-size: 12px; font-weight: 550; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--lw-border, var(--vscode-button-border, transparent));
+  background: var(--lw-control-btn-bg, var(--vscode-button-secondaryBackground, #3a3d41));
+  color: var(--lw-ink, var(--vscode-button-secondaryForeground, #ffffff));
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+button:hover {
+  border-color: var(--lw-border-strong, var(--vscode-panel-border, #45494e));
+  background: var(--lw-surface-muted, var(--vscode-button-secondaryHoverBackground, #45494e));
+}
+button.primary {
+  background: var(--lw-accent, var(--vscode-button-background, #0e639c));
+  border-color: transparent;
+  color: #ffffff;
+}
+button.primary:hover {
+  background: var(--lw-accent-hover, var(--vscode-button-hoverBackground, #1177bb));
+  color: #ffffff;
+}
+button.danger {
+  background: var(--sk-err-tint, rgba(241, 76, 76, 0.14));
+  border-color: var(--sk-err-border, var(--vscode-errorForeground, #f14c4c));
+  color: var(--sk-err, var(--vscode-errorForeground, #f14c4c));
+}
+button.danger:hover {
+  background: rgba(241, 76, 76, 0.24);
+}
+.banner {
+  padding: 11px 14px; border-radius: 12px;
+  border: 1px solid var(--lw-border, var(--vscode-panel-border, #3c3c3c));
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12.5px;
+}
+.banner-conflict {
+  border-color: var(--sk-err, var(--vscode-errorForeground, #f14c4c));
+  background: var(--sk-err-tint, rgba(241, 76, 76, 0.14));
+}
+.banner-warn {
+  border-color: var(--lw-helper-border, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--lw-helper-soft, rgba(245, 185, 81, 0.15));
+}
+.banner-info {
+  border-color: var(--lw-accent-ring, var(--vscode-textLink-foreground, #3794ff));
+  background: var(--lw-accent-soft, rgba(82, 169, 255, 0.18));
+}
+.code-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 10px;
+  background: var(--lw-surface-muted, var(--vscode-textCodeBlock-background, #252526));
+  border: 1px solid var(--lw-border, transparent);
+  font-family: var(--lw-font-mono, var(--vscode-editor-font-family, monospace)); font-size: 12px;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.dot-enabled { background: var(--sk-ok, #4ec9b0); }
+.dot-disabled { background: var(--lw-ink-muted, #858585); }
+.dot-conflict { background: var(--sk-err, #f14c4c); }
+`;
+
+const SKILL_INSPECTOR_STYLES = `
+body.ins-body {
+  background: var(--lw-bg);
+  color: var(--lw-ink);
+  font-family: var(--lw-font-ui);
+}
+.ins-shell {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ins-header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
   padding-bottom: 14px;
-  border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border-bottom: 1px solid var(--lw-border);
 }
-h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
-h2 { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
-.meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.pill {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 8px; border-radius: 999px; font-size: 11px;
-  background: var(--vscode-badge-background, #3a3d41);
-  color: var(--vscode-badge-foreground, #ffffff);
-  border: 1px solid transparent;
+.ins-header h1 {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-family: var(--lw-font-mono);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--lw-ink);
+  line-height: 1.2;
 }
-.pill-link { cursor: pointer; }
-.pill-link:hover { filter: brightness(1.12); }
-.pill-warn { background: rgba(204, 167, 0, 0.2); border-color: var(--vscode-editorWarning-foreground, #cca700); color: var(--vscode-editor-foreground, #cccccc); }
-.pill-danger { background: rgba(241, 76, 76, 0.2); border-color: var(--vscode-errorForeground, #f14c4c); color: var(--vscode-editor-foreground, #cccccc); }
-.pill-ok { background: rgba(78, 201, 176, 0.18); border-color: #4ec9b0; color: var(--vscode-editor-foreground, #cccccc); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
-button {
-  font-family: inherit; font-size: 12px; padding: 5px 11px; border-radius: 3px; cursor: pointer;
-  border: 1px solid var(--vscode-button-border, transparent);
-  background: var(--vscode-button-secondaryBackground, #3a3d41);
-  color: var(--vscode-button-secondaryForeground, #ffffff);
+.ins-role {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--lw-ink-secondary);
+  font-weight: 500;
 }
-button:hover { background: var(--vscode-button-secondaryHoverBackground, #45494e); }
-button.primary { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #ffffff); }
-button.primary:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
-button.danger { background: rgba(241, 76, 76, 0.16); border-color: var(--vscode-errorForeground, #f14c4c); color: var(--vscode-editor-foreground, #ffffff); }
-.banner {
-  margin-top: 14px; padding: 10px 12px; border-radius: 4px;
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+.seg-control .tab-btn {
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--lw-ink-secondary);
+  cursor: pointer;
+  transition: background 0.16s var(--lw-ease), color 0.16s var(--lw-ease);
 }
-.banner-conflict { border-color: var(--vscode-errorForeground, #f14c4c); background: rgba(241, 76, 76, 0.12); }
-.banner-warn { border-color: var(--vscode-editorWarning-foreground, #cca700); background: rgba(204, 167, 0, 0.12); }
-.banner-info { border-color: var(--vscode-textLink-foreground, #3794ff); background: rgba(55, 148, 255, 0.1); }
-.tabs { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c); }
-.tab-btn {
-  background: transparent; border: none; border-bottom: 2px solid transparent;
-  border-radius: 0; padding: 6px 12px; color: var(--vscode-descriptionForeground, #969696);
+.seg-control .tab-btn:hover {
+  color: var(--lw-ink);
+  background: transparent;
 }
-.tab-btn.active { border-bottom-color: var(--vscode-focusBorder, #007acc); color: var(--vscode-editor-foreground, #ffffff); font-weight: 600; }
+.seg-control .tab-btn.active {
+  background: var(--lw-control-btn-bg);
+  color: var(--lw-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 .tab-panel.hidden { display: none; }
-.summary { font-size: 14px; margin: 14px 0; }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 12px 0; }
+.ins-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--lw-surface);
+  border: 1px solid var(--lw-border);
+  box-shadow: var(--lw-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ins-card h2 {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--lw-ink-muted);
+}
+.ins-card .summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.54;
+  color: var(--lw-ink);
+}
+.ins-card ul, .ins-card ol {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--lw-ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
 .fact-card {
-  padding: 10px 12px; border-radius: 4px;
-  background: var(--vscode-sideBar-background, #252526);
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--lw-surface);
+  border: 1px solid var(--lw-border);
+  box-shadow: var(--lw-shadow-sm);
 }
-.fact-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vscode-descriptionForeground, #969696); margin-bottom: 4px; }
-.code-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin: 6px 0; border-radius: 4px; background: var(--vscode-textCodeBlock-background, #252526); font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; }
+.fact-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lw-ink-muted);
+  margin-bottom: 5px;
+}
+.fact-value {
+  font-size: 12.5px;
+  color: var(--lw-ink-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ins-example-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ins-example-row .lw-example-code {
+  flex: 1;
+  min-width: 0;
+}
 pre.raw-md {
-  margin: 14px 0 0; padding: 14px; border-radius: 4px; overflow-x: auto;
-  background: var(--vscode-textCodeBlock-background, #252526);
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
-  font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; white-space: pre-wrap;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  overflow-x: auto;
+  background: var(--lw-surface);
+  border: 1px solid var(--lw-border);
+  box-shadow: var(--lw-shadow-sm);
+  font-family: var(--lw-font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--lw-ink);
+  white-space: pre-wrap;
 }
-.workflow-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
-.workflow-item { padding: 8px 10px; border-radius: 4px; background: var(--vscode-sideBar-background, #252526); border: 1px solid var(--vscode-panel-border, #3c3c3c); }
-.workflow-chip {
-  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; margin: 0 2px;
-  border-radius: 4px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px;
-}
-.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.dot-enabled { background: #4ec9b0; }
-.dot-disabled { background: #858585; }
-.dot-conflict { background: #f14c4c; }
-.filter-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
-.filter-pill.active { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #ffffff); }
-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c); vertical-align: top; }
-th { font-size: 11px; text-transform: uppercase; color: var(--vscode-descriptionForeground, #969696); }
-.skill-row.hidden { display: none; }
-.legend { font-size: 11px; color: var(--vscode-descriptionForeground, #969696); display: flex; gap: 10px; align-items: center; }
 `;
 
 export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): string {
-  const { skill, rawMarkdown, shadowsLowerScopes, nonce } = ctx;
+  const { skill, rawMarkdown, shadowsLowerScopes, role, nonce } = ctx;
   const nsLabel = skill.namespace ?? 'unassigned';
   const defaultToRaw = skill.explanation === null;
-  const explainCmd = `/skillbase-explain ${skill.name}`;
+  const explainCmd = `/skillbase-setup ${skill.name}`;
+  const stateKey = `${skill.scopeId}:${skill.name}`;
 
   const conflictBanner =
     skill.status === 'conflict'
@@ -223,50 +395,63 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
 
   const explanationSection =
     exp === null
-      ? `<p class="summary">${escapeHtml(skill.description ?? 'No explanation stored yet. Switch to Raw SKILL.md to inspect the skill instructions directly.')}</p>`
-      : `<p class="summary">${escapeHtml(exp.summary)}</p>
-        ${
-          exp.whenToUse.length > 0
-            ? `<h2>${skill.invocationMode === 'model-only' ? 'When the Agent Triggers This' : 'When to Use'}</h2><ul>${exp.whenToUse.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
-            : ''
-        }
-        ${
-          exp.howItWorks.length > 0
-            ? `<h2>How It Works</h2><ol>${exp.howItWorks.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`
-            : ''
-        }
-        <div class="facts">
+      ? `<div class="ins-card">
+          <p class="summary">${escapeHtml(skill.description ?? 'No explanation stored yet. Switch to Raw SKILL.md to inspect the skill instructions directly.')}</p>
+        </div>`
+      : `<div class="ins-card">
+          <p class="summary">${escapeHtml(exp.summary)}</p>
+          ${
+            exp.whenToUse.length > 0
+              ? `<div><h2>${skill.invocationMode === 'model-only' ? 'When the Agent Triggers This' : 'When to Use'}</h2><ul>${exp.whenToUse.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`
+              : ''
+          }
+          ${
+            exp.howItWorks.length > 0
+              ? `<div><h2>How It Works</h2><ol>${exp.howItWorks.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol></div>`
+              : ''
+          }
+        </div>
+        <div class="facts-grid">
           <div class="fact-card">
             <div class="fact-label">Produces</div>
-            <div>${escapeHtml(exp.produces ?? 'None specified')}</div>
+            <div class="fact-value">${escapeHtml(exp.produces ?? 'None specified')}</div>
           </div>
           <div class="fact-card">
             <div class="fact-label">Task Group</div>
-            <div>${escapeHtml(exp.taskGroup ?? 'Uncategorized')}</div>
+            <div class="fact-value">${escapeHtml(exp.taskGroup ?? 'Uncategorized')}</div>
           </div>
           <div class="fact-card">
             <div class="fact-label">External Writes</div>
-            <div>${isReadOnly ? '<span class="pill pill-ok">Read-only (none)</span>' : exp.externalWrites.map((w) => `<span class="pill pill-warn">${escapeHtml(w)}</span>`).join(' ')}</div>
+            <div class="fact-value">${isReadOnly ? '<span class="pill pill-ok">Read-only (none)</span>' : exp.externalWrites.map((w) => `<span class="pill pill-warn">${escapeHtml(w)}</span>`).join(' ')}</div>
           </div>
         </div>
         ${
-          exp.platformLimits.length > 0
-            ? `<h2>Platform Limits</h2><ul>${exp.platformLimits.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
-            : ''
-        }
-        ${
-          exp.differences.length > 0
-            ? `<h2>Differences from Similar Skills</h2><ul>${exp.differences.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>`
+          exp.platformLimits.length > 0 || exp.differences.length > 0
+            ? `<div class="ins-card">
+                ${
+                  exp.platformLimits.length > 0
+                    ? `<div><h2>Platform Limits</h2><ul>${exp.platformLimits.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`
+                    : ''
+                }
+                ${
+                  exp.differences.length > 0
+                    ? `<div><h2>Differences from Similar Skills</h2><ul>${exp.differences.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul></div>`
+                    : ''
+                }
+              </div>`
             : ''
         }
         ${
           exp.examples.length > 0
-            ? `<h2>Examples</h2>${exp.examples
-                .map(
-                  (ex) =>
-                    `<div class="code-row"><span>${escapeHtml(ex)}</span><button data-copy="${escapeHtml(ex)}">Copy</button></div>`,
-                )
-                .join('')}`
+            ? `<div class="ins-card">
+                <h2>Examples</h2>
+                ${exp.examples
+                  .map(
+                    (ex) =>
+                      `<div class="lw-example-box"><div class="ins-example-row"><p class="lw-example-code">${formatExamplePromptHtml(ex)}</p><button data-copy="${escapeHtml(ex)}">Copy</button></div></div>`,
+                  )
+                  .join('')}
+              </div>`
             : ''
         }`;
 
@@ -275,6 +460,8 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
       ? `<button class="primary" data-action="resolveConflict" data-keep="active">Resolve Conflict</button>`
       : `<button class="primary" data-action="toggleSkill">${skill.status === 'enabled' ? 'Disable' : 'Enable'}</button>`;
 
+  const trimmedRole = role?.trim() ?? '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -282,82 +469,136 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${escapeHtml(nonce)}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(skill.name)}</title>
-  <style>${SHARED_STYLES}</style>
+  <style>${SHARED_STYLES}${LEARN_FLOW_STYLES}${SKILLS_DIRECTORY_STYLES}${SKILL_INSPECTOR_STYLES}</style>
 </head>
-<body>
-  <header class="header">
-    <div>
-      <h1>${escapeHtml(skill.name)}</h1>
-      <div class="meta">
-        ${
-          skill.namespace !== null
-            ? `<button class="pill pill-link" data-action="openNamespaceGuide" data-namespace="${escapeHtml(skill.namespace)}">${escapeHtml(nsLabel)} ↗</button>`
-            : `<span class="pill">${escapeHtml(nsLabel)}</span>`
-        }
-        <span class="pill">${escapeHtml(skill.scopeLabel)}</span>
-        <span class="pill ${skill.status === 'conflict' ? 'pill-danger' : skill.status === 'enabled' ? 'pill-ok' : ''}">${escapeHtml(skill.status)}</span>
-        <span class="pill">${escapeHtml(skill.invocationMode)}</span>
-        ${skill.isSymlink ? '<span class="pill pill-warn">symlink</span>' : ''}
-        ${skill.sets.map((s) => `<span class="pill">#${escapeHtml(s)}</span>`).join('')}
+<body class="ins-body">
+  <div class="ins-shell">
+    <header class="ins-header">
+      <div>
+        <h1>/${escapeHtml(skill.name)}</h1>
+        ${trimmedRole.length > 0 ? `<p class="lw-skill-role ins-role">${escapeHtml(formatArrows(trimmedRole))}</p>` : ''}
+        <div class="meta">
+          ${
+            skill.namespace !== null
+              ? `<button class="pill pill-link" data-action="openNamespaceGuide" data-namespace="${escapeHtml(skill.namespace)}">${escapeHtml(nsLabel)} ↗</button>`
+              : `<span class="pill">${escapeHtml(nsLabel)}</span>`
+          }
+          <span class="pill">${escapeHtml(skill.scopeLabel)}</span>
+          <span class="pill ${skill.status === 'conflict' ? 'pill-danger' : skill.status === 'enabled' ? 'pill-ok' : ''}">${escapeHtml(skill.status)}</span>
+          <span class="pill">${escapeHtml(skill.invocationMode)}</span>
+          ${skill.isSymlink ? '<span class="pill pill-warn">symlink</span>' : ''}
+          ${skill.sets.map((s) => `<span class="pill">#${escapeHtml(s)}</span>`).join('')}
+        </div>
       </div>
+      <div class="actions">
+        ${toggleBtn}
+        <button data-action="manageSets">Manage Sets</button>
+        <button data-action="assignNamespace">Assign Namespace</button>
+        <button data-action="openRawSkillFile">Open File</button>
+        <button class="danger" data-action="deleteSkill">Delete</button>
+      </div>
+    </header>
+
+    ${conflictBanner}
+    ${shadowedBanner}
+    ${shadowingBanner}
+    ${explanationBanner}
+
+    <div>
+      <nav class="seg-control" role="tablist" aria-label="Skill Inspector View">
+        <button class="tab-btn ${defaultToRaw ? '' : 'active'}" data-tab="explanation" role="tab" aria-selected="${defaultToRaw ? 'false' : 'true'}">Explanation</button>
+        <button class="tab-btn ${defaultToRaw ? 'active' : ''}" data-tab="raw" role="tab" aria-selected="${defaultToRaw ? 'true' : 'false'}">Raw SKILL.md</button>
+      </nav>
     </div>
-    <div class="actions">
-      ${toggleBtn}
-      <button data-action="manageSets">Manage Sets</button>
-      <button data-action="assignNamespace">Assign Namespace</button>
-      <button data-action="openRawSkillFile">Open File</button>
-      <button class="danger" data-action="deleteSkill">Delete</button>
-    </div>
-  </header>
 
-  ${conflictBanner}
-  ${shadowedBanner}
-  ${shadowingBanner}
-  ${explanationBanner}
+    <section id="panel-explanation" class="tab-panel ${defaultToRaw ? 'hidden' : ''}" role="tabpanel">
+      ${explanationSection}
+    </section>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab-btn ${defaultToRaw ? '' : 'active'}" data-tab="explanation">Explanation</button>
-    <button class="tab-btn ${defaultToRaw ? 'active' : ''}" data-tab="raw">Raw SKILL.md</button>
-  </nav>
-
-  <section id="panel-explanation" class="tab-panel ${defaultToRaw ? 'hidden' : ''}">
-    ${explanationSection}
-  </section>
-
-  <section id="panel-raw" class="tab-panel ${defaultToRaw ? '' : 'hidden'}">
-    <pre class="raw-md">${escapeHtml(rawMarkdown)}</pre>
-  </section>
+    <section id="panel-raw" class="tab-panel ${defaultToRaw ? '' : 'hidden'}" role="tabpanel">
+      <pre class="raw-md">${escapeHtml(rawMarkdown)}</pre>
+    </section>
+  </div>
 
   <script nonce="${escapeHtml(nonce)}">
-    const vscode = acquireVsCodeApi();
-    document.addEventListener('click', (event) => {
-      const target = event.target.closest('button');
-      if (!target) return;
-      const tab = target.getAttribute('data-tab');
-      if (tab) {
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === target));
-        document.getElementById('panel-explanation').classList.toggle('hidden', tab !== 'explanation');
-        document.getElementById('panel-raw').classList.toggle('hidden', tab !== 'raw');
-        return;
+    (function () {
+      const vscode = acquireVsCodeApi();
+      const stateKey = ${serializeSafeInlineJson(stateKey)};
+      const copyResetTimers = new Map();
+      const copyOrigLabels = new Map();
+
+      if (typeof globalThis.addEventListener === 'function') {
+        globalThis.addEventListener('pagehide', () => {
+          for (const timer of copyResetTimers.values()) {
+            globalThis.clearTimeout(timer);
+          }
+          copyResetTimers.clear();
+          copyOrigLabels.clear();
+        });
       }
-      const copyText = target.getAttribute('data-copy');
-      if (copyText !== null) {
-        vscode.postMessage({ type: 'copyText', text: copyText });
-        const orig = target.textContent;
-        target.textContent = 'Copied';
-        setTimeout(() => { target.textContent = orig; }, 1200);
-        return;
+
+      function applyTab(tab, persist) {
+        if (tab !== 'explanation' && tab !== 'raw') return;
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          const isActive = b.getAttribute('data-tab') === tab;
+          b.classList.toggle('active', isActive);
+          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        const expPanel = document.getElementById('panel-explanation');
+        const rawPanel = document.getElementById('panel-raw');
+        if (expPanel) expPanel.classList.toggle('hidden', tab !== 'explanation');
+        if (rawPanel) rawPanel.classList.toggle('hidden', tab !== 'raw');
+        if (persist && typeof vscode.setState === 'function') {
+          vscode.setState({ skillKey: stateKey, tab });
+        }
       }
-      const action = target.getAttribute('data-action');
-      if (!action) return;
-      vscode.postMessage({
-        type: action,
-        keep: target.getAttribute('data-keep') || undefined,
-        namespace: target.getAttribute('data-namespace') || undefined,
-        scopeId: target.getAttribute('data-scope-id') || undefined,
-        skillName: target.getAttribute('data-skill-name') || undefined,
+
+      const saved = typeof vscode.getState === 'function' ? vscode.getState() : null;
+      if (saved && typeof saved === 'object' && saved.skillKey === stateKey && (saved.tab === 'explanation' || saved.tab === 'raw')) {
+        applyTab(saved.tab, false);
+      }
+
+      document.addEventListener('click', (event) => {
+        const target = event.target.closest('button');
+        if (!target) return;
+        const tab = target.getAttribute('data-tab');
+        if (tab) {
+          applyTab(tab, true);
+          return;
+        }
+        const copyText = target.getAttribute('data-copy');
+        if (copyText !== null) {
+          vscode.postMessage({ type: 'copyText', text: copyText });
+          if (!copyOrigLabels.has(target)) {
+            copyOrigLabels.set(target, target.textContent);
+          }
+          const prevTimer = copyResetTimers.get(target);
+          if (prevTimer !== undefined) {
+            globalThis.clearTimeout(prevTimer);
+          }
+          target.textContent = 'Copied';
+          const timer = globalThis.setTimeout(() => {
+            copyResetTimers.delete(target);
+            const orig = copyOrigLabels.get(target);
+            copyOrigLabels.delete(target);
+            if (orig !== undefined) {
+              target.textContent = orig;
+            }
+          }, 1200);
+          copyResetTimers.set(target, timer);
+          return;
+        }
+        const action = target.getAttribute('data-action');
+        if (!action) return;
+        vscode.postMessage({
+          type: action,
+          keep: target.getAttribute('data-keep') || undefined,
+          namespace: target.getAttribute('data-namespace') || undefined,
+          scopeId: target.getAttribute('data-scope-id') || undefined,
+          skillName: target.getAttribute('data-skill-name') || undefined,
+        });
       });
-    });
+    })();
   </script>
 </body>
 </html>`;
@@ -367,7 +608,6 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
   const { guideResult, graphResult, allSkills, invocationFilter, nonce } = ctx;
   const { namespace, guide, skills } = guideResult;
   const heading = guide?.authorDisplayName ?? graphResult?.graph?.authorDisplayName ?? namespace;
-  const explainCmd = `/skillbase-explain ${namespace}`;
   const effectiveGraphResult: NamespaceGraphResult = graphResult ?? {
     namespace,
     status: 'missing',
@@ -376,51 +616,8 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
     graph: null,
     skills,
   };
-  const hasGraph = effectiveGraphResult.graph !== null;
-
-  const skillsByName = new Map<string, Skill>();
-  for (const s of allSkills) {
-    if (!skillsByName.has(s.name) || s.scopeKind === 'workspace') {
-      skillsByName.set(s.name, s);
-    }
-  }
-
-  const missingCount = skills.filter((s) => s.explanationStatus === 'missing').length;
-  const staleCount = skills.filter((s) => s.explanationStatus === 'stale').length;
+  const defaultSegment = resolveDefaultNamespaceSegment(effectiveGraphResult);
   const enabledCount = skills.filter((s) => s.status === 'enabled').length;
-
-  const taskGroups = [
-    ...new Set(skills.map((s) => s.explanation?.taskGroup ?? 'Uncategorized')),
-  ].sort((a, b) => {
-    if (a === 'Uncategorized') return 1;
-    if (b === 'Uncategorized') return -1;
-    return a.localeCompare(b);
-  });
-
-  const guideBanner =
-    guide === null || missingCount > 0 || staleCount > 0
-      ? `<div class="banner banner-warn">
-          <span>${guide === null ? 'No Namespace Guide metadata stored yet.' : `${missingCount} missing, ${staleCount} stale explanations.`} Run <code>${escapeHtml(explainCmd)}</code> to update.</span>
-          <button data-copy="${escapeHtml(explainCmd)}">Copy Command</button>
-        </div>`
-      : '';
-
-  const workflowSection =
-    guide !== null && guide.suggestedWorkflow.length > 0
-      ? `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:16px;">
-          <h2 style="margin:0;">Suggested Workflow</h2>
-          <div class="legend">
-            <span><span class="status-dot dot-enabled"></span> Enabled</span>
-            <span><span class="status-dot dot-disabled"></span> Disabled</span>
-            <span><span class="status-dot dot-conflict"></span> Conflict</span>
-          </div>
-        </div>
-        <ol class="workflow-list">
-          ${guide.suggestedWorkflow
-            .map((step) => `<li class="workflow-item">${linkifyWorkflowStep(step, skillsByName)}</li>`)
-            .join('')}
-        </ol>`
-      : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -429,112 +626,189 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${escapeHtml(nonce)}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(heading)}</title>
-  <style>${SHARED_STYLES}${SKILL_GRAPH_STYLES}</style>
+  <style>${SHARED_STYLES}${LEARN_FLOW_STYLES}${SKILL_GRAPH_STYLES}${SKILLS_DIRECTORY_STYLES}</style>
 </head>
-<body>
-  <header class="header">
-    <div>
-      <h1>${escapeHtml(heading)}</h1>
-      <div class="meta">
-        <span class="pill">${escapeHtml(namespace)}</span>
-        <span class="pill">${enabledCount}/${skills.length} active</span>
-        ${invocationFilter !== 'all' ? `<span class="pill pill-warn">Filter: ${escapeHtml(invocationFilter)}</span>` : ''}
-        ${guide !== null && guide.aliases.length > 0 ? `<span class="pill">Aliases: ${escapeHtml(guide.aliases.join(', '))}</span>` : ''}
-      </div>
+<body class="ns-guide-body">
+  <header class="ns-header">
+    <div class="ns-title-group">
+      <span class="ns-title" title="${escapeHtml(heading)}">${escapeHtml(heading)}</span>
+      <span class="ns-meta">${enabledCount}/${skills.length} active</span>
+      ${invocationFilter !== 'all' ? `<span class="pill pill-warn">Filter: ${escapeHtml(invocationFilter)}</span>` : ''}
     </div>
-    <div class="actions">
-      <button class="primary" data-action="enableNamespace" data-namespace="${escapeHtml(namespace)}">Enable All</button>
-      <button data-action="disableNamespace" data-namespace="${escapeHtml(namespace)}">Disable All</button>
+
+    <nav class="seg-control" role="tablist" aria-label="Namespace View">
+      <button class="seg-btn ${defaultSegment === 'learn' ? 'active' : ''}" role="tab" aria-selected="${defaultSegment === 'learn' ? 'true' : 'false'}" data-ns-seg="learn">Learn</button>
+      <button class="seg-btn ${defaultSegment === 'graph' ? 'active' : ''}" role="tab" aria-selected="${defaultSegment === 'graph' ? 'true' : 'false'}" data-ns-seg="graph">Graph</button>
+      <button class="seg-btn ${defaultSegment === 'skills' ? 'active' : ''}" role="tab" aria-selected="${defaultSegment === 'skills' ? 'true' : 'false'}" data-ns-seg="skills">Skills</button>
+    </nav>
+
+    <div class="ns-actions">
+      <button class="btn primary" data-action="enableNamespace" data-namespace="${escapeHtml(namespace)}">Enable All</button>
+      <button class="btn" data-action="disableNamespace" data-namespace="${escapeHtml(namespace)}">Disable All</button>
     </div>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab-btn ${hasGraph ? 'active' : ''}" data-ns-tab="graph">Skill Graph${hasGraph ? ` (${effectiveGraphResult.graph!.edges.length} links)` : ''}</button>
-    <button class="tab-btn ${hasGraph ? '' : 'active'}" data-ns-tab="guide">Guide &amp; Table</button>
-  </nav>
+  <main class="ns-stage">
+    <section id="ns-panel-learn" class="ns-panel ${defaultSegment === 'learn' ? '' : 'hidden'}" role="tabpanel">
+      ${renderLearnFlowSection(effectiveGraphResult)}
+    </section>
 
-  <section id="ns-panel-graph" class="tab-panel ${hasGraph ? '' : 'hidden'}">
-    ${renderSkillGraphSection(effectiveGraphResult)}
-  </section>
+    <section id="ns-panel-graph" class="ns-panel ${defaultSegment === 'graph' ? '' : 'hidden'}" role="tabpanel">
+      ${renderSkillGraphSection(effectiveGraphResult)}
+    </section>
 
-  <section id="ns-panel-guide" class="tab-panel ${hasGraph ? 'hidden' : ''}">
-    ${guideBanner}
-    ${workflowSection}
-
-    <h2>Skills by Task Group</h2>
-    <div class="filter-pills">
-      <button class="filter-pill active" data-group="ALL">All (${skills.length})</button>
-      ${taskGroups
-        .map((g) => {
-          const count = skills.filter((s) => (s.explanation?.taskGroup ?? 'Uncategorized') === g).length;
-          return `<button class="filter-pill" data-group="${escapeHtml(g)}">${escapeHtml(g)} (${count})</button>`;
-        })
-        .join('')}
-    </div>
-
-    <table>
-      <thead>
-        <tr><th>Skill</th><th>Task Group</th><th>Status</th><th>Explanation</th></tr>
-      </thead>
-      <tbody>
-        ${skills
-          .map((skill) => {
-            const group = skill.explanation?.taskGroup ?? 'Uncategorized';
-            const summary = skill.explanation?.summary ?? skill.description ?? 'No explanation yet.';
-            return `<tr class="skill-row" data-skill-group="${escapeHtml(group)}">
-              <td><button class="workflow-chip" data-action="openSkillInspector" data-scope-id="${escapeHtml(skill.scopeId)}" data-skill-name="${escapeHtml(skill.name)}">${escapeHtml(skill.name)}</button></td>
-              <td>${escapeHtml(group)}</td>
-              <td><span class="pill ${skill.status === 'conflict' ? 'pill-danger' : skill.status === 'enabled' ? 'pill-ok' : ''}">${escapeHtml(skill.status)}</span></td>
-              <td>${escapeHtml(summary)}</td>
-            </tr>`;
-          })
-          .join('')}
-      </tbody>
-    </table>
-  </section>
+    <section id="ns-panel-skills" class="ns-panel ${defaultSegment === 'skills' ? '' : 'hidden'}" role="tabpanel">
+      ${renderSkillsDirectorySection({
+        guideResult,
+        graphResult: effectiveGraphResult,
+        allSkills,
+        linkifyStep: linkifyWorkflowStep,
+      })}
+    </section>
+  </main>
 
   <script nonce="${escapeHtml(nonce)}">
-    const vscode = globalThis.__skillbaseVsCodeApi || (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi());
-    document.addEventListener('click', (event) => {
-      const target = event.target.closest('button');
-      if (!target) return;
-      const nsTab = target.getAttribute('data-ns-tab');
-      if (nsTab) {
-        document.querySelectorAll('[data-ns-tab]').forEach((b) => b.classList.toggle('active', b === target));
-        document.getElementById('ns-panel-graph').classList.toggle('hidden', nsTab !== 'graph');
-        document.getElementById('ns-panel-guide').classList.toggle('hidden', nsTab !== 'guide');
-        if (nsTab === 'graph') {
-          window.dispatchEvent(new Event('skillbase:graph-tab-shown'));
-        }
-        return;
-      }
-      const group = target.getAttribute('data-group');
-      if (group !== null) {
-        document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b === target));
-        document.querySelectorAll('.skill-row').forEach((row) => {
-          row.classList.toggle('hidden', group !== 'ALL' && row.getAttribute('data-skill-group') !== group);
+    (function () {
+      const vscode = globalThis.__skillbaseVsCodeApi || (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi());
+      const currentNamespace = ${serializeSafeInlineJson(namespace)};
+      const defaultSeg = ${serializeSafeInlineJson(defaultSegment)};
+      const copyResetTimers = new Map();
+      const copyOrigLabels = new Map();
+
+      if (typeof globalThis.addEventListener === 'function') {
+        globalThis.addEventListener('pagehide', () => {
+          for (const timer of copyResetTimers.values()) {
+            globalThis.clearTimeout(timer);
+          }
+          copyResetTimers.clear();
+          copyOrigLabels.clear();
         });
-        return;
       }
-      const copyText = target.getAttribute('data-copy');
-      if (copyText !== null) {
-        vscode.postMessage({ type: 'copyText', text: copyText });
-        const orig = target.textContent;
-        target.textContent = 'Copied';
-        setTimeout(() => { target.textContent = orig; }, 1200);
-        return;
+
+      function applySegment(seg, persist) {
+        if (seg !== 'learn' && seg !== 'graph' && seg !== 'skills') return;
+        document.querySelectorAll('[data-ns-seg]').forEach((b) => {
+          const isActive = b.getAttribute('data-ns-seg') === seg;
+          b.classList.toggle('active', isActive);
+          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        const panels = {
+          learn: document.getElementById('ns-panel-learn'),
+          graph: document.getElementById('ns-panel-graph'),
+          skills: document.getElementById('ns-panel-skills'),
+        };
+        if (panels.learn) panels.learn.classList.toggle('hidden', seg !== 'learn');
+        if (panels.graph) panels.graph.classList.toggle('hidden', seg !== 'graph');
+        if (panels.skills) panels.skills.classList.toggle('hidden', seg !== 'skills');
+
+        if (persist && typeof vscode.setState === 'function') {
+          const prev = (typeof vscode.getState === 'function' && vscode.getState()) || {};
+          vscode.setState(Object.assign({}, prev, { namespace: currentNamespace, segment: seg }));
+        }
+        globalThis.dispatchEvent(new CustomEvent('skillbase:segment-changed', { detail: { segment: seg } }));
+        if (seg === 'graph') {
+          globalThis.dispatchEvent(new Event('skillbase:graph-tab-shown'));
+        } else if (seg === 'learn') {
+          globalThis.dispatchEvent(new Event('skillbase:learn-tab-shown'));
+        }
       }
-      const action = target.getAttribute('data-action');
-      if (!action) return;
-      vscode.postMessage({
-        type: action,
-        namespace: target.getAttribute('data-namespace') || undefined,
-        scopeId: target.getAttribute('data-scope-id') || undefined,
-        skillName: target.getAttribute('data-skill-name') || undefined,
+
+      const saved = typeof vscode.getState === 'function' ? vscode.getState() : null;
+      const restoredSeg =
+        saved &&
+        typeof saved === 'object' &&
+        (!saved.namespace || saved.namespace === currentNamespace) &&
+        (saved.segment === 'learn' || saved.segment === 'graph' || saved.segment === 'skills')
+          ? saved.segment
+          : defaultSeg;
+      if (restoredSeg !== defaultSeg) {
+        applySegment(restoredSeg, false);
+      } else if (typeof vscode.setState === 'function') {
+        const prev = saved && typeof saved === 'object' ? saved : {};
+        vscode.setState(Object.assign({}, prev, { namespace: currentNamespace, segment: defaultSeg }));
+      }
+
+      document.addEventListener('click', (event) => {
+        const target = event.target.closest('button');
+        if (!target) return;
+        const nsSeg = target.getAttribute('data-ns-seg');
+        if (nsSeg) {
+          applySegment(nsSeg, true);
+          return;
+        }
+        const copyText = target.getAttribute('data-copy');
+        if (copyText !== null) {
+          vscode.postMessage({ type: 'copyText', text: copyText });
+          if (!copyOrigLabels.has(target)) {
+            copyOrigLabels.set(target, target.textContent);
+          }
+          const prevTimer = copyResetTimers.get(target);
+          if (prevTimer !== undefined) {
+            globalThis.clearTimeout(prevTimer);
+          }
+          target.textContent = 'Copied';
+          const timer = globalThis.setTimeout(() => {
+            copyResetTimers.delete(target);
+            const orig = copyOrigLabels.get(target);
+            copyOrigLabels.delete(target);
+            if (orig !== undefined) {
+              target.textContent = orig;
+            }
+          }, 1200);
+          copyResetTimers.set(target, timer);
+          return;
+        }
+        const action = target.getAttribute('data-action');
+        if (!action) return;
+        event.stopPropagation();
+        vscode.postMessage({
+          type: action,
+          namespace: target.getAttribute('data-namespace') || undefined,
+          scopeId: target.getAttribute('data-scope-id') || undefined,
+          skillName: target.getAttribute('data-skill-name') || undefined,
+        });
       });
-    });
+
+      globalThis.addEventListener('message', (event) => {
+        const msg = event && event.data;
+        if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
+        if (msg.namespace && msg.namespace !== currentNamespace) return;
+
+        const metaEl = document.querySelector('.ns-meta');
+        if (metaEl && typeof msg.enabledCount === 'number' && typeof msg.totalCount === 'number') {
+          metaEl.textContent = msg.enabledCount + '/' + msg.totalCount + ' active';
+        }
+
+        if (Array.isArray(msg.skills)) {
+          const statusByKey = new Map();
+          for (const item of msg.skills) {
+            if (item && typeof item.scopeId === 'string' && typeof item.name === 'string') {
+              statusByKey.set(item.scopeId + '::' + item.name, item);
+            }
+          }
+          document.querySelectorAll('.workflow-chip[data-scope-id][data-skill-name]').forEach((chip) => {
+            const key = chip.getAttribute('data-scope-id') + '::' + chip.getAttribute('data-skill-name');
+            const updated = statusByKey.get(key);
+            if (!updated) return;
+            const dot = chip.querySelector('.status-dot');
+            if (dot) {
+              dot.className =
+                'status-dot ' +
+                (updated.status === 'enabled'
+                  ? 'dot-enabled'
+                  : updated.status === 'conflict'
+                    ? 'dot-conflict'
+                    : 'dot-disabled');
+            }
+            chip.setAttribute('title', 'Inspect ' + updated.name + ' (' + updated.status + ')');
+          });
+        }
+      });
+    })();
   </script>
+  ${renderLearnFlowScript(effectiveGraphResult, nonce)}
   ${renderSkillGraphScript(effectiveGraphResult, nonce)}
+  ${renderSkillsDirectoryScript(guideResult, effectiveGraphResult, nonce)}
 </body>
 </html>`;
 }

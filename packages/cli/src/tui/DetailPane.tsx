@@ -34,7 +34,7 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
         </Text>
         {guide === null ? (
           <Text color="yellow">
-            No namespace guide yet. Run /skillbase-explain {row.label} to generate.
+            No namespace guide yet. Run /skillbase-setup {row.label} to generate.
           </Text>
         ) : (
           <>
@@ -66,7 +66,7 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
       {skill.explanationStatus === 'missing' || explanation === null ? (
         <>
           <Text color="yellow">
-            No explanation stored. Run /skillbase-explain {skill.name} in your harness to generate.
+            No explanation stored. Run /skillbase-setup {skill.name} in your harness to generate.
           </Text>
           {skill.description !== null ? (
             <Text color="gray">Frontmatter: {skill.description}</Text>
@@ -76,7 +76,7 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
         <>
           {skill.explanationStatus === 'stale' ? (
             <Text color="yellow">
-              Stale explanation: SKILL.md changed. Run /skillbase-explain {skill.name} to refresh.
+              Stale explanation: SKILL.md changed. Run /skillbase-setup {skill.name} to refresh.
             </Text>
           ) : null}
           <Text>{explanation.summary}</Text>

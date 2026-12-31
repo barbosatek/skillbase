@@ -10,14 +10,20 @@ Replace the two-tab Namespace Guide (`Skill Graph` / `Guide & Table`) with a sin
 
 ## Summary of Planned Changes
 
-### 1. Core Schema & Companion Skill (`packages/core`)
-- **Backwards-compatible optional journey fields (`schemaVersion: 1`):**
-  - `SkillGraphJourney`: add optional `category?: string`, `userPrompt?: string`, and `tagline?: string`.
-  - `SkillGraphJourneyStep`: add optional `prompt?: string`.
+### 1. Core Schema & Companion Skills (`packages/core`)
+- **Modify `skillbase-graph` (`1.0.0` → `1.1.0`) — no separate `skillbase-learn` skill needed:**
+  - `skillbase-graph` already owns `skillbase-graphs.json`, `nodes[].role`, typed `edges[]`, and `journeys[]`.
+  - Add 4 optional, backwards-compatible journey fields (`schemaVersion: 1`):
+    - `SkillGraphJourney`: `category?: string`, `userPrompt?: string`, `tagline?: string`.
+    - `SkillGraphJourneyStep`: `prompt?: string`.
   - Update `SkillGraphStore` normalization and serialization to preserve these optional fields deterministically while staying 100% compatible with existing v1.0 `skillbase-graphs.json` files.
-- **Bump bundled `skillbase-graph` companion skill (`1.0.0` → `1.1.0`):**
-  - Update `renderGraphCompanionSkillMarkdown()` in `packages/core/src/explanations/CompanionSkill.ts` so future `/skillbase-graph` runs populate realistic `userPrompt`, `category`, `tagline`, and per-step `prompt` values automatically.
-  - Existing VS Code auto-install (`skillbase.autoInstallCompanionSkill`) updates `~/.agents/skills/skillbase-graph/SKILL.md` automatically on activation.
+  - Update `renderGraphCompanionSkillMarkdown()` in `packages/core/src/explanations/CompanionSkill.ts` so `/skillbase-graph` populates these fields automatically.
+  - `skillbase-explain` (`1.1.0`) needs **no changes** — it already supplies `summary`, `whenToUse`, `howItWorks`, `produces`, `taskGroup`, `externalWrites`, and `examples`.
+- **Encapsulate SkillBase setup into a single consolidated Companion Skill (`skillbase-setup`):**
+  - Consolidate `skillbase-explain` and `skillbase-graph` into one bundled **`/skillbase-setup`** Companion Skill (`skillbase-companion-version: 1.0.0`) supporting optional targeted runs (`<namespace>`, `<skill>`, `explanations only`, `graphs only`, `--force`).
+  - Keep `skillbase-explanations.json` and `skillbase-graphs.json` as separate sidecar stores and keep `skillbase explain` / `skillbase graph` CLI subcommands as the deterministic status and validation primitives.
+  - On install or VS Code activation (`installAllCompanionSkills()`), safely remove legacy `skillbase-explain` and `skillbase-graph` folders (active or disabled) **only** when their `SKILL.md` contains SkillBase's `skillbase-companion-version:` header.
+  - Update all VS Code banners, Copy Command buttons, and CLI hints to reference `/skillbase-setup`.
 
 ### 2. VS Code Extension Namespace Guide (`packages/vscode`)
 - **Unified single-bar Namespace Guide header (`InspectorWebviewRenderer.ts`):**
@@ -51,11 +57,16 @@ Replace the two-tab Namespace Guide (`Skill Graph` / `Guide & Table`) with a sin
 
 ---
 
-## Questions to Grill Before Implementing
+## Settled Decisions (`/grill-with-docs`)
 
-1. **Segment labels:** Are `[ Learn | Graph | Skills ]` the clearest labels, or do you prefer `[ Walkthrough | Map | Table ]` / `[ Flows | Graph | Skills ]`?
-2. **Journey completion step:** After clicking `Replay ↺` on the final step, should it loop back to Step 1 (current mock) or show a brief completion summary card listing the flow steps?
-3. **Helper skills (`invokes`) visibility:** Should clicking a golden `internal call` node always open the compact popover first, or jump straight to the Skill Inspector tab?
-4. **Live refresh & state sync:** Should `WorkspaceWatcher` updates keep using `vscode.getState()` on HTML re-render, or push incremental `postMessage` updates without re-creating the SVG?
-5. **Narrow VS Code split behavior:** When the editor pane is narrower than ~760px, is stacking the Coach above the SVG canvas acceptable, or should the SVG canvas collapse into a compact horizontal step strip?
-6. **Legacy mock cleanup:** Should we delete `docs/ux-mocks/skill-graph/` after shipping, or keep `docs/ux-mocks/extension-v2/` as the single visual reference?
+Recorded in [GLOSSARY.md](../../../GLOSSARY.md) and [ADR-0009](../../adr/0009-unified-setup-companion-skill-and-learn-view.md):
+
+1. **Companion Skill:** Consolidate into one `/skillbase-setup` skill (partial runs supported); keep two sidecar stores and keep `skillbase explain` / `skillbase graph` CLI primitives.
+2. **Legacy Upgrade Cleanup:** Auto-remove unmodified SkillBase-managed `skillbase-explain` and `skillbase-graph` folders (verified via `skillbase-companion-version:` frontmatter) on install/activation.
+3. **Banners & Hints:** Point all user-facing VS Code banners and CLI hints to `/skillbase-setup`.
+4. **Segments & Vocabulary:** Keep `[ Learn | Graph | Skills ]`; canonicalize **Learning Journey** in `GLOSSARY.md`.
+5. **Learn Behavior:** Direct `Replay ↺` on the final step; popover-first helper peek (`invokes`); stack Coach above Progressive SVG Canvas below `760px`.
+6. **Theme Adaptation:** Bind base surfaces, borders, and text to VS Code `--vscode-*` CSS variables (`body.vscode-light` / `body.vscode-dark` / `body.vscode-high-contrast`) while preserving Apple-clean geometry and semantic flow accents.
+7. **Live Refresh:** Combine `vscode.setState()` persistence with incremental `postMessage` status updates; full HTML re-render only when `skillbase-graphs.json` or `skillbase-explanations.json` changes.
+8. **Skills Card Conflicts:** Clicking a red `Conflict` pill opens the **Skill Inspector** instead of attempting a toggle.
+9. **Mock Cleanup:** Keep `docs/ux-mocks/extension-v2/` as active reference and remove `docs/ux-mocks/skill-graph/` after shipping.

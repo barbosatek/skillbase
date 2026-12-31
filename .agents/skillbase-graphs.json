@@ -393,23 +393,29 @@
         {
           "id": "addy-spec-to-ship",
           "title": "Gated Spec -> Production Launch",
+          "category": "Production Lifecycle",
+          "userPrompt": "Build a team analytics dashboard with strict performance and security gates",
+          "tagline": "Reach 95% clarity, write a spec, slice small tasks, test-drive, review, and ship.",
           "steps": [
             {
               "node": "interview-me",
               "invokes": [],
-              "note": "Reach 95% confidence on real user intent before sketching a plan."
+              "note": "Reach 95% confidence on real user intent before sketching a plan.",
+              "prompt": "/interview-me build a team analytics dashboard"
             },
             {
               "node": "spec-driven-development",
               "invokes": [
                 "api-and-interface-design"
               ],
-              "note": "Write human-reviewed specs and contract-first API definitions."
+              "note": "Write human-reviewed specs and contract-first API definitions.",
+              "prompt": "/spec-driven-development team analytics dashboard"
             },
             {
               "node": "planning-and-task-breakdown",
               "invokes": [],
-              "note": "Slice the spec in read-only mode into dependency-ordered vertical tasks."
+              "note": "Slice the spec in read-only mode into dependency-ordered vertical tasks.",
+              "prompt": "/planning-and-task-breakdown"
             },
             {
               "node": "incremental-implementation",
@@ -417,7 +423,8 @@
                 "test-driven-development",
                 "source-driven-development"
               ],
-              "note": "Deliver thin vertical slices driven by TDD and verified official docs."
+              "note": "Deliver thin vertical slices driven by TDD and verified official docs.",
+              "prompt": "/incremental-implementation build metric summary card slice"
             },
             {
               "node": "code-review-and-quality",
@@ -426,38 +433,47 @@
                 "security-and-hardening",
                 "performance-optimization"
               ],
-              "note": "Audit across 5 axes, simplify without changing behavior, and harden security/perf."
+              "note": "Audit across 5 axes, simplify without changing behavior, and harden security/perf.",
+              "prompt": "/code-review-and-quality"
             },
             {
               "node": "shipping-and-launch",
               "invokes": [],
-              "note": "Run the 6-area launch checklist with feature flags, telemetry, and rollback plan."
+              "note": "Run the 6-area launch checklist with feature flags, telemetry, and rollback plan.",
+              "prompt": "/shipping-and-launch"
             }
           ]
         },
         {
           "id": "addy-frontend-quality",
           "title": "Frontend Craft -> WCAG & DevTools",
+          "category": "Frontend Craft",
+          "userPrompt": "Audit and upgrade our checkout flow for accessibility and visual speed",
+          "tagline": "Build resilient UI components, verify live in DevTools, enforce WCAG, and optimize LCP.",
           "steps": [
             {
               "node": "frontend-ui-engineering",
               "invokes": [],
-              "note": "Build composable container/presenter UI components with loading and error states."
+              "note": "Build composable container/presenter UI components with loading and error states.",
+              "prompt": "/frontend-ui-engineering checkout flow"
             },
             {
               "node": "browser-testing-with-devtools",
               "invokes": [],
-              "note": "Verify live DOM, console logs, network calls, and traces in Chrome DevTools MCP."
+              "note": "Verify live DOM, console logs, network calls, and traces in Chrome DevTools MCP.",
+              "prompt": "/browser-testing-with-devtools http://localhost:3000/checkout"
             },
             {
               "node": "accessibility-engineering",
               "invokes": [],
-              "note": "Audit WCAG 2.2 AA conformance with axe-core, pa11y, keyboard, and screen reader checks."
+              "note": "Audit WCAG 2.2 AA conformance with axe-core, pa11y, keyboard, and screen reader checks.",
+              "prompt": "/accessibility-engineering checkout flow"
             },
             {
               "node": "performance-optimization",
               "invokes": [],
-              "note": "Measure Core Web Vitals baselines, fix proven bottlenecks, and add regression guards."
+              "note": "Measure Core Web Vitals baselines, fix proven bottlenecks, and add regression guards.",
+              "prompt": "/performance-optimization checkout bundle and LCP"
             }
           ]
         }
@@ -1076,65 +1092,80 @@
         {
           "id": "pstack-core",
           "title": "Poteto Mode: Orient -> Design -> Interrogate -> Correct",
+          "category": "Daily Engineering",
+          "userPrompt": "Refactor the sync engine to eliminate race conditions and verify live",
+          "tagline": "Orient with Poteto principles, sketch architecture, test-drive, interrogate, and clean comments.",
           "steps": [
             {
               "node": "poteto-mode",
               "invokes": [
                 "unslop"
               ],
-              "note": "Enter Poteto's operating mode: restate the goal, pick a playbook, and enforce strict verification."
+              "note": "Enter Poteto's operating mode: restate the goal, pick a playbook, and enforce strict verification.",
+              "prompt": "/poteto-mode refactor the sync engine and verify live"
             },
             {
               "node": "architect",
               "invokes": [],
-              "note": "Sketch two structural shapes before editing code (or escalate to /arena for multi-model competition)."
+              "note": "Sketch two structural shapes before editing code (or escalate to /arena for multi-model competition).",
+              "prompt": "/architect sync engine concurrency model"
             },
             {
               "node": "tdd",
               "invokes": [],
-              "note": "Lock down behavior with focused failing-first tests and real artifact verification."
+              "note": "Lock down behavior with focused failing-first tests and real artifact verification.",
+              "prompt": "/tdd sync engine queue"
             },
             {
               "node": "interrogate",
               "invokes": [],
-              "note": "Fan out parallel adversarial models in isolated worktrees to prove real bugs before merge."
+              "note": "Fan out parallel adversarial models in isolated worktrees to prove real bugs before merge.",
+              "prompt": "/interrogate"
             },
             {
               "node": "no-comments",
               "invokes": [
                 "principle-fix-root-causes"
               ],
-              "note": "Strip comment smells, fix underlying workarounds, and encode constraints in code."
+              "note": "Strip comment smells, fix underlying workarounds, and encode constraints in code.",
+              "prompt": "/no-comments"
             },
             {
               "node": "correct",
               "invokes": [
                 "principle-encode-lessons-in-structure"
               ],
-              "note": "Turn any repeated agent mistake into a permanent type, lint, or test guardrail."
+              "note": "Turn any repeated agent mistake into a permanent type, lint, or test guardrail.",
+              "prompt": "/correct prevent repeated race-condition mistakes"
             }
           ]
         },
         {
           "id": "pstack-formal",
           "title": "High-Risk Verification (Live + Formal)",
+          "category": "High-Risk Verification",
+          "userPrompt": "Verify our distributed lock protocol cannot deadlock before shipping",
+          "tagline": "Build live and formal verification checks and keep them updated as the protocol evolves.",
           "steps": [
             {
               "node": "create-verification-skill",
               "invokes": [],
-              "note": "Generate a project-local verify-<app> harness with launch, doctor, drive, and evidence cleanup."
+              "note": "Generate a project-local verify-<app> harness with launch, doctor, drive, and evidence cleanup.",
+              "prompt": "/create-verification-skill distributed lock protocol"
             },
             {
               "node": "create-formal-verification-skill",
               "invokes": [
                 "statechart"
               ],
-              "note": "Build a TLA+ or Lean 4 model for high-risk concurrency/state invariants and render statecharts."
+              "note": "Build a TLA+ or Lean 4 model for high-risk concurrency/state invariants and render statecharts.",
+              "prompt": "/create-formal-verification-skill model-check job queue lock race"
             },
             {
               "node": "maintain-formal-verification-skill",
               "invokes": [],
-              "note": "Diff commits since the last sync commit to catch model drift versus real bugs."
+              "note": "Diff commits since the last sync commit to catch model drift versus real bugs.",
+              "prompt": "/maintain-formal-verification-skill"
             }
           ]
         }
@@ -1774,6 +1805,9 @@
         {
           "id": "idea-to-ship",
           "title": "Main Flow: Idea -> Ship",
+          "category": "Feature Delivery",
+          "userPrompt": "Add OAuth login without breaking existing sessions",
+          "tagline": "Sharpen decisions, write a spec, slice tickets, build in parallel, and close the loop.",
           "steps": [
             {
               "node": "grill-with-docs",
@@ -1781,47 +1815,57 @@
                 "grilling",
                 "domain-modeling"
               ],
-              "note": "Start inside your repo: sharpen every decision branch while writing GLOSSARY.md and ADRs inline."
+              "note": "Start inside your repo: sharpen every decision branch while writing GLOSSARY.md and ADRs inline.",
+              "prompt": "/grill-with-docs add OAuth login without breaking existing sessions"
             },
             {
               "node": "to-spec",
               "invokes": [],
-              "note": "In the same context window, collapse your settled decisions into a specification and confirm testing seams."
+              "note": "In the same context window, collapse your settled decisions into a specification and confirm testing seams.",
+              "prompt": "/to-spec"
             },
             {
               "node": "to-tickets",
               "invokes": [],
-              "note": "Slice the spec into vertical tracer-bullet tickets with explicit blocking edges, then clear context."
+              "note": "Slice the spec into vertical tracer-bullet tickets with explicit blocking edges, then clear context.",
+              "prompt": "/to-tickets"
             },
             {
               "node": "implement-spec",
               "invokes": [
                 "code-review"
               ],
-              "note": "Orchestrate parallel implementers in isolated worktrees (each driving TDD) and close with 2-axis code-review."
+              "note": "Orchestrate parallel implementers in isolated worktrees (each driving TDD) and close with 2-axis code-review.",
+              "prompt": "/implement-spec #42"
             },
             {
               "node": "pr",
               "invokes": [],
-              "note": "Generate a compact, evidence-backed pull request body with merge-danger rating."
+              "note": "Generate a compact, evidence-backed pull request body with merge-danger rating.",
+              "prompt": "/pr"
             },
             {
               "node": "retro",
               "invokes": [
                 "writing-for-agents"
               ],
-              "note": "Close the loop: inspect session friction and turn mechanical mistakes into automated checks."
+              "note": "Close the loop: inspect session friction and turn mechanical mistakes into automated checks.",
+              "prompt": "/retro"
             }
           ]
         },
         {
           "id": "foggy-greenfield",
           "title": "Foggy Greenfield (Wayfinder)",
+          "category": "Greenfield Discovery",
+          "userPrompt": "We need a real-time collaborative editor, but we have 5 major unknowns",
+          "tagline": "Map unknowns as decision tickets, validate with research and prototypes, then converge on a spec.",
           "steps": [
             {
               "node": "setup-matt-pocock-skills",
               "invokes": [],
-              "note": "Ensure your issue tracker and blocking link support are configured once."
+              "note": "Ensure your issue tracker and blocking link support are configured once.",
+              "prompt": "/setup-matt-pocock-skills"
             },
             {
               "node": "wayfinder",
@@ -1830,35 +1874,43 @@
                 "prototype",
                 "grilling"
               ],
-              "note": "Chart a map issue of decision tickets—resolving unknowns via research, prototypes, and grilling."
+              "note": "Chart a map issue of decision tickets—resolving unknowns via research, prototypes, and grilling.",
+              "prompt": "/wayfinder real-time collaborative editor architecture"
             },
             {
               "node": "to-spec",
               "invokes": [],
-              "note": "Once the fog clears, collapse the map's linked decisions into one buildable spec."
+              "note": "Once the fog clears, collapse the map's linked decisions into one buildable spec.",
+              "prompt": "/to-spec"
             },
             {
               "node": "to-tickets",
               "invokes": [],
-              "note": "Break the spec into executable implementation slices ready for /implement or /implement-spec."
+              "note": "Break the spec into executable implementation slices ready for /implement or /implement-spec.",
+              "prompt": "/to-tickets"
             }
           ]
         },
         {
           "id": "hard-bug",
           "title": "Hard Bug -> Prevention",
+          "category": "Debugging",
+          "userPrompt": "Webhook retries intermittently drop billing events under load",
+          "tagline": "Build a fast red reproduction loop first, fix root cause, then harden checks and module seams.",
           "steps": [
             {
               "node": "diagnosing-bugs",
               "invokes": [],
-              "note": "Refuse to guess until you build a fast, deterministic red feedback loop and isolate the root cause."
+              "note": "Refuse to guess until you build a fast, deterministic red feedback loop and isolate the root cause.",
+              "prompt": "/diagnosing-bugs webhook retries drop billing events under load"
             },
             {
               "node": "retro",
               "invokes": [
                 "writing-for-agents"
               ],
-              "note": "In the same session, identify what automated check or guardrail would have prevented the bug."
+              "note": "In the same session, identify what automated check or guardrail would have prevented the bug.",
+              "prompt": "/retro"
             },
             {
               "node": "improve-codebase-architecture",
@@ -1867,25 +1919,31 @@
                 "grilling",
                 "domain-modeling"
               ],
-              "note": "If the bug lacked a testable seam, survey deepening opportunities and plan a clean module boundary."
+              "note": "If the bug lacked a testable seam, survey deepening opportunities and plan a clean module boundary.",
+              "prompt": "/improve-codebase-architecture billing webhook pipeline"
             }
           ]
         },
         {
           "id": "writing-pipeline",
           "title": "Writing Pipeline (Explore -> Exploit)",
+          "category": "Technical Writing",
+          "userPrompt": "Turn my rough bullet notes on deep modules into a sharp essay",
+          "tagline": "Explore raw fragments first, then shape them into clear narrative paragraphs or beats.",
           "steps": [
             {
               "node": "writing-fragments",
               "invokes": [
                 "grilling"
               ],
-              "note": "Explore freely: mine sharp observations and leading words into a raw fragments file without forcing an outline."
+              "note": "Explore freely: mine sharp observations and leading words into a raw fragments file without forcing an outline.",
+              "prompt": "/writing-fragments deep modules and testable seams"
             },
             {
               "node": "writing-shape",
               "invokes": [],
-              "note": "Exploit the read-only pile paragraph by paragraph, grounding every concept before using it (or use /writing-beats for narrative branching)."
+              "note": "Exploit the read-only pile paragraph by paragraph, grounding every concept before using it (or use /writing-beats for narrative branching).",
+              "prompt": "/writing-shape"
             }
           ]
         }

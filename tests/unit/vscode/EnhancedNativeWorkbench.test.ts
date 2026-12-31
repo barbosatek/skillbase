@@ -1,18 +1,27 @@
+import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import { computeSkillContentHash, SkillBaseService } from '@skillbase/core';
+import {
+  computeSkillContentHash,
+  SkillBaseService,
+  type NamespaceGraphResult,
+} from '@skillbase/core';
 import {
   activateSkillBaseExtension,
   buildSkillResourceUri,
   escapeHtml,
+  formatArrows,
+  indexSkillsByWorkspacePrecedence,
   linkifyWorkflowStep,
   parseDraggedSkills,
   renderNamespaceGuideHtml,
   renderSkillInspectorHtml,
   serializeDraggedSkills,
+  serializeSafeInlineJson,
   SkillDecorationProvider,
   type FileDecorationProviderLike,
   type FileSystemWatcherHandle,
   type MultiQuickPickItem,
+  type NamespaceGuideWebviewState,
   type SkillBaseTreeNode,
   type SkillSetTreeNode,
   type StatusBarHandle,
@@ -63,7 +72,7 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
 
   const host: VsCodeHost = {
     getWorkspaceRoots: () => initialRoots,
-    registerTreeDataProvider: <TNode,>(
+    registerTreeDataProvider: <TNode>(
       viewId: string,
       _provider: TreeDataProviderLike<TNode>,
       options?: TreeViewOptions<TNode>,
@@ -102,11 +111,11 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
       decorationProvider = provider;
       return { dispose: () => {} };
     },
-    getWorkspaceState: <T,>(key: string) => workspaceState.get(key) as T | undefined,
-    updateWorkspaceState: async <T,>(key: string, value: T) => {
+    getWorkspaceState: <T>(key: string) => workspaceState.get(key) as T | undefined,
+    updateWorkspaceState: async <T>(key: string, value: T) => {
       workspaceState.set(key, value);
     },
-    getConfiguration: <T,>(key: string, defaultValue: T) =>
+    getConfiguration: <T>(key: string, defaultValue: T) =>
       (key === 'autoInstallCompanionSkill' ? false : defaultValue) as T,
     registerCommand: (id, handler) => {
       commands.set(id, handler);
@@ -211,7 +220,7 @@ function createEnhancedFakeHost(fs: InMemoryFileSystem, initialRoots: readonly s
       if (fn === undefined) throw new Error(`Command not registered: ${id}`);
       return fn(...args);
     },
-    emitCheckbox: async <TNode,>(viewId: string, changes: readonly TreeCheckboxChange<TNode>[]) => {
+    emitCheckbox: async <TNode>(viewId: string, changes: readonly TreeCheckboxChange<TNode>[]) => {
       const view = treeViews.get(viewId);
       if (view === undefined) throw new Error(`View not registered: ${viewId}`);
       for (const listener of view.checkboxListeners) {
@@ -233,8 +242,16 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
         schemaVersion: 1,
         skills: {
-          'stale-one': { summary: 'Old', contentHash: '0'.repeat(64), updatedAt: '2026-12-27T00:00:00Z' },
-          dup: { summary: 'Also stale', contentHash: '0'.repeat(64), updatedAt: '2026-12-27T00:00:00Z' },
+          'stale-one': {
+            summary: 'Old',
+            contentHash: '0'.repeat(64),
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+          dup: {
+            summary: 'Also stale',
+            contentHash: '0'.repeat(64),
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
         },
         namespaces: {},
       }),
@@ -282,7 +299,8 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
 
   it('InspectorWebviewRenderer_EscapingAndSinglePassWorkflowLinking_ProducesSafeInteractiveHtml', async () => {
     // Arrange
-    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill <script>alert(1)</script>';
+    const grillMd =
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill <script>alert(1)</script>';
     const fs = new InMemoryFileSystem({
       '/home/dev/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n',
       '/repo/skills-lock.json': JSON.stringify({
@@ -322,11 +340,17 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const discovered = await service.discoverSkills();
-    const guideRes = await service.getNamespaceGuide('mattpocock/skills', { scopeFilter: 'workspace' });
+    const guideRes = await service.getNamespaceGuide('mattpocock/skills', {
+      scopeFilter: 'workspace',
+    });
     if (!discovered.ok || !guideRes.ok) throw new Error('setup failed');
 
-    const wsGrill = discovered.value.find((s) => s.name === 'grill-me' && s.scopeKind === 'workspace')!;
-    const globalGrill = discovered.value.find((s) => s.name === 'grill-me' && s.scopeKind === 'global')!;
+    const wsGrill = discovered.value.find(
+      (s) => s.name === 'grill-me' && s.scopeKind === 'workspace',
+    )!;
+    const globalGrill = discovered.value.find(
+      (s) => s.name === 'grill-me' && s.scopeKind === 'global',
+    )!;
     const missingSkill = discovered.value.find((s) => s.name === 'grill-me-plus')!;
 
     // Act
@@ -364,6 +388,10 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     // Missing explanation defaults Raw SKILL.md tab to active
     expect(missingHtml).toContain('class="tab-btn active" data-tab="raw"');
     expect(guideHtml).toContain('Matt Pocock');
+    expect(guideHtml).toContain('class="ns-header"');
+    expect(guideHtml).toContain('data-ns-seg="learn"');
+    expect(guideHtml).toContain('data-ns-seg="graph"');
+    expect(guideHtml).toContain('data-ns-seg="skills"');
     expect(linked).toContain('data-skill-name="grill-me-plus"');
     expect(linked).toContain('data-skill-name="grill-me"');
   });
@@ -436,7 +464,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
 
     expect(ext.treeProvider.getTreeItem(grillNode).checkboxState).toBe('checked');
     expect(ext.treeProvider.getTreeItem(dupNode).checkboxState).toBe('unchecked');
-    expect(ext.treeProvider.getTreeItem(grillNode).tooltipMarkdown).toContain('command:skillbase.toggleSkill');
+    expect(ext.treeProvider.getTreeItem(grillNode).tooltipMarkdown).toContain(
+      'command:skillbase.toggleSkill',
+    );
 
     await fake.emitCheckbox<SkillBaseTreeNode>('skillbase.skillsView', [
       { node: grillNode, checked: false },
@@ -454,9 +484,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
 
     // 3. SKILL SETS view: inspect emptySet, drag stale-one onto emptySet, toggle set checkbox, create & delete set
     const setRoots = await ext.setsTreeProvider.getChildren();
-    const emptySetNode = setRoots.find(
-      (n) => n.kind === 'set-group' && n.set.name === 'emptySet',
-    )!;
+    const emptySetNode = setRoots.find((n) => n.kind === 'set-group' && n.set.name === 'emptySet')!;
     expect(ext.setsTreeProvider.getTreeItem(emptySetNode).description).toContain('empty');
 
     const skillsDnd = fake.treeViews.get('skillbase.skillsView')?.options?.dragAndDrop;
@@ -496,19 +524,15 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
 
     fake.quickPickQueue.push('[STALE] mattpocock/skills/stale-one (workspace)');
     await fake.runCommand('skillbase.showAttentionItems');
-    const staleSkill = ext.treeProvider
-      .getSnapshot()
-      .skills.find((s) => s.name === 'stale-one')!;
-    const grillSkill = ext.treeProvider
-      .getSnapshot()
-      .skills.find((s) => s.name === 'grill-me')!;
+    const staleSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'stale-one')!;
+    const grillSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'grill-me')!;
     const stalePanel = fake.webviewPanels.get(`skill:${staleSkill.scopeId}:stale-one`);
     expect(stalePanel).toBeDefined();
     expect(fake.treeViews.get('skillbase.skillsView')?.revealed.length).toBeGreaterThan(0);
 
     // 5. Interactive WebviewPanel messages (copyText, toggleSkill, openNamespaceGuide, enable/disableNamespace, deleteSkill)
-    await stalePanel!.sendMessage({ type: 'copyText', text: '/skillbase-explain stale-one' });
-    expect(fake.clipboardHistory).toContain('/skillbase-explain stale-one');
+    await stalePanel!.sendMessage({ type: 'copyText', text: '/skillbase-setup stale-one' });
+    expect(fake.clipboardHistory).toContain('/skillbase-setup stale-one');
 
     await stalePanel!.sendMessage({ type: 'toggleSkill' });
     expect(await fs.exists('/repo/.agents/skills-disabled/stale-one/SKILL.md')).toBe(true);
@@ -560,5 +584,578 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     ext.dispose();
     expect(nsPanel!.disposed).toBe(true);
     expect(grillPanel!.disposed).toBe(true);
+  });
+
+  it('renderNamespaceGuideHtml_SkillsDirectoryWithAndWithoutJourneys_RendersGroupedCardsSearchInvocationFiltersWorkflowDisclosureAndConflictRouting', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const tddMd = '---\nname: tdd\n---\n# TDD\n';
+    const hiddenMd = '---\nname: hidden-helper\nuser-invocable: false\n---\n# Hidden Helper\n';
+    const dupMd = '---\nname: dup-skill\n---\n# Dup Skill\n';
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+          'hidden-helper': { source: 'mattpocock/skills' },
+          'dup-skill': { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skills-disabled/tdd/SKILL.md': tddMd,
+      '/repo/.agents/skills/hidden-helper/SKILL.md': hiddenMd,
+      '/repo/.agents/skills/dup-skill/SKILL.md': dupMd,
+      '/repo/.agents/skills-disabled/dup-skill/SKILL.md': dupMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Runs a structured interview.',
+            produces: 'Design decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            examples: ['/grill-me plan feature'],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+          tdd: {
+            summary: 'Drives red-green-refactor loops.',
+            produces: 'Failing and passing tests',
+            taskGroup: 'Testing',
+            externalWrites: ['none'],
+            examples: ['/tdd'],
+            contentHash: computeSkillContentHash(tddMd, null),
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+          'hidden-helper': {
+            summary: 'Model-only background helper.',
+            produces: 'Context summary',
+            taskGroup: 'Testing',
+            externalWrites: ['none'],
+            examples: [],
+            contentHash: computeSkillContentHash(hiddenMd, null),
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+          'dup-skill': {
+            summary: 'Exists in both active and disabled directories.',
+            produces: 'None',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            examples: [],
+            contentHash: computeSkillContentHash(dupMd, null),
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+        },
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['Start with /grill-me then invoke /tdd'],
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    const guideRes = await service.getNamespaceGuide('mattpocock/skills', {
+      scopeFilter: 'workspace',
+    });
+    if (!discovered.ok || !guideRes.ok) throw new Error('setup failed');
+
+    const graphWithJourneys: NamespaceGraphResult = {
+      namespace: 'mattpocock/skills',
+      status: 'fresh',
+      sourceHash: 'h1',
+      graphsPath: '/repo/.agents/skillbase-graphs.json',
+      skills: guideRes.value.skills,
+      graph: {
+        namespace: 'mattpocock/skills',
+        authorDisplayName: 'Matt Pocock',
+        mentalModel: {
+          headline: 'Spine + Helpers',
+          summary: 'Structured flow.',
+          routerSkill: 'grill-me',
+          setupSkill: null,
+          principles: [],
+        },
+        layers: [{ id: 'spine', label: 'Spine', band: 'spine', color: '#52a9ff' }],
+        nodes: [
+          { id: 'grill-me', layer: 'spine', order: 0, role: 'Discovery -> Decisions' },
+          { id: 'tdd', layer: 'spine', order: 1, role: 'Red-green loop' },
+        ],
+        edges: [
+          {
+            from: 'grill-me',
+            to: 'tdd',
+            kind: 'invokes',
+            label: 'verifies behavior',
+            evidence: 'Invokes tdd.',
+          },
+        ],
+        journeys: [
+          {
+            id: 'main',
+            title: 'Idea -> Ship',
+            steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Clarify first.' }],
+          },
+        ],
+        sourceHash: 'h1',
+        updatedAt: '2026-12-30T00:00:00Z',
+      },
+    };
+
+    // Act
+    const htmlWithJourneys = renderNamespaceGuideHtml({
+      guideResult: guideRes.value,
+      graphResult: graphWithJourneys,
+      allSkills: discovered.value,
+      invocationFilter: 'all',
+      nonce: 'nonce-sk-1',
+    });
+    const htmlWithoutJourneys = renderNamespaceGuideHtml({
+      guideResult: guideRes.value,
+      allSkills: discovered.value,
+      invocationFilter: 'all',
+      nonce: 'nonce-sk-2',
+    });
+
+    // Assert: search input, invocation segmented filter, Task Group pills with counts, no legacy <table>
+    expect(htmlWithJourneys).toContain('Filter 4 skills by name, role, or summary...');
+    expect(htmlWithJourneys).toContain('data-sk-mode="all"');
+    expect(htmlWithJourneys).toContain('data-sk-mode="user"');
+    expect(htmlWithJourneys).toContain('data-sk-mode="internal"');
+    expect(htmlWithJourneys).toContain('You invoke');
+    expect(htmlWithJourneys).toContain('Internal');
+    expect(htmlWithJourneys).toContain('data-tg="ALL"');
+    expect(htmlWithJourneys).toContain('data-tg="Planning"');
+    expect(htmlWithJourneys).toContain('data-tg="Testing"');
+    expect(htmlWithJourneys).not.toContain('<table');
+
+    // Assert: Suggested Workflow disclosure collapses when journeys exist, expands when none exist, with clickable /skill chips
+    expect(htmlWithJourneys).toContain('Suggested Workflow');
+    expect(htmlWithJourneys).toContain('data-toggle-wf="1" aria-expanded="false"');
+    expect(htmlWithJourneys).toContain('class="sk-wf-list" hidden');
+    expect(htmlWithJourneys).toContain('data-action="openSkillInspector"');
+    expect(htmlWithoutJourneys).toContain('data-toggle-wf="1" aria-expanded="true"');
+    expect(htmlWithoutJourneys).not.toContain('class="sk-wf-list" hidden');
+
+    // Assert: grouped skill cards, human role subtitle, Internal helper tags, Produces footer, status pills
+    expect(htmlWithJourneys).toContain('class="sk-section"');
+    expect(htmlWithJourneys).toContain('Discovery → Decisions');
+    expect(htmlWithJourneys).toContain('Internal helper');
+    expect(htmlWithJourneys).toContain('Produces: Design decisions');
+    expect(htmlWithJourneys).toContain('Inspect →');
+    // Enabled and disabled skills toggle in place
+    expect(htmlWithJourneys).toContain(
+      'data-action="toggleSkill" data-scope-id="workspace:agent-skills:/repo" data-skill-name="grill-me"',
+    );
+    expect(htmlWithJourneys).toContain(
+      'data-action="toggleSkill" data-scope-id="workspace:agent-skills:/repo" data-skill-name="tdd"',
+    );
+    // Conflict pill opens Skill Inspector and NEVER sends toggleSkill
+    expect(htmlWithJourneys).toContain(
+      'class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="workspace:agent-skills:/repo" data-skill-name="dup-skill"',
+    );
+    expect(htmlWithJourneys).not.toContain(
+      'data-action="toggleSkill" data-scope-id="workspace:agent-skills:/repo" data-skill-name="dup-skill"',
+    );
+
+    // Assert: client script persists state, supports Clear filters, compiles cleanly with vm.Script, zero inline handlers
+    expect(htmlWithJourneys).toContain('skillsSearch');
+    expect(htmlWithJourneys).toContain('skillsMode');
+    expect(htmlWithJourneys).toContain('taskGroup');
+    expect(htmlWithJourneys).toContain('workflowOpen');
+    expect(htmlWithJourneys).toContain('Clear filters');
+    expect(htmlWithJourneys).not.toMatch(
+      /\bon(?:click|change|input|load|error|keydown|keyup|mouseover|submit)\s*=/i,
+    );
+    const scripts = [...htmlWithJourneys.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(scripts.length).toBeGreaterThanOrEqual(4);
+    for (const scriptMatch of scripts) {
+      expect(() => new vm.Script(scriptMatch[1]!)).not.toThrow();
+    }
+  });
+
+  it('Given an open Namespace Guide WebviewPanel with normal and conflicted skills, when the webview sends toggleSkill for a normal skill and openSkillInspector for a conflict pill, then the normal skill toggles in place while the conflict opens Skill Inspector without overwriting either directory', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive copy\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\nDisabled copy\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createEnhancedFakeHost(fs, ['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    await fake.runCommand('skillbase.viewNamespaceGuide', mpGroup);
+    const nsPanel = fake.webviewPanels.get('namespace:mattpocock/skills')!;
+    const grillSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'grill-me')!;
+    const dupSkill = ext.treeProvider.getSnapshot().skills.find((s) => s.name === 'dup')!;
+
+    // Act: click Enabled pill on grill-me -> sends toggleSkill with scopeId & skillName
+    await nsPanel.sendMessage({
+      type: 'toggleSkill',
+      scopeId: grillSkill.scopeId,
+      skillName: 'grill-me',
+    });
+    // Act: click Conflict pill on dup -> sends openSkillInspector with scopeId & skillName
+    await nsPanel.sendMessage({
+      type: 'openSkillInspector',
+      scopeId: dupSkill.scopeId,
+      skillName: 'dup',
+    });
+
+    // Assert
+    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills/dup/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/dup/SKILL.md')).toBe(true);
+    const dupInspector = fake.webviewPanels.get(`skill:${dupSkill.scopeId}:dup`);
+    expect(dupInspector).toBeDefined();
+    expect(dupInspector?.html).toContain('Active / Disabled Conflict');
+
+    ext.dispose();
+  });
+
+  it('renderSkillInspectorHtml_UnifiedAppleCleanStyleWithRoleConflictShadowStaleAndExamples_RendersSegmentedBarCardsSyntaxExamplesAndValidScript', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/home/dev/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nGlobal\n',
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive changed\n',
+      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\nDisabled\n',
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 1,
+        skills: {
+          'grill-me': {
+            summary: 'Runs a structured interview before writing code.',
+            whenToUse: ['Before writing a spec or PRD.'],
+            howItWorks: ['Walks each decision branch systematically.'],
+            produces: 'Resolved design decisions',
+            taskGroup: 'Planning',
+            externalWrites: ['none'],
+            platformLimits: ['Manual slash only'],
+            differences: ['Interactive grilling instead of passive summary'],
+            examples: ['/grill-me design billing checkout'],
+            contentHash: computeSkillContentHash(grillMd, null),
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+          dup: {
+            summary: 'Stale conflicted skill summary.',
+            produces: 'Artifact',
+            taskGroup: 'Planning',
+            externalWrites: ['Writes .agents/file.md'],
+            examples: ['/dup'],
+            contentHash: '0'.repeat(64),
+            updatedAt: '2026-12-30T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+
+    const grillSkill = discovered.value.find((s) => s.name === 'grill-me')!;
+    const globalDup = discovered.value.find((s) => s.name === 'dup' && s.scopeKind === 'global')!;
+    const wsDup = discovered.value.find((s) => s.name === 'dup' && s.scopeKind === 'workspace')!;
+
+    // Act
+    const freshHtml = renderSkillInspectorHtml({
+      skill: grillSkill,
+      rawMarkdown: grillMd,
+      shadowsLowerScopes: [],
+      role: 'Discovery -> Decisions',
+      nonce: 'nonce-ins-1',
+    });
+    const conflictShadowHtml = renderSkillInspectorHtml({
+      skill: {
+        ...wsDup,
+        shadowedBy: {
+          shadowedByScopeId: globalDup.scopeId,
+          shadowedByScopeKind: globalDup.scopeKind,
+          shadowedByScopeLabel: globalDup.scopeLabel,
+        },
+      },
+      rawMarkdown: '# Dup',
+      shadowsLowerScopes: [globalDup],
+      nonce: 'nonce-ins-2',
+    });
+
+    // Assert: unified Apple-clean tokens, segmented bar, role subtitle, rounded cards, syntax-colored example
+    expect(freshHtml).toContain('--lw-surface');
+    expect(freshHtml).toContain('--lw-bg');
+    expect(freshHtml).toContain('body.vscode-light');
+    expect(freshHtml).toContain('body.vscode-dark');
+    expect(freshHtml).toContain('body.vscode-high-contrast');
+    expect(freshHtml).toContain('class="seg-control" role="tablist"');
+    expect(freshHtml).toContain('class="tab-btn active" data-tab="explanation"');
+    expect(freshHtml).toContain('class="tab-btn " data-tab="raw"');
+    expect(freshHtml).toContain('Discovery → Decisions');
+    expect(freshHtml).toContain('class="ins-card"');
+    expect(freshHtml).toContain('class="facts-grid"');
+    expect(freshHtml).toContain('class="lw-example-box"');
+    expect(freshHtml).toContain(
+      '<span class="lw-prompt-slash">/grill-me</span> design billing checkout',
+    );
+    expect(freshHtml).toContain('data-action="toggleSkill"');
+    expect(freshHtml).toContain('data-action="manageSets"');
+    expect(freshHtml).toContain('data-action="assignNamespace"');
+    expect(freshHtml).toContain('data-action="openRawSkillFile"');
+    expect(freshHtml).toContain('data-action="deleteSkill"');
+
+    // Assert: conflict, shadow, stale banners & external write warning pill preserved
+    expect(conflictShadowHtml).toContain('Active / Disabled Conflict');
+    expect(conflictShadowHtml).toContain('data-action="resolveConflict" data-keep="active"');
+    expect(conflictShadowHtml).toContain('data-action="resolveConflict" data-keep="disabled"');
+    expect(conflictShadowHtml).toContain('Jump to Active Copy');
+    expect(conflictShadowHtml).toContain('View Shadowed Copy');
+    expect(conflictShadowHtml).toContain('Stale explanation:');
+    expect(conflictShadowHtml).toContain('/skillbase-setup dup');
+    expect(conflictShadowHtml).toContain('Writes .agents/file.md');
+
+    // Assert: strict CSP, zero external CDNs, zero inline handlers, valid vm.Script
+    expect(freshHtml).toContain(
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-nonce-ins-1';",
+    );
+    expect(freshHtml).not.toMatch(/https?:\/\/[^\s"'<>]*cdn/i);
+    expect(freshHtml).not.toMatch(
+      /\bon(?:click|change|input|load|error|keydown|keyup|mouseover|submit)\s*=/i,
+    );
+    const scripts = [...freshHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(scripts).toHaveLength(1);
+    expect(() => new vm.Script(scripts[0]![1]!)).not.toThrow();
+  });
+
+  it('renderInspectorAndNamespaceGuideHtml_ScriptCloseTagInScopeIdOrNamespace_EscapesInlineJsonWithoutScriptBreakout', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+    const baseSkill = discovered.value[0]!;
+    const evilScopeId = 'workspace:agent-skills:</script><script>alert("xss")</script>';
+    const evilNamespace = 'evil/</script><script>alert("ns")</script>';
+
+    // Act
+    const inspectorHtml = renderSkillInspectorHtml({
+      skill: { ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace },
+      rawMarkdown: '# Grill',
+      shadowsLowerScopes: [],
+      nonce: 'nonce-safe-json-1',
+    });
+    const guideHtml = renderNamespaceGuideHtml({
+      guideResult: {
+        namespace: evilNamespace,
+        guide: null,
+        skills: [{ ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace }],
+      },
+      allSkills: [{ ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace }],
+      invocationFilter: 'all',
+      nonce: 'nonce-safe-json-2',
+    });
+
+    // Assert
+    expect(inspectorHtml).not.toContain('</script><script>alert("xss")');
+    expect(guideHtml).not.toContain('</script><script>alert("ns")');
+    expect(inspectorHtml).toContain('\\u003c/script\\u003e');
+    expect(guideHtml).toContain('\\u003c/script\\u003e');
+
+    const inspectorScripts = [...inspectorHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(inspectorScripts).toHaveLength(1);
+    expect(() => new vm.Script(inspectorScripts[0]![1]!)).not.toThrow();
+
+    const guideScripts = [...guideHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(guideScripts.length).toBeGreaterThanOrEqual(2);
+    for (const match of guideScripts) {
+      expect(() => new vm.Script(match[1]!)).not.toThrow();
+    }
+  });
+
+  it('renderInspectorAndNamespaceGuideHtml_RapidDoubleClickCopyButton_ClearsPreviousTimerAndRestoresOriginalLabel', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+    const skill = discovered.value[0]!;
+
+    const inspectorHtml = renderSkillInspectorHtml({
+      skill,
+      rawMarkdown: '# Grill',
+      shadowsLowerScopes: [],
+      nonce: 'nonce-copy-1',
+    });
+    const guideHtml = renderNamespaceGuideHtml({
+      guideResult: {
+        namespace: 'mattpocock/skills',
+        guide: null,
+        skills: [skill],
+      },
+      allSkills: [skill],
+      invocationFilter: 'all',
+      nonce: 'nonce-copy-2',
+    });
+
+    const inspectorScript = inspectorHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
+    const guideShellScript = guideHtml.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
+
+    const runCopyDoubleClickCheck = (scriptSource: string, initialLabel: string) => {
+      const clickListeners: Array<(ev: unknown) => void> = [];
+      let nextTimerId = 1;
+      const activeTimers = new Map<number, () => void>();
+      const clearedTimerIds: number[] = [];
+      const postedMessages: unknown[] = [];
+
+      const copyButton = {
+        textContent: initialLabel,
+        getAttribute: (name: string) => (name === 'data-copy' ? '/skillbase-setup grill-me' : null),
+        closest: (selector: string) => (selector === 'button' ? copyButton : null),
+      };
+
+      const sandbox: Record<string, unknown> = {
+        document: {
+          addEventListener: (type: string, fn: (ev: unknown) => void) => {
+            if (type === 'click') clickListeners.push(fn);
+          },
+          querySelectorAll: () => [],
+          querySelector: () => null,
+          getElementById: () => null,
+        },
+        acquireVsCodeApi: () => ({
+          postMessage: (msg: unknown) => postedMessages.push(msg),
+          getState: () => null,
+          setState: () => {},
+        }),
+        addEventListener: () => {},
+        dispatchEvent: () => true,
+        CustomEvent: class CustomEvent {
+          constructor(public readonly type: string) {}
+        },
+        Event: class Event {
+          constructor(public readonly type: string) {}
+        },
+        setTimeout: (fn: () => void) => {
+          const id = nextTimerId++;
+          activeTimers.set(id, fn);
+          return id;
+        },
+        clearTimeout: (id: number) => {
+          clearedTimerIds.push(id);
+          activeTimers.delete(id);
+        },
+      };
+      sandbox.globalThis = sandbox;
+      sandbox.window = sandbox;
+
+      new vm.Script(scriptSource).runInContext(vm.createContext(sandbox));
+
+      // Act: rapid double-click before first timeout expires
+      for (const fn of clickListeners) {
+        fn({ target: copyButton, stopPropagation: () => {} });
+      }
+      const labelAfterFirstClick = copyButton.textContent;
+      for (const fn of clickListeners) {
+        fn({ target: copyButton, stopPropagation: () => {} });
+      }
+      const labelAfterSecondClick = copyButton.textContent;
+
+      // Flush remaining scheduled timers
+      for (const callback of [...activeTimers.values()]) {
+        callback();
+      }
+
+      return {
+        labelAfterFirstClick,
+        labelAfterSecondClick,
+        finalLabel: copyButton.textContent,
+        clearedTimerIds,
+        postedCount: postedMessages.length,
+      };
+    };
+
+    // Act
+    const inspectorResult = runCopyDoubleClickCheck(inspectorScript, 'Copy Command');
+    const guideResult = runCopyDoubleClickCheck(guideShellScript, 'Copy Command');
+
+    // Assert
+    for (const res of [inspectorResult, guideResult]) {
+      expect(res.postedCount).toBe(2);
+      expect(res.labelAfterFirstClick).toBe('Copied');
+      expect(res.labelAfterSecondClick).toBe('Copied');
+      expect(res.clearedTimerIds).toEqual([1]);
+      expect(res.finalLabel).toBe('Copy Command');
+    }
+  });
+
+  it('WebviewHtmlUtils_EscapeInlineJsonArrowsAndWorkspacePrecedence_NormalizesAllEdgeCases', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
+      '/home/dev/.agents/skills/global-only/SKILL.md': '---\nname: global-only\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    if (!discovered.ok) throw new Error('discovery failed');
+    const globalTdd = discovered.value.find((s) => s.name === 'tdd' && s.scopeKind === 'global')!;
+    const wsTdd = discovered.value.find((s) => s.name === 'tdd' && s.scopeKind === 'workspace')!;
+    const globalOnly = discovered.value.find((s) => s.name === 'global-only')!;
+
+    // Act
+    const escaped = escapeHtml(`<a href="x" data-y='z'>&</a>`);
+    const safeJson = serializeSafeInlineJson({ text: '</script>&\u2028\u2029' });
+    const arrows = formatArrows('idea -> spec->code');
+    const wsFirstIndex = indexSkillsByWorkspacePrecedence([wsTdd, globalTdd, globalOnly]);
+    const globalFirstIndex = indexSkillsByWorkspacePrecedence([globalTdd, wsTdd, globalOnly]);
+    const stateContract: NamespaceGuideWebviewState = {
+      segment: 'learn',
+      journeyId: 'main',
+      stepIndex: 0,
+      maxRevealed: 0,
+      activeDetour: null,
+      activeHelper: null,
+      detailsOpen: false,
+      fgSelectedId: 'tdd',
+      fgLens: 'reflow',
+      fgDepth: '1hop',
+      fgSearch: '',
+      skillsSearch: '',
+      skillsMode: 'all',
+      taskGroup: 'ALL',
+      workflowOpen: false,
+    };
+
+    // Assert
+    expect(escaped).toBe('&lt;a href=&quot;x&quot; data-y=&#39;z&#39;&gt;&amp;&lt;/a&gt;');
+    expect(safeJson).toBe('{"text":"\\u003c/script\\u003e\\u0026\\u2028\\u2029"}');
+    expect(arrows).toBe('idea → spec → code');
+    expect(wsFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
+    expect(globalFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
+    expect(wsFirstIndex.get('global-only')?.scopeKind).toBe('global');
+    expect(stateContract.fgLens).toBe('reflow');
+    expect(stateContract.skillsMode).toBe('all');
   });
 });

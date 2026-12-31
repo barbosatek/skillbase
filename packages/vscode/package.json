@@ -22,7 +22,7 @@
         "skillbase.autoInstallCompanionSkill": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically install and update the bundled SkillBase companion skills (skillbase-explain and skillbase-graph) globally (~/.agents/skills/<name>/SKILL.md) when the extension activates."
+          "description": "Automatically install and update the bundled SkillBase companion skill (skillbase-setup) globally (~/.agents/skills/skillbase-setup/SKILL.md) and clean up legacy SkillBase companion skills when the extension activates."
         }
       }
     },
@@ -133,7 +133,7 @@
       },
       {
         "command": "skillbase.setupCompanionSkill",
-        "title": "SkillBase: Install / Update Companion Skills",
+        "title": "SkillBase: Install / Update Companion Skill",
         "icon": "$(sparkle)"
       },
       {

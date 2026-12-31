@@ -43,8 +43,9 @@ import {
 import { SkillDeleter } from '../delete/SkillDeleter.js';
 import {
   BUNDLED_COMPANION_SKILLS,
-  COMPANION_SKILL_NAME,
   extractCompanionSkillVersion,
+  LEGACY_COMPANION_SKILL_NAMES,
+  SETUP_COMPANION_SKILL_NAME,
   type BundledCompanionSkillDefinition,
 } from '../explanations/CompanionSkill.js';
 import {
@@ -926,7 +927,7 @@ export class SkillBaseService {
   }
 
   async getCompanionSkillStatus(
-    skillName: string = COMPANION_SKILL_NAME,
+    skillName: string = SETUP_COMPANION_SKILL_NAME,
   ): Promise<CompanionSkillStatus> {
     const def = this.resolveBundledCompanionSkill(skillName);
     const activePath = path.join(this.homeDir, '.agents', 'skills', def.name, 'SKILL.md');
@@ -979,7 +980,7 @@ export class SkillBaseService {
   }
 
   async installCompanionSkill(
-    skillName: string = COMPANION_SKILL_NAME,
+    skillName: string = SETUP_COMPANION_SKILL_NAME,
   ): Promise<CompanionSkillInstallResult> {
     const def = this.resolveBundledCompanionSkill(skillName);
     const before = await this.getCompanionSkillStatus(def.name);
@@ -996,11 +997,50 @@ export class SkillBaseService {
   }
 
   async installAllCompanionSkills(): Promise<readonly CompanionSkillInstallResult[]> {
+    const removedLegacySkills = await this.cleanupLegacyCompanionSkills();
     const results: CompanionSkillInstallResult[] = [];
-    for (const def of BUNDLED_COMPANION_SKILLS) {
-      results.push(await this.installCompanionSkill(def.name));
+    for (let i = 0; i < BUNDLED_COMPANION_SKILLS.length; i += 1) {
+      const def = BUNDLED_COMPANION_SKILLS[i]!;
+      const result = await this.installCompanionSkill(def.name);
+      results.push(i === 0 ? { ...result, removedLegacySkills } : result);
     }
     return results;
+  }
+
+  private async cleanupLegacyCompanionSkills(): Promise<readonly string[]> {
+    const removed = new Set<string>();
+    const roots = [
+      path.join(this.homeDir, '.agents', 'skills'),
+      path.join(this.homeDir, '.agents', 'skills-disabled'),
+    ];
+
+    for (const legacyName of LEGACY_COMPANION_SKILL_NAMES) {
+      for (const rootDir of roots) {
+        const skillDir = path.join(rootDir, legacyName);
+        const dirStat = await this.fs.lstat(skillDir);
+        if (dirStat === null || !dirStat.isDirectory || dirStat.isSymbolicLink) {
+          continue;
+        }
+        const skillMdPath = path.join(skillDir, 'SKILL.md');
+        const mdStat = await this.fs.lstat(skillMdPath);
+        if (mdStat === null || !mdStat.isFile) {
+          continue;
+        }
+        let content: string;
+        try {
+          content = await this.fs.readFile(skillMdPath);
+        } catch {
+          continue;
+        }
+        if (extractCompanionSkillVersion(content) === null) {
+          continue;
+        }
+        await this.fs.rm(skillDir, { recursive: true, force: true });
+        removed.add(legacyName);
+      }
+    }
+
+    return [...removed].sort((a, b) => a.localeCompare(b));
   }
 
   private resolveBundledCompanionSkill(skillName: string): BundledCompanionSkillDefinition {
