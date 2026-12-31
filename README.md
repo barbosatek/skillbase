@@ -4,14 +4,14 @@
 
 **Cross-harness AI agent skill manager CLI (`skillbase` / `skb`) and VS Code extension.**
 
-Organize installed skills by author namespace, group them into reusable skill sets, toggle them safely in place, inspect rich explanations, and explore interactive mental-model skill graphs—with zero LLM API keys or runtime dependencies.
+Organize installed skills by **Namespace**, group them into **Skill Sets**, toggle them safely in place, inspect **Skill Explanations**, and explore **Learning Journeys** and **Skill Graphs**—with zero LLM API keys or runtime dependencies.
 
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.90-007ACC?logo=visualstudiocode&logoColor=white)](packages/vscode/README.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](packages/vscode/LICENSE)
 
-[Why SkillBase?](#why-skillbase) · [Visual Tour](#visual-tour) · [Quick Start](#quick-start) · [Companion Skills](#bundled-companion-skills-zero-api-keys) · [CLI Reference](#cli-reference-skillbase--skb) · [Architecture](#architecture)
+[Why SkillBase?](#why-skillbase) · [Visual Tour](#visual-tour) · [Quick Start](#quick-start) · [Companion Skill](#bundled-companion-skill-zero-api-keys) · [CLI Reference](#cli-reference-skillbase--skb) · [Architecture](#architecture)
 
 </div>
 
@@ -39,23 +39,24 @@ Manage skills right inside the VS Code Activity Bar using 100% native sidebar AP
 - **1-click native checkboxes** on **Skills** and **Skill Sets**, with manual conflict interception so local edits are never overwritten.
 - **Color-coded badges** (`!` conflict, `~` stale explanation, `S` shadowed) and an Activity Bar attention counter.
 - **Drag-and-drop Skill Sets:** Drag any skill from **Skills** onto any set (including empty sets) in **Skill Sets**.
-- **Interactive Skill Inspector:** Inspect `When to Use`, `How It Works`, `Produces`, `External Writes`, `Differences`, copyable `Examples`, raw `SKILL.md`, side-by-side conflict resolution, and bidirectional shadowing notices.
+- **Interactive Skill Inspector:** Shares the unified `[ Explanation | Raw SKILL.md ]` bar and VS Code `--vscode-*` theme tokens. Inspect `When to Use`, `How It Works`, `Produces`, `External Writes`, `Differences`, copyable `Examples`, raw `SKILL.md`, side-by-side conflict resolution, and bidirectional shadowing notices.
 
 ![SkillBase VS Code Enhanced Native Workbench](docs/assets/vscode-workbench.png)
 
 ---
 
-### 2. Mental-Model Skill Graph (Full Map & Focus Reflow)
+### 2. Unified `[ Learn | Graph | Skills ]` Namespace Guide
 
-Open any **Namespace Guide** in VS Code to explore how an author's skills connect as a system—rendered in zero-CDN interactive SVG driven by `skillbase-graphs.json`:
+Open any **Namespace Guide** in VS Code to explore an author's skills through one flat toolbar (`Author · active/total` | `[ Learn | Graph | Skills ]` | `Enable All · Disable All`). Live sidebar toggles sync via incremental `postMessage` updates without resetting your step or camera zoom.
 
-- **Full Namespace Map:** Groups every skill into semantic bands (On-Ramps & Setup, Primary Spine, Detours, Runtime Primitives, and Standalone utilities) with 5 typed edge relations (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`) and playable step-by-step **Walkthroughs**.
+- **Learn (Progressive Learning Journeys):** Default view when journeys exist. Pick a realistic task prompt on the Task Picker, then step through the split Narrative Coach and animated 2-tier S-curve SVG constellation. Inspect internal helper skills in floating popovers and explore `What if?` detours inline.
+- **Graph (Full Map & Focus Reflow):** View every skill grouped into 5 semantic bands with 5 typed edge relations (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`). Select a skill to fade unrelated nodes and glide connected skills into a zero-overlap Focus Reflow constellation (`Before This`, `Detours & Alternatives`, `Next Steps`, `Calls Under the Hood`) beside the Pivot Inspector drawer.
 
 ![SkillBase Mental-Model Skill Graph Full Map](docs/assets/skill-graph-overview.png)
 
-- **Focus Reflow Mode:** Select any skill and every unconnected skill fades to zero opacity. Connected skills physically glide into a zero-overlap constellation (`Before This`, `Detours & Alternatives`, `Next Steps`, `Calls Under the Hood`) while the camera auto-fits beside the Pivot Inspector drawer. Click any skill chip to pivot, or click **Open in Skill Inspector ↗** to jump straight to its full inspector.
-
 ![SkillBase Skill Graph Focus Reflow Mode](docs/assets/skill-graph-focus-reflow.png)
+
+- **Skills (Scannable Grouped Directory):** Filter skills with instant search, `[ All | You invoke | Internal ]` chips, Task Group pills, and a collapsible `Suggested Workflow` disclosure. Click any card's `Enabled` or `Disabled` pill to toggle in place, or click a `Conflict` pill to open the **Skill Inspector** conflict resolver.
 
 ---
 
@@ -74,7 +75,7 @@ Use `skillbase` (or `skb`) in any terminal or harness—launch the Claude Code�
 | **Safe In-Place Toggling** | Moves skills between `<skills-dir>` and `<skills-dir>-disabled` at the same directory depth so relative symlinks stay valid. Never overwrites conflicts. |
 | **Invocation Filtering** | Parses `user-invocable`, `disable-model-invocation`, and `agents/openai.yaml` (`allow_implicit_invocation`) to filter `all`, `user-only`, `user-invocable`, or `model-invocable`. |
 | **Confirmed Deletion** | Moves files to OS Trash in VS Code (or confirmed removal in CLI), removes symlink entries without touching targets, and prunes `skillbase.json`, lockfiles, explanations, and graphs. |
-| **Bundled Companion Skills** | Ships `/skillbase-explain` and `/skillbase-graph` globally so your active harness LLM populates sidecar metadata with SHA-256 staleness tracking. |
+| **Bundled Companion Skill** | Ships `/skillbase-setup` globally so your active harness LLM populates both sidecar stores with SHA-256 staleness tracking. |
 
 ## Quick Start
 
@@ -112,22 +113,22 @@ npx @vscode/vsce package --no-dependencies --out /tmp/skillbase-vscode.vsix
 code --install-extension /tmp/skillbase-vscode.vsix --force
 ```
 
-When the VS Code extension activates, it automatically installs and updates both bundled companion skills (`skillbase-explain` and `skillbase-graph`) to `~/.agents/skills/` (controlled by `skillbase.autoInstallCompanionSkill`, default `true`).
+When the VS Code extension activates, it installs and updates the bundled `skillbase-setup` **Companion Skill** at `~/.agents/skills/skillbase-setup/SKILL.md` (`skillbase.autoInstallCompanionSkill`, default `true`). On upgrade, SkillBase safely removes unmodified legacy `skillbase-explain` and `skillbase-graph` folders that carry its `skillbase-companion-version:` header while preserving any custom user-authored skills.
 
-## Bundled Companion Skills (Zero API Keys)
+## Bundled Companion Skill (Zero API Keys)
 
-SkillBase stays **100% local and deterministic** with no LLM SDKs, API keys, or network calls. Instead, it bundles two manual slash-command **Companion Skills** (`disable-model-invocation: true`) that use whichever model you already run in Claude Code, Codex, Cursor, or Antigravity:
+SkillBase stays **100% local and deterministic** with no LLM SDKs, API keys, or network calls. It bundles one manual slash-command **Companion Skill** (`/skillbase-setup`, `disable-model-invocation: true`) that runs inside Claude Code, Codex, Cursor, or Antigravity and populates both sidecar stores in one pass:
 
-| Companion Skill | Sidecar File | What It Generates |
+| Sidecar Store | CLI Validation Primitive | What `/skillbase-setup` Generates |
 | --- | --- | --- |
-| **`/skillbase-explain`** | `skillbase-explanations.json` | ASD-STE100 per-skill `summary`, `whenToUse`, `howItWorks`, `produces`, `taskGroup`, `externalWrites`, `platformLimits`, `differences`, `examples`, plus **Namespace Guides** and workflows. |
-| **`/skillbase-graph`** | `skillbase-graphs.json` | Author `mentalModel` thesis and rules, semantic layout `layers`, evidence-backed typed `edges` (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`), and playable `journeys`. |
+| **`skillbase-explanations.json`** | `skillbase explain --status \| --validate` | Per-skill `summary`, `whenToUse`, `howItWorks`, `produces`, `taskGroup`, `externalWrites`, `platformLimits`, `differences`, `examples`, plus **Namespace Guides**. |
+| **`skillbase-graphs.json`** | `skillbase graph --status \| --validate` | Author `mentalModel`, semantic layout `layers`, evidence-backed typed `edges`, and prompt-led **Learning Journeys** (`category`, `userPrompt`, `tagline`, `steps[].prompt`). |
 
 ### 3-Step Workflow
 
-1. **Install once:** Automatic on VS Code activation, or run `skillbase setup-skill` in the CLI.
-2. **Generate in your harness:** Run `/skillbase-explain` or `/skillbase-graph` (optionally scoped to an author, for example `/skillbase-graph mattpocock`). Both skills read `SKILL.md` files strictly as data, compute SHA-256 hashes so unchanged skills are skipped on future runs, and validate their output via `--validate`.
-3. **Explore live:** VS Code watches both sidecar files and updates the Skill Inspector, Namespace Guide, and animated Skill Graph immediately.
+1. **Install once:** Automatic on VS Code activation, or run `skillbase setup-skill` in the CLI. On upgrade, unmodified legacy `skillbase-explain` and `skillbase-graph` folders are removed automatically.
+2. **Generate in your harness:** Run `/skillbase-setup` (or pass `<namespace>`, `<skill>`, `explanations only`, `graphs only`, or `--force`). The skill reads `SKILL.md` files strictly as data, skips unchanged entries via SHA-256 hashes, and validates both stores with `skillbase explain --validate` and `skillbase graph --validate`.
+3. **Explore live:** VS Code watches both sidecar files and refreshes the **Skill Inspector** and unified `[ Learn | Graph | Skills ]` **Namespace Guide** immediately.
 
 ## CLI Reference (`skillbase` / `skb`)
 
@@ -193,10 +194,10 @@ SkillBase is a `pnpm` TypeScript monorepo targeting Node.js 20+ on macOS and Win
 packages/
 ├── core/     Harness Adapter registry, multi-scope discovery, provenance & invocation parsers,
 │             deterministic sidecar stores (skillbase.json, skillbase-explanations.json,
-│             skillbase-graphs.json), bundled companion skills, toggle & delete engines
+│             skillbase-graphs.json), bundled skillbase-setup companion skill, toggle & delete engines
 ├── cli/      Hybrid CLI (`skillbase` / `skb`) with interactive Ink (React) TUI and JSON subcommands
 └── vscode/   Native Activity Bar Skills & Skill Sets views, FileDecorationProvider, drag-and-drop,
-              interactive Skill Inspector, Namespace Guide + zero-CDN SVG Skill Graph, live watcher
+              aligned Skill Inspector, unified [ Learn | Graph | Skills ] Namespace Guide, live watcher
 ```
 
 All metadata lives beside each scope's skills directory as deterministic, key-sorted JSON so teams can commit or `.gitignore` each file independently:
@@ -224,9 +225,9 @@ pnpm test:e2e      # Isolated E2E tests against compiled CLI binary and VS Code 
 - [GLOSSARY.md](GLOSSARY.md) — Canonical domain vocabulary and terms to avoid.
 - [CODING_STANDARDS.md](CODING_STANDARDS.md) — Implementation conventions and pre-PR checklist.
 - [TESTING_STANDARDS.md](TESTING_STANDARDS.md) — Test levels, coverage gates, and regression-test rules.
-- [docs/adr/](docs/adr/) — Accepted Architecture Decision Records (`ADR-0001` through `ADR-0008`).
-- [docs/specs/](docs/specs/) — Feature specifications ([SkillBase v1](docs/specs/skillbase-v1.md), [Invocation Filter](docs/specs/invocation-filter.md), [Skill Deletion](docs/specs/skill-deletion.md), [Skill Explanations](docs/specs/skill-explanations.md), [Skill Graphs](docs/specs/skill-graph.md), [VS Code Enhanced Native Workbench](docs/specs/vscode-enhanced-native-workbench.md)).
-- [docs/ux-mocks/index.html](docs/ux-mocks/index.html) — Standalone interactive HTML prototypes for Proposal A, Mental-Model Skill Graph, and Proposal D.
+- [docs/adr/](docs/adr/) — Accepted Architecture Decision Records (`ADR-0001` through [`ADR-0009`](docs/adr/0009-unified-setup-companion-skill-and-learn-view.md)).
+- [docs/specs/](docs/specs/) — Feature specifications ([SkillBase v1](docs/specs/skillbase-v1.md), [Invocation Filter](docs/specs/invocation-filter.md), [Skill Deletion](docs/specs/skill-deletion.md), [Skill Explanations](docs/specs/skill-explanations.md), [Skill Graphs](docs/specs/skill-graph.md), [VS Code Enhanced Native Workbench](docs/specs/vscode-enhanced-native-workbench.md), [Unified `skillbase-setup` & `[ Learn | Graph | Skills ]`](docs/specs/unified-setup-and-learn-view.md)).
+- [docs/ux-mocks/index.html](docs/ux-mocks/index.html) — Standalone interactive HTML prototypes for Proposal A, Extension v2 (`[ Learn | Graph | Skills ]`), and Proposal D.
 - [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) — Issue tracker, labels, branch, and PR conventions.
 
 ## License
