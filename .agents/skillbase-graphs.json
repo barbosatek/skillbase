@@ -263,20 +263,6 @@
           "evidence": "/shipping-and-launch produces output that feeds directly into /deprecation-and-migration (retire legacy)."
         },
         {
-          "from": "context-engineering",
-          "to": "spec-driven-development",
-          "kind": "requires",
-          "label": "rules & context",
-          "evidence": "/context-engineering depends on setup or conventions established by /spec-driven-development (rules & context)."
-        },
-        {
-          "from": "constraint-driven-development",
-          "to": "code-review-and-quality",
-          "kind": "requires",
-          "label": "CONSTRAINTS.md bar",
-          "evidence": "/constraint-driven-development depends on setup or conventions established by /code-review-and-quality (CONSTRAINTS.md bar)."
-        },
-        {
           "from": "constraint-driven-development",
           "to": "ci-cd-and-automation",
           "kind": "flows-into",
@@ -387,6 +373,41 @@
           "kind": "alternative-to",
           "label": "new API vs sunset",
           "evidence": "/api-and-interface-design and /deprecation-and-migration serve competing approaches to a similar goal (new API vs sunset)."
+        },
+        {
+          "from": "spec-driven-development",
+          "to": "context-engineering",
+          "kind": "requires",
+          "label": "scoped context",
+          "evidence": "spec-driven-development Phase 4 instructs using context-engineering to load targeted spec sections and source files."
+        },
+        {
+          "from": "code-review-and-quality",
+          "to": "constraint-driven-development",
+          "kind": "requires",
+          "label": "CONSTRAINTS.md bar",
+          "evidence": "constraint-driven-development defines the written CONSTRAINTS.md quality bar enforced during code-review-and-quality."
+        },
+        {
+          "from": "interview-me",
+          "to": "spec-driven-development",
+          "kind": "flows-into",
+          "label": "confirmed intent",
+          "evidence": "interview-me hands concrete confirmed intent directly to spec-driven-development."
+        },
+        {
+          "from": "git-workflow-and-versioning",
+          "to": "documentation-and-adrs",
+          "kind": "flows-into",
+          "label": "record decisions",
+          "evidence": "using-agent-skills sequences documentation-and-adrs directly after git-workflow-and-versioning."
+        },
+        {
+          "from": "shipping-and-launch",
+          "to": "documentation-and-adrs",
+          "kind": "requires",
+          "label": "ADRs & README current",
+          "evidence": "shipping-and-launch pre-launch checklist requires README, ADRs, and changelog updates before launch."
         }
       ],
       "journeys": [
@@ -479,7 +500,7 @@
         }
       ],
       "sourceHash": "edc66f22764bf3ae7fad26369dec9a517049e383dc4e1457f9e007926714d0a7",
-      "updatedAt": "2026-12-28T06:34:50.054Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "cursor/plugins": {
       "namespace": "cursor/plugins",
@@ -892,13 +913,6 @@
       ],
       "edges": [
         {
-          "from": "setup-pstack",
-          "to": "poteto-mode",
-          "kind": "requires",
-          "label": "pstack-models.mdc",
-          "evidence": "/setup-pstack depends on setup or conventions established by /poteto-mode (pstack-models.mdc)."
-        },
-        {
           "from": "poteto-mode",
           "to": "architect",
           "kind": "invokes",
@@ -1086,6 +1100,118 @@
           "kind": "alternative-to",
           "label": "custom vs Poteto mode",
           "evidence": "/automate-me and /poteto-mode serve competing approaches to a similar goal (custom vs Poteto mode)."
+        },
+        {
+          "from": "poteto-mode",
+          "to": "setup-pstack",
+          "kind": "requires",
+          "label": "pstack-models.mdc",
+          "evidence": "poteto-mode reads per-role model overrides from ~/.cursor/rules/pstack-models.mdc written by setup-pstack."
+        },
+        {
+          "from": "setup-pstack",
+          "to": "create-verification-skill",
+          "kind": "detour",
+          "label": "optional app harness",
+          "evidence": "setup-pstack Step 7 offers to invoke /create-verification-skill when the repo lacks a verify-* skill."
+        },
+        {
+          "from": "setup-pstack",
+          "to": "create-formal-verification-skill",
+          "kind": "detour",
+          "label": "optional formal check",
+          "evidence": "setup-pstack Step 8 offers to invoke /create-formal-verification-skill when the repo lacks a formal verifier."
+        },
+        {
+          "from": "poteto-mode",
+          "to": "interrogate",
+          "kind": "invokes",
+          "label": "contested design check",
+          "evidence": "poteto-mode Non-negotiables routes contested designs to interrogate."
+        },
+        {
+          "from": "poteto-mode",
+          "to": "no-comments",
+          "kind": "invokes",
+          "label": "clean comments pre-review",
+          "evidence": "poteto-mode Non-negotiables invokes no-comments before review."
+        },
+        {
+          "from": "poteto-mode",
+          "to": "technical-writing",
+          "kind": "invokes",
+          "label": "docs & PR style",
+          "evidence": "poteto-mode Non-negotiables routes docs, PR descriptions, and commit messages to technical-writing."
+        },
+        {
+          "from": "poteto-mode",
+          "to": "benchmark-checklist",
+          "kind": "invokes",
+          "label": "vet perf numbers",
+          "evidence": "poteto-mode Non-negotiables routes measured numbers to benchmark-checklist."
+        },
+        {
+          "from": "poteto-mode",
+          "to": "show-me-your-work",
+          "kind": "invokes",
+          "label": "audit long runs",
+          "evidence": "poteto-mode Non-negotiables routes long or unattended work to show-me-your-work."
+        },
+        {
+          "from": "ketchup",
+          "to": "bro",
+          "kind": "invokes",
+          "label": "plain-word voice",
+          "evidence": "ketchup adopts /bro plain-language voice for summaries."
+        },
+        {
+          "from": "automate-me",
+          "to": "unslop",
+          "kind": "invokes",
+          "label": "polish mode prose",
+          "evidence": "automate-me orchestrates unslop to polish generated -mode skill prose."
+        },
+        {
+          "from": "interrogate",
+          "to": "in-your-own-words",
+          "kind": "invokes",
+          "label": "restate intent first",
+          "evidence": "interrogate Frame step restates intent using in-your-own-words."
+        },
+        {
+          "from": "interrogate",
+          "to": "arena",
+          "kind": "invokes",
+          "label": "fan-out & verify",
+          "evidence": "interrogate reuses arena Phase A/B fan-out and Phase F verification."
+        },
+        {
+          "from": "blast-radius",
+          "to": "unslop",
+          "kind": "invokes",
+          "label": "clean report prose",
+          "evidence": "blast-radius instructs writing the final safety writeup through unslop."
+        },
+        {
+          "from": "no-comments",
+          "to": "architect",
+          "kind": "detour",
+          "label": "shape complex fix",
+          "evidence": "no-comments Step 3 invokes /architect once when accepted findings need a structural shape."
+        },
+        {
+          "from": "no-comments",
+          "to": "why",
+          "kind": "invokes",
+          "label": "check constraint history",
+          "evidence": "no-comments Step 2 runs /why before accepting thin IMPORTANT or do-not-remove comment flags."
+        },
+        {
+          "from": "no-comments",
+          "to": "principle-redesign-from-first-principles",
+          "kind": "invokes",
+          "label": "root-cause intent",
+          "evidence": "no-comments Step 4 cites principle-redesign-from-first-principles alongside principle-fix-root-causes."
         }
       ],
       "journeys": [
@@ -1132,9 +1258,7 @@
             },
             {
               "node": "correct",
-              "invokes": [
-                "principle-encode-lessons-in-structure"
-              ],
+              "invokes": [],
               "note": "Turn any repeated agent mistake into a permanent type, lint, or test guardrail.",
               "prompt": "/correct prevent repeated race-condition mistakes"
             }
@@ -1171,7 +1295,7 @@
         }
       ],
       "sourceHash": "d380e4e73670fd168eed9bddfee2f8fd2b7649135d9f0bd3f8261498032d1d21",
-      "updatedAt": "2026-12-28T06:34:50.054Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "mattpocock/skills": {
       "namespace": "mattpocock/skills",
@@ -1799,6 +1923,27 @@
           "kind": "alternative-to",
           "label": "paragraphs vs beats",
           "evidence": "/writing-shape and /writing-beats serve competing approaches to a similar goal (paragraphs vs beats)."
+        },
+        {
+          "from": "wayfinder",
+          "to": "domain-modeling",
+          "kind": "invokes",
+          "label": "glossary & ADRs",
+          "evidence": "wayfinder/SKILL.md explicitly calls the Skill tool for both grilling and domain-modeling when naming the destination and resolving grilling tickets."
+        },
+        {
+          "from": "grill-with-docs",
+          "to": "implement",
+          "kind": "flows-into",
+          "label": "single-session build",
+          "evidence": "ask-matt/SKILL.md step 3 routes single-session builds directly from /grill-with-docs into /implement in the same context window."
+        },
+        {
+          "from": "to-questionnaire",
+          "to": "to-spec",
+          "kind": "flows-into",
+          "label": "stakeholder answers",
+          "evidence": "ask-matt/SKILL.md Standalone notes answers returned from /to-questionnaire are material for /grill-with-docs or /to-spec."
         }
       ],
       "journeys": [
@@ -1872,7 +2017,8 @@
               "invokes": [
                 "research",
                 "prototype",
-                "grilling"
+                "grilling",
+                "domain-modeling"
               ],
               "note": "Chart a map issue of decision tickets—resolving unknowns via research, prototypes, and grilling.",
               "prompt": "/wayfinder real-time collaborative editor architecture"
@@ -1949,7 +2095,7 @@
         }
       ],
       "sourceHash": "f9925a38b74783cf704fa35376def6d45ef8a785b57caff39590ce2decdc97a5",
-      "updatedAt": "2026-12-28T06:34:50.054Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     }
   }
 }

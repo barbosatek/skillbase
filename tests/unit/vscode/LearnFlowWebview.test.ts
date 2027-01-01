@@ -1506,6 +1506,33 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(inspectorStyle.match(/^\.md-doc-count\s*\{/gm)).toHaveLength(1);
     expect(inspectorStyle.match(/^\.md-doc-missing-tag\s*\{/gm)).toHaveLength(1);
   });
+
+  it('LEARN_FLOW_STYLES_HiddenNamespacePanel_DisplayNoneWinsOverFlexRule', () => {
+    // Arrange & Act: inspect every CSS rule in LEARN_FLOW_STYLES targeting .ns-panel
+    const rules = [...LEARN_FLOW_STYLES.matchAll(/([^{}]+)\{([^{}]+)\}/g)].map((m) => ({
+      selectors: m[1]!.split(',').map((s) => s.trim()),
+      body: m[2]!,
+    }));
+    const unqualifiedChildFlexRules = rules.filter(
+      (rule) =>
+        /display\s*:\s*flex/.test(rule.body) &&
+        rule.selectors.some((sel) => /ns-guide-body.*>\s*\.ns-panel(?:\s|$)/.test(sel)),
+    );
+    const hiddenDisplayNoneRule = rules.find(
+      (rule) =>
+        /display\s*:\s*none/.test(rule.body) &&
+        rule.selectors.some((sel) => sel.includes('.ns-panel.hidden')),
+    );
+
+    // Assert: no high-specificity flex rule matches hidden panels, and display:none covers the direct child path
+    expect(unqualifiedChildFlexRules).toHaveLength(0);
+    expect(hiddenDisplayNoneRule).toBeDefined();
+    expect(
+      hiddenDisplayNoneRule?.selectors.some((sel) =>
+        sel.includes('body.ns-guide-body > main.ns-stage > .ns-panel.hidden'),
+      ),
+    ).toBe(true);
+  });
 });
 
 interface LearnDomElement {

@@ -756,4 +756,73 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       );
     }
   });
+
+  it('Given a namespace present in both workspace and global scopes with fresh per-scope graphs, when getNamespaceGraph runs, then it hashes against the graph-owning scope and reports fresh instead of stale', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          implement: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\nworkspace grill',
+      '/repo/.agents/skills/implement/SKILL.md': '---\nname: implement\n---\nworkspace impl',
+      '/home/dev/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\nglobal grill',
+      '/home/dev/.agents/skills/implement/SKILL.md': '---\nname: implement\n---\nglobal impl',
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nglobal tdd',
+      '/home/dev/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'grill-me': 'mattpocock/skills',
+          implement: 'mattpocock/skills',
+          tdd: 'mattpocock/skills',
+        },
+        sets: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    const initialStatuses = await service.getGraphStatus();
+    expect(initialStatuses.ok).toBe(true);
+    if (!initialStatuses.ok) return;
+
+    const wsStatus = initialStatuses.value.find(
+      (e) => e.scopeLabel === 'workspace' && e.namespace === 'mattpocock/skills',
+    )!;
+    const globalStatus = initialStatuses.value.find(
+      (e) => e.scopeLabel === 'global' && e.namespace === 'mattpocock/skills',
+    )!;
+    expect(wsStatus.sourceHash).not.toBe(globalStatus.sourceHash);
+
+    await fs.writeFile(
+      wsStatus.graphsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(wsStatus.sourceHash),
+        },
+      }),
+    );
+    await fs.writeFile(
+      globalStatus.graphsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(globalStatus.sourceHash),
+        },
+      }),
+    );
+
+    // Act
+    const graphRes = await service.getNamespaceGraph('mattpocock/skills');
+
+    // Assert
+    expect(graphRes.ok).toBe(true);
+    if (graphRes.ok) {
+      expect(graphRes.value.status).toBe('fresh');
+      expect(graphRes.value.sourceHash).toBe(wsStatus.sourceHash);
+      expect(graphRes.value.graphsPath).toBe(wsStatus.graphsPath);
+    }
+  });
 });

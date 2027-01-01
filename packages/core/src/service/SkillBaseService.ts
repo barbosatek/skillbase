@@ -1260,9 +1260,9 @@ export class SkillBaseService {
     const canonicalNamespace = skillsResult.value[0]?.namespace ?? namespaceQuery;
     const primaryScopeId = skillsResult.value[0]?.scopeId;
     const primaryScope = scopesResult.value.find((s) => s.id === primaryScopeId);
-    const sourceHash = computeNamespaceGraphHash(skillsResult.value);
 
     let foundGraph: NamespaceSkillGraph | null = null;
+    let foundScope: Scope | null = null;
     let graphsPath = primaryScope?.graphsPath ?? '';
 
     for (const scope of scopesResult.value) {
@@ -1270,12 +1270,14 @@ export class SkillBaseService {
       const exact = document.namespaces[canonicalNamespace];
       if (exact !== undefined) {
         foundGraph = exact;
+        foundScope = scope;
         graphsPath = scope.graphsPath;
         break;
       }
       for (const [nsKey, candidate] of Object.entries(document.namespaces)) {
         if (matchesNamespace(nsKey, namespaceQuery)) {
           foundGraph = candidate;
+          foundScope = scope;
           graphsPath = scope.graphsPath;
           break;
         }
@@ -1284,6 +1286,15 @@ export class SkillBaseService {
         break;
       }
     }
+
+    const hashScopeId = foundScope?.id ?? primaryScopeId;
+    const scopedSkills =
+      hashScopeId !== undefined
+        ? skillsResult.value.filter((s) => s.scopeId === hashScopeId)
+        : skillsResult.value;
+    const sourceHash = computeNamespaceGraphHash(
+      scopedSkills.length > 0 ? scopedSkills : skillsResult.value,
+    );
 
     const status: ExplanationStatus =
       foundGraph === null

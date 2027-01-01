@@ -31,7 +31,7 @@
         "/accessibility-engineering triage and fix our axe-core contrast violations"
       ],
       "contentHash": "a97038aaa8d87bb08bc3b4b846e6ce59acf7665ebf923ca1822ee65524964753",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "api-and-interface-design": {
       "summary": "Designs stable REST, GraphQL, module, and component interfaces using contract-first definitions. Enforces consistent error shapes, boundary validation, and Hyrum's Law awareness.",
@@ -59,7 +59,7 @@
         "/api-and-interface-design define typed module boundaries between billing and identity"
       ],
       "contentHash": "c4a51644b4127d6091261f5992baa4155bb2d894366b18a6e2b00729294b5cf5",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "architect": {
       "summary": "Traces every system a change touches and sketches two design shapes before writing code. Selects the shape with single state ownership, one clear path per task, and minimal caller knowledge.",
@@ -89,7 +89,7 @@
         "architect this caching layer before editing code"
       ],
       "contentHash": "b342295c651fb6cb301af3cdb71eecb2cfcdbdb01a3a4d5163f9340147c1cfba",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "arena": {
       "summary": "Spawns parallel candidate models on one brief in isolated directories and grades them with a cross-vendor judge. Selects the best base, grafts strong ideas from losing candidates by hand, and verifies the final artifact.",
@@ -120,7 +120,7 @@
         "throw this migration plan in the arena"
       ],
       "contentHash": "0d3a234b72bb0dc1bf8349cda407773703fefcf0fb8fd69d7a3f80e8a3e9cb2c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "ask-matt": {
       "summary": "Routes you to the right skill or workflow in this collection. Reads target skill instructions before it recommends a path or skips a step.",
@@ -149,7 +149,7 @@
         "/ask-matt should I hand off or compact at this boundary?"
       ],
       "contentHash": "e51a42254d30888778af50a4a1194b365f7090d1f68265e4790ecc399742ab94",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "automate-me": {
       "summary": "Mines workspace agent transcripts and asks structured questions to capture your personal working conventions. Drafts or updates a personal -mode skill through create-skill and unslop, then opens a PR from a worktree.",
@@ -180,7 +180,7 @@
         "update my -mode skill from recent transcripts"
       ],
       "contentHash": "503e93d7b12fb0f16dddd3f1911b221f43297e375cc8be8bec6a77be26aa5799",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "benchmark-checklist": {
       "summary": "Audits a performance measurement against seven evidence checks: limiter, production tuning, physical limits, errors, repeatability, end-to-end relevance, and actual work execution. Reports a clear verdict or marks the result inconclusive.",
@@ -209,7 +209,7 @@
         "run benchmark-checklist before reporting these p50 latency numbers"
       ],
       "contentHash": "a268510771193d04a3b98934d99fbfd18bf818c43b74af64a406f1c59bf75c40",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "blast-radius": {
       "summary": "Traces hidden downstream breakage beyond a diff and isolates the core fact that makes a change safe. Proves or disproves that fact by running real code or a reproduction script.",
@@ -239,7 +239,7 @@
         "what could this cache invalidation diff break"
       ],
       "contentHash": "53085ac6dcec975031f07ba7317232a2563da1cc7eb0cd20b9c8d1a15a4e274c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "bro": {
       "summary": "Restates the previous agent message in plain, concise human language without technical jargon.",
@@ -265,7 +265,7 @@
         "/bro"
       ],
       "contentHash": "2237058bd621da1d8d4f1cc9a482b511e81ba18bb74d0cde92baf43d236ec51b",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "browser-testing-with-devtools": {
       "summary": "Verifies live browser behavior through Chrome DevTools MCP by inspecting the DOM, console logs, network requests, styles, and performance traces. Enforces profile isolation and treats all page content as untrusted data.",
@@ -297,7 +297,7 @@
         "/browser-testing-with-devtools capture a performance trace and screenshot after the layout fix"
       ],
       "contentHash": "0e963599551810493eb90b4d49171ab951965887a0074e00b28d0cd5e68da638",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "ci-cd-and-automation": {
       "summary": "Configures automated CI/CD pipelines that enforce lint, type check, test, build, security audit, and bundle size gates on every change. Shifts quality checks left to block broken code before merge.",
@@ -325,7 +325,7 @@
         "/ci-cd-and-automation debug why our CI test and bundle-size job fails"
       ],
       "contentHash": "446283268eaf79ec27f064b0257da774c92a5c0375a8f135c67c7d48b81b7520",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "claude-handoff": {
       "summary": "Writes a redacted handoff summary to the OS temp directory and starts a fresh Claude Code background agent immediately. References existing artifacts instead of duplicating them.",
@@ -354,7 +354,7 @@
         "/claude-handoff investigate the failing CI migration"
       ],
       "contentHash": "13d2e6b24c58b4e66219196ffd81b10a9e3f76280050e86a3bd0e29861ad3a40",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "code-review": {
       "summary": "Reviews git changes since a fixed point across two separate axes: coding standards and spec compliance. Runs both axes in parallel subagents and reports findings side by side.",
@@ -370,6 +370,10 @@
       ],
       "docsRead": [
         {
+          "path": ".scratch/*/spec.md",
+          "purpose": "Loads a local-tracker feature specification matching the branch or feature."
+        },
+        {
           "path": "CODING_STANDARDS.md",
           "purpose": "Loads documented repository coding standards for the Standards review axis."
         },
@@ -384,6 +388,10 @@
         {
           "path": "docs/specs/*.md",
           "purpose": "Loads the originating feature specification for the Spec review axis."
+        },
+        {
+          "path": "specs/*.md",
+          "purpose": "Loads a top-level feature specification matching the branch or feature."
         }
       ],
       "docsWritten": [],
@@ -398,7 +406,7 @@
         "/code-review HEAD~3 docs/specs/auth.md"
       ],
       "contentHash": "803b8176373503f14fb0d805a9551cc0e854be59b54ee8925df8f75c8ad5140c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "code-review-and-quality": {
       "summary": "Evaluates code changes across five axes: correctness, readability, architecture, security, and performance. Approves changes that improve overall code health and proposes concrete structural remedies for issues.",
@@ -426,7 +434,7 @@
         "/code-review-and-quality assess the authentication changes across all five review axes"
       ],
       "contentHash": "5c3915a5b2b0ba91b39e7824d53552299d4e2584f704a80329b32524270c6620",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "code-simplification": {
       "summary": "Refactors working code to reduce nesting, duplication, and cognitive load while preserving exact behavior. Aligns code with local project conventions and prefers clarity over cleverness.",
@@ -459,7 +467,7 @@
         "/code-simplification clean up duplicated status mapping helpers"
       ],
       "contentHash": "8f36780b4db1303f17efbfc825132ac123dc13da12f651af42838eaa8ef2170c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "codebase-design": {
       "summary": "Defines shared vocabulary and principles for designing deep modules with small interfaces and clean seams. Guides interface design for caller leverage, maintainer locality, and testability.",
@@ -488,7 +496,7 @@
         "/codebase-design pick the seam for payment gateways"
       ],
       "contentHash": "fc9228ccdbc2e95b76f3552cfbb39018c1d4b5ba9d0c977071f9de1c79f5ead1",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "constraint-driven-development": {
       "summary": "Interviews the user with default-backed questions to establish concrete quality thresholds in CONSTRAINTS.md. Watches diffs to stop agents from weakening checks, stripping assertions, or adding suppressions.",
@@ -545,7 +553,7 @@
         "/constraint-driven-development define our standards before running an autonomous build loop"
       ],
       "contentHash": "135ded71f9cb8d0d438612ad9272dced100922edce4c852a496c0062779d1d14",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "context-engineering": {
       "summary": "Curates layered agent context across persistent rules files, targeted spec sections, relevant source files, and error outputs. Prevents hallucinations and convention drift when starting sessions or switching tasks.",
@@ -561,6 +569,14 @@
         "Feeds focused test and error output per iteration to keep context sharp."
       ],
       "docsRead": [
+        {
+          "path": ".cursor/rules/*.md",
+          "purpose": "Reviews scoped Cursor rule files when auditing or refreshing session context."
+        },
+        {
+          "path": ".github/copilot-instructions.md",
+          "purpose": "Reviews GitHub Copilot repository instructions when refreshing session context."
+        },
         {
           "path": "AGENTS.md",
           "purpose": "Reviews always-loaded Codex agent rules for scope and clarity."
@@ -599,7 +615,7 @@
         "/context-engineering trim and refocus session context after switching to the billing module"
       ],
       "contentHash": "5ab4f4f23efb0bd88837a015adb527bc564ddf412fe2725bf959a98f922636ed",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "correct": {
       "summary": "Finds repeated agent mistake classes across git history and reviews, then eliminates each at the highest effective level: architecture, types, lints, tests, or docs last. Proves each check fails on a real past mistake and maintains an enforcement table.",
@@ -647,7 +663,7 @@
         "/correct"
       ],
       "contentHash": "d026d6d210af968d676952a92a08e03030f83beb9eda285121f454a8b4a90a31",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "create-formal-verification-skill": {
       "summary": "Identifies the highest-risk invariant in the repo, builds a formal model or code-level verifier check (such as TLA+ or SMT), and writes a project-local verification skill. Proves the check catches a scratch break before handoff.",
@@ -678,7 +694,7 @@
         "prove this retry state machine invariant"
       ],
       "contentHash": "28cdd16e49725dfd2291cd59a3a1f75ff8fed8c51c7d410b35270201e9fbff2b",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "create-verification-skill": {
       "summary": "Inspects the codebase to generate a project-local verify-<app> skill with launch, doctor, drive, evidence, and cleanup steps plus a feature map. Executes one full live run and confirms evidence survives cleanup.",
@@ -714,7 +730,7 @@
         "make a control skill for this repo"
       ],
       "contentHash": "cf4bc115efa4425fb592c19000eb5a41e925f6b7fb68e36ad6239a9890460936",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "debugging-and-error-recovery": {
       "summary": "Applies a stop-the-line triage process to reproduce failures, localize root causes, apply minimal fixes, and add regression guards. Replaces guessing with evidence-based diagnosis for test, build, and runtime errors.",
@@ -742,7 +758,7 @@
         "/debugging-and-error-recovery diagnose this stack trace and confirm the minimal fix"
       ],
       "contentHash": "fe9582e42f10b752fe1d577f4eacfe24b399026e3e416ddf1aa1d56ae2c2f776",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "deprecation-and-migration": {
       "summary": "Plans and executes safe removal of legacy APIs, features, systems, or database columns using advisory or compulsory deprecation. Builds replacements first and guides zero-downtime migrations.",
@@ -770,7 +786,7 @@
         "/deprecation-and-migration write a deprecation notice and migration guide for OldService"
       ],
       "contentHash": "84160046f36551c1170b68b8e8a7560a2558a4ad4db652eddf84883ee0ef688d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "diagnosing-bugs": {
       "summary": "Diagnoses hard bugs and performance regressions by building a fast, deterministic failing feedback loop first. Minimizes the reproduction and ranks hypotheses before testing fixes.",
@@ -806,7 +822,7 @@
         "/diagnosing-bugs debug the 10x slowdown on search queries"
       ],
       "contentHash": "716dab3930a1b394717bc65e563720f84441b966da075e07a5404e5d533a4a96",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "documentation-and-adrs": {
       "summary": "Records technical trade-offs in Architecture Decision Records matching repository conventions and detects documentation drift from code. Documents why decisions were made rather than restating obvious code.",
@@ -876,7 +892,7 @@
         "/documentation-and-adrs detect which module docs have drifted from our current API code"
       ],
       "contentHash": "20eeaf77fd15f9a34ab76da2550985f9f41f1102b909e7e0b6704cf4472ee685",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "domain-modeling": {
       "summary": "Sharpens a project's domain language by challenging fuzzy or overloaded terms during design. Updates GLOSSARY.md inline and writes ADRs for hard-to-reverse trade-offs.",
@@ -926,7 +942,7 @@
         "/domain-modeling record an ADR for event-sourced orders"
       ],
       "contentHash": "b5709b849e641d6ac552d061b06f870e8bc506a14569b3d97acf340ca0cde556",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "doubt-driven-development": {
       "summary": "Isolates a non-trivial decision or diff without prior reasoning and sends it to a fresh-context adversarial reviewer to disprove. Reconciles findings before irreversible or high-stakes work stands.",
@@ -957,7 +973,7 @@
         "/doubt-driven-development stress-test this production authentication migration plan"
       ],
       "contentHash": "e629a1970508a2ec36dca99d21d387afc29eff998b64f64df859c06255186db8",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "ea": {
       "summary": "Acts as a persistent executive assistant that delegates hands-on tasks to background subagents to keep your context clean. Records dated decisions and findings in an interlinked markdown wiki.",
@@ -996,7 +1012,7 @@
         "/ea delegate queue provider research and summarize what I must decide"
       ],
       "contentHash": "30065b12244e4b2c4b109ddfff1750887dcff3ba83469a9d96be58039a2fa477",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "figure-it-out": {
       "summary": "Designs a custom, auditable multi-phase playbook when a large or novel task fits no standard playbook. Runs atomic hypothesis-driven experiments, verifies every unit against real artifacts, and logs a decision trail.",
@@ -1026,7 +1042,7 @@
         "figure it out for this multi-package architecture overhaul"
       ],
       "contentHash": "6750ac286573ab81771c7303f3a0fd02a9665b8900b10d2a88e4c49c265e5a32",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "frontend-ui-engineering": {
       "summary": "Builds accessible, responsive, production-quality UI components and pages using composition and separated container-presenter patterns. Verifies output with the project's existing test, lint, and type-check tools.",
@@ -1054,7 +1070,7 @@
         "/frontend-ui-engineering refactor this over-configured Card component to use composition"
       ],
       "contentHash": "0d038b2268a230eadc6e5dbc5849e544c49832f0d75f4b9e9970786c6c6ae217",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "git-guardrails-claude-code": {
       "summary": "Installs a Claude Code PreToolUse hook that blocks destructive git commands such as push, hard reset, clean, and branch deletion. Merges the hook into project or global settings and supports custom patterns.",
@@ -1083,7 +1099,7 @@
         "/git-guardrails-claude-code block git push and reset --hard globally"
       ],
       "contentHash": "f5214fae481257f7c3a75c24dbd47b8abc73946654d9370b49f05aba7bf38471",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "git-workflow-and-versioning": {
       "summary": "Structures trunk-based development with short-lived branches, atomic commits, descriptive why-focused commit messages, clean PRs, and semantic releases. Splits messy working trees into reviewable, reversible history.",
@@ -1123,7 +1139,7 @@
         "/git-workflow-and-versioning draft a semantic version bump and changelog for this release"
       ],
       "contentHash": "dc8fafe52a281eea9e422cbb4101540ee95fa464bc00eb762eeafbe4aa2da01d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "grill-me": {
       "summary": "Runs a stateless interview to stress-test a plan, design, or idea without writing repo documentation. Delegates directly to the grilling interview primitive.",
@@ -1152,7 +1168,7 @@
         "/grill-me stress-test my pricing tier structure"
       ],
       "contentHash": "a322a2e1c671fdf6f7a9d66c19730726171f352fdb29eccb104d98e86fcc4e06",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "grill-with-docs": {
       "summary": "Runs a stateful design interview that sharpens your plan while writing domain documentation inline. Combines grilling and domain-modeling to update GLOSSARY.md and ADRs.",
@@ -1199,7 +1215,7 @@
         "/grill-with-docs plan our plugin permission model"
       ],
       "contentHash": "89c9c7de0f19d4dedb7010ebfd9ab84b2fa38a597acd4242d0d74d3b7f0b13c1",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "grilling": {
       "summary": "Defines the core interview primitive that walks a design tree one frontier round at a time with recommended answers. Dispatches subagents to look up facts so you only make decisions.",
@@ -1226,7 +1242,7 @@
         "/grilling walk through edge cases of offline sync"
       ],
       "contentHash": "b21d6e592cb68a358ed6ab31d31b67c6dd3700cb9b78468b0a6f036c72146c5c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "handoff": {
       "summary": "Compacts the current conversation into a timestamped, redacted markdown handoff file in the OS temp directory. Includes suggested skills and artifact pointers so a fresh agent can resume work.",
@@ -1254,7 +1270,7 @@
         "/handoff continue implementing ticket #14 in another harness"
       ],
       "contentHash": "8fed5a07f158cb62db6f62e17c62be65977e9797be4f58b4605c8dc37688306d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "how": {
       "summary": "Spawns a read-only subagent to explore the codebase and explain how a subsystem works, its runtime flow, and where code belongs.",
@@ -1283,7 +1299,7 @@
         "where should this new parser live"
       ],
       "contentHash": "89baf7745540994e89f42ba10f363edc8c6d3603045b61f17ba7fa0bba537d28",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "idea-refine": {
       "summary": "Guides divergent and convergent ideation by restating a raw concept, asking 3 to 5 sharpening questions, generating 5 to 8 variations, and converging on an MVP direction. Saves a concrete one-pager after user confirmation.",
@@ -1319,7 +1335,7 @@
         "/idea-refine stress-test and generate simpler variations of our onboarding widget"
       ],
       "contentHash": "3f0b25d4d6346f56380dd6f403b2882de12748a52965439bc82a56aad9534b20",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "implement": {
       "summary": "Implements a spec or ticket in the current session using TDD, frequent typechecking, and targeted test runs. Commits the work, runs code-review, and commits review fixes on top.",
@@ -1333,7 +1349,24 @@
         "Commits the completed work to the current branch.",
         "Invokes `code-review` on all session commits and commits any fixes on top."
       ],
-      "docsRead": [],
+      "docsRead": [
+        {
+          "path": ".scratch/*/issues/*.md",
+          "purpose": "Reads the referenced local-tracker ticket before building."
+        },
+        {
+          "path": ".scratch/*/spec.md",
+          "purpose": "Reads the local-tracker specification linked to the ticket."
+        },
+        {
+          "path": "docs/agents/issue-tracker.md",
+          "purpose": "Reads issue tracker rules to fetch the referenced ticket and spec."
+        },
+        {
+          "path": "docs/specs/*.md",
+          "purpose": "Reads a workspace feature specification when passed directly."
+        }
+      ],
       "docsWritten": [],
       "taskGroup": "Implementation",
       "platformLimits": [
@@ -1348,7 +1381,7 @@
         "/implement .scratch/auth/issues/01-login-flow.md"
       ],
       "contentHash": "d1e72f8c403869210c0c7d4b43e5a806f3ec172cfa8a9360f750f73fbbce3424",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "implement-spec": {
       "summary": "Executes an entire spec's ticket graph by running parallel implementer subagents in isolated git worktrees and merging them onto one integration branch. Runs a final code-review, fixes issues, updates the PR or closes tickets, and cleans up worktrees.",
@@ -1364,12 +1397,20 @@
       ],
       "docsRead": [
         {
+          "path": ".scratch/*/issues/*.md",
+          "purpose": "Reads local-tracker ticket files to build the blocking task graph."
+        },
+        {
+          "path": ".scratch/*/spec.md",
+          "purpose": "Reads the local-tracker specification before delegating frontier tickets."
+        },
+        {
           "path": "docs/agents/issue-tracker.md",
           "purpose": "Reads branch naming, PR closing, and ticket tracker conventions."
         },
         {
           "path": "docs/specs/*.md",
-          "purpose": "Reads the originating specification and ticket task graph before delegating."
+          "purpose": "Reads a workspace feature specification when passed directly."
         }
       ],
       "docsWritten": [],
@@ -1386,7 +1427,7 @@
         "/implement-spec .scratch/search-filters/spec.md"
       ],
       "contentHash": "0c9799a32a3f995606880beef34511a56a6ca512a1e23c26fc29096ee5e228ec",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "improve-codebase-architecture": {
       "summary": "Scans recent codebase hotspots for shallow modules and opens a visual HTML report with before/after diagrams in the OS temp directory. Grills through the chosen candidate while updating GLOSSARY.md and ADRs.",
@@ -1433,7 +1474,7 @@
         "/improve-codebase-architecture packages/core/src/sync"
       ],
       "contentHash": "8300a83f90c0bbc64aaaacd3432605f0a7b3fe36af5f45e239837bcfba1247cf",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "in-your-own-words": {
       "summary": "Restates the user's goals and the underlying problem in the agent's own words to confirm shared understanding before work begins.",
@@ -1459,7 +1500,7 @@
         "/in-your-own-words"
       ],
       "contentHash": "47abbf40a3560a93b907626b9c2a81fb8ddc31d79e8ce8ca72a6b8b48a299e9d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "incremental-implementation": {
       "summary": "Delivers multi-file changes in thin vertical, contract-first, or risk-first slices through an implement, test, verify, and commit cycle. Keeps the codebase working and testable after every increment.",
@@ -1487,7 +1528,7 @@
         "/incremental-implementation roll out the WebSocket sync feature risk-first behind a flag"
       ],
       "contentHash": "21c1cf0fae4ad99b7ec6e03bf361c7a923881b81df6e4a21c1182cc15ed34f98",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "interrogate": {
       "summary": "Fans out parallel adversary models in isolated worktrees to break a diff or design. Reruns every reproduction command and reports only proven findings without applying fixes.",
@@ -1517,7 +1558,7 @@
         "adversarial review of PR #89"
       ],
       "contentHash": "ef62474a18e6cbe155ef5dee86ec5bf9561d79168297bbdd833bf29feeb0b003",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "interview-me": {
       "summary": "Uncovers what the user actually wants by stating a confidence-scored hypothesis and asking one question at a time with an explicit guess attached. Continues until reaching about 95% confidence before any plan or code exists.",
@@ -1553,7 +1594,7 @@
         "/interview-me grill me before we design the new permissions system"
       ],
       "contentHash": "069f7a10b4539858b19f56e5099cc70562019c71347cb6c8084738cf47c49ee3",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "ketchup": {
       "summary": "Catches you up on what changed in the chat since your last message using plain language and small visuals. Lists every pending human decision with enough evidence and risk context to decide from the reply alone.",
@@ -1582,7 +1623,7 @@
         "/ketchup"
       ],
       "contentHash": "13217a3365e738ed06f558b29c52818bf306969bf193ebeeb44de6f52707a845",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "ketchup-video": {
       "summary": "Catches you up like /ketchup by rendering a short silent subtitled landscape video of slides showing what changed, followed by text action items waiting on you.",
@@ -1609,7 +1650,7 @@
         "/ketchup-video"
       ],
       "contentHash": "63525d6071e8bda458fcc67e34ab1672b3e1f08036790190fd4078f5e69ea6cb",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "loop-me": {
       "summary": "Runs a stateful grilling interview to spot recurring loops in your life or work and write complete workflow specs. Maintains specs in workflows/*.md and workspace vocabulary in NOTES.md.",
@@ -1656,7 +1697,7 @@
         "/loop-me"
       ],
       "contentHash": "627989d854a2d271ad3b93d072bb67382dce8b5e76f82ff2403abc738447db60",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "maintain-formal-verification-skill": {
       "summary": "Diffs commits since the last sync commit to update a project's formal verification models, harnesses, and properties to match current code. Reruns checks, verifies mutation failure, and separates verification drift from real code bugs.",
@@ -1686,7 +1727,7 @@
         "is the model still true to the code after this refactor"
       ],
       "contentHash": "fd964bd50b0459fd0941d247f0c34e058c7993180b7315406f88c8de2a2e78e6",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "maintain-verification-skill": {
       "summary": "Runs parallel source readers per feature file and executes one coordinated live pass across every feature to keep a project verification skill accurate. Ships at most one PR of proven doc or harness fixes without editing product code.",
@@ -1716,7 +1757,7 @@
         "audit the verify skill"
       ],
       "contentHash": "ee8843d732977a792655c33f26a5711ba33683a7aaacee945b9a17a7d4a27438",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "make-bot-ui": {
       "summary": "Creates a Cursor webhook routine, requests the sender key via a secret card, and hosts a local server bound to 0.0.0.0 that forwards JSON POSTs to wake a Grok Bot over Tailscale.",
@@ -1746,7 +1787,7 @@
         "expose a webhook UI on Tailscale for this bot"
       ],
       "contentHash": "0e240bddd8fd3d1a77d6639bcd441edd4900b2ff18a743e30a6b437f7f140076",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "migrate-to-shoehorn": {
       "summary": "Migrates TypeScript test files from `as` type assertions and verbose mocks to `@total-typescript/shoehorn` helpers like `fromPartial()` and `fromAny()`. Applies strictly to test code and never production code.",
@@ -1772,7 +1813,7 @@
         "/migrate-to-shoehorn convert mock Request objects to fromPartial"
       ],
       "contentHash": "06289be0c72d7ecc6e5fc8ea2bc6a48f8d106c38c9d4faf3476a2bd4f56f36ac",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "no-comments": {
       "summary": "Spawns the comment-sicko subagent to strip unnecessary comments from a diff, audits its deletions, fixes root causes of workarounds, and offers to encode constraint comments as types, tests, or lints.",
@@ -1801,7 +1842,7 @@
         "/no-comments src/parser.ts"
       ],
       "contentHash": "075067f59ba42e47365a4249e25117ba15cc6049a4b715aef0da42609a856316",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "no-prose": {
       "summary": "Audits unstructured agent-facing prose (AGENTS.md, rules, skills, docs), replaces enforceable rules with code, types, lints, or tests, and prunes surviving text using blinded multi-condition ablation evals.",
@@ -1818,6 +1859,10 @@
       ],
       "docsRead": [
         {
+          "path": ".cursor/rules/*.md",
+          "purpose": "Audits path-scoped Cursor Markdown rules for redundant or enforceable claims."
+        },
+        {
           "path": "AGENTS.md",
           "purpose": "Audits always-loaded root agent prose for enforceable or redundant claims."
         },
@@ -1831,6 +1876,10 @@
         }
       ],
       "docsWritten": [
+        {
+          "path": ".cursor/rules/*.md",
+          "purpose": "Prunes or updates path-scoped Cursor Markdown rules after ablation."
+        },
         {
           "path": "AGENTS.md",
           "purpose": "Shrinks root agent instructions to concise irreducible judgment calls."
@@ -1857,7 +1906,7 @@
         "/no-prose AGENTS.md .cursor/rules"
       ],
       "contentHash": "98f6f0b6d1e243180a3fc6e0dd084f88db874e966bd9fdfd422b1d4f955c189a",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "observability-and-instrumentation": {
       "summary": "Instruments production features with structured JSON logs, aggregate metrics, distributed traces, and mandatory correlation IDs. Starts by listing on-call questions so every emitted signal diagnoses real failures.",
@@ -1890,7 +1939,7 @@
         "/observability-and-instrumentation define metrics and traces for our new webhook worker"
       ],
       "contentHash": "9aa953bf2e94800984e55fdfb464246e4c07172eb8bd972efcb1f9bc9966154d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "perfect-docs": {
       "summary": "Defines the target architecture and CI checks for a library documentation site across quick starts, Learn, Guides, and Reference. Enforces one home per fact, learning-graph order, checked code examples, full export coverage, and redirects.",
@@ -1931,7 +1980,7 @@
         "/perfect-docs design the Learn and Reference split for our SDK"
       ],
       "contentHash": "4ac5860609fc7c668d1292ecc8a3f80302b272a198bda8e2f5402d92b85fc9bc",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "performance-optimization": {
       "summary": "Optimizes frontend, backend, and database performance using a measure, identify, fix, verify, and guard workflow. Targets real bottlenecks such as Core Web Vitals, slow queries, and long main-thread tasks without premature optimization.",
@@ -1971,7 +2020,7 @@
         "/performance-optimization eliminate N+1 database queries in the order history endpoint"
       ],
       "contentHash": "77d5241c032415e5ff8ee450a570bde3ac60e55692af2d467938efb0355ccce6",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "planning-and-task-breakdown": {
       "summary": "Decomposes a spec or large requirement into dependency-ordered vertical tasks with explicit acceptance criteria. Runs in read-only plan mode so implementation does not start before scope is clear.",
@@ -1994,6 +2043,10 @@
         {
           "path": "CLAUDE.md",
           "purpose": "Checks project rules for designated task-tracking targets."
+        },
+        {
+          "path": "SPEC-*.md",
+          "purpose": "Reads root-level delta specifications when planning follow-up changes."
         },
         {
           "path": "SPEC.md",
@@ -2031,7 +2084,7 @@
         "/planning-and-task-breakdown map dependencies and parallelizable tasks for account registration"
       ],
       "contentHash": "a5f7e0a6d74b915bdc55f41f0570f193969e732db8b09e45f3fc9f3eec73a597",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "poteto-help": {
       "summary": "Guides users through pstack setup, /poteto-mode, model budgets, and skill selection, then returns a ready-to-send prompt and public doc links without starting the work.",
@@ -2061,7 +2114,7 @@
         "/poteto-help how do I lower token cost?"
       ],
       "contentHash": "596c41622e15b9ecd86a6261259eb38317757e291eb1a6aff9d0397a1d717d04",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "poteto-mode": {
       "summary": "Activates Poteto's full agent operating mode: restates goals, applies leaf engineering principles, routes to specialized pstack skills and playbooks, spawns poteto-agent subagents, and verifies against real artifacts.",
@@ -2090,7 +2143,7 @@
         "work in poteto style on this refactor"
       ],
       "contentHash": "07e7b3ab8b015b553bccb23e25e7a23b569477a476c12fe3aa63822be6619630",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "pr": {
       "summary": "Writes a concise pull request body with the smallest useful visual summary, before/after verification evidence, and merge danger assessment. Uses domain language from GLOSSARY.md and labels one-way versus two-way doors.",
@@ -2122,7 +2175,7 @@
         "/pr summarize this refactor with a file tree and test evidence"
       ],
       "contentHash": "e827ed738f443d987aa79e401226a53bcc83dd7e8806db20b59fdd8371b9b496",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-attack-the-premise": {
       "summary": "Stops repeated fix attempts after two or more fixes sharing one premise fail the same gate. Requires writing the premise down and testing it directly before writing another fix.",
@@ -2148,7 +2201,7 @@
         "Apply principle-attack-the-premise after two retry fixes failed the same gate"
       ],
       "contentHash": "c1a47328cf1b6df4054a3d19250a9b828139c7f99ba4055512812a091651e6e0",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-boundary-discipline": {
       "summary": "Concentrates validation, type narrowing, and error handling at system boundaries while trusting internal types and keeping business logic in pure functions.",
@@ -2174,7 +2227,7 @@
         "Apply principle-boundary-discipline when wiring CLI flag parsing"
       ],
       "contentHash": "a88fd883ac6c38991a5294cd38579f90f8859a8c762fc9a61076dba6e0466ff5",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-build-the-lever": {
       "summary": "Directs you to build a small rerunnable tool—such as a codemod, script, generator, or delegate skill—instead of doing non-trivial edits, analyses, or checks by hand.",
@@ -2200,7 +2253,7 @@
         "Apply principle-build-the-lever for this API rename migration"
       ],
       "contentHash": "4c134e9ac56b90acdb9af22a2dc8170a9e59e716f9d5f27a7dd5705014f16ec9",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-encode-lessons-in-structure": {
       "summary": "Replaces repeated written instructions or recurring corrections with a lint rule, metadata flag, runtime check, or script instead of adding more prose.",
@@ -2226,7 +2279,7 @@
         "Apply principle-encode-lessons-in-structure instead of adding another bullet to AGENTS.md"
       ],
       "contentHash": "62c040b975110e035b23be473324eac5e018180f3e3bb2d1b32ceeb82735d9bb",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-exhaust-the-design-space": {
       "summary": "Requires building two or three competing prototypes and comparing them side by side before committing to a novel UI interaction, product feel, or unprecedented architecture.",
@@ -2252,7 +2305,7 @@
         "Apply principle-exhaust-the-design-space before choosing the inline diff interaction"
       ],
       "contentHash": "2028989d3103b2c06ee4ce5164cd5e95e7e5ceebdd4528f500e865801b5fe554",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-experience-first": {
       "summary": "Chooses consumer delight—for end users, API callers, or future maintainers—over implementation convenience, favoring fewer polished features over more rough ones.",
@@ -2278,7 +2331,7 @@
         "Apply principle-experience-first when trimming controls in the settings dialog"
       ],
       "contentHash": "b5acfa2e3a2e0c29858a51586d6b716c11fde0cc9b356ae5a27448048521a1ea",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-explain-the-number": {
       "summary": "Requires stating the decision threshold, noise floor, profiled limiter, and ruled-out confounders before trusting or reporting any measured speedup, latency, throughput, or eval result.",
@@ -2305,7 +2358,7 @@
         "Apply principle-explain-the-number before citing this latency drop in the PR"
       ],
       "contentHash": "a86114243f38aabeac0888610f4ec69ab8bdd75b8faf1dbb68fc461c0361fc10",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-fix-root-causes": {
       "summary": "Traces every bug symptom back to the first wrong decision in code and fixes the underlying pattern instead of adding symptom guards or swallowing errors.",
@@ -2332,7 +2385,7 @@
         "Apply principle-fix-root-causes instead of adding a null guard in the renderer"
       ],
       "contentHash": "413c3d6f1eb52588b006159f37b60d61d187a4057af69e4880f2502fa481d2d0",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-foundational-thinking": {
       "summary": "Defines core data structures and types before logic so access patterns stay simple. Sequences shared scaffolding first after removing dead code, and isolates state shared by concurrent actors.",
@@ -2362,7 +2415,7 @@
         "/principle-foundational-thinking decide what scaffolding should land before feature work"
       ],
       "contentHash": "7e0c1a2b4961c93faa8cb49eedb17fe3e17d9309dad5313c56dad03eec9f87f1",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-guard-the-context-window": {
       "summary": "Protects reasoning quality by keeping raw payloads, long files, and bulk outputs out of the main thread. Caps phase scope, sets turn budgets, and routes bulk work to subagents that return summaries.",
@@ -2389,7 +2442,7 @@
         "/principle-guard-the-context-window cap scope and turn budget for this migration phase"
       ],
       "contentHash": "5cdf55e243817a1992a587bdcb63ecbe9c0acb606f5c9ebe9019879daa0ed05e",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-laziness-protocol": {
       "summary": "Biases edits toward deletion and the smallest diff that solves the problem. Consolidates repeated decisions into one source of truth and passes simple flags instead of adding extra layers.",
@@ -2417,7 +2470,7 @@
         "/principle-laziness-protocol consolidate these duplicate feature checks into one flag"
       ],
       "contentHash": "6c5f12262133d7ce7aa42f469e3c408c797eb2411bf2a69bf571f468a29977fa",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-make-operations-idempotent": {
       "summary": "Designs commands, lifecycle steps, and loops to reach the same end state across retries and crashes. Reads current state to apply only the difference, detects stale artifacts, and renames temporary files atomically.",
@@ -2445,7 +2498,7 @@
         "/principle-make-operations-idempotent add atomic temp-file writes and stale-lock recovery"
       ],
       "contentHash": "5e5c652766aa8df70289c3c493d791bb9b935170fdb96513a244a1d697b30421",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-migrate-callers-then-delete-legacy-apis": {
       "summary": "Migrates all internal callers to a new API and deletes the legacy API in the same wave. Updates tests to assert the new contract and deletes tests tied only to old internals.",
@@ -2472,7 +2525,7 @@
         "/principle-migrate-callers-then-delete-legacy-apis migrate callers and delete the old adapter"
       ],
       "contentHash": "f8478eb3b00914596da686efda9ee626189f02c07329ccde789631c52db60b1d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-minimize-reader-load": {
       "summary": "Reduces the layers and hidden state a reader must track to understand code. Inlines one-caller wrappers, shrinks mutable state scope, and names invariants once at boundaries.",
@@ -2500,7 +2553,7 @@
         "/principle-minimize-reader-load review this module for hidden mutable state"
       ],
       "contentHash": "63d7ce76fd02318eaab8a2d11260b952cf396441ea4adc3f722fa1341bafd1f6",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-model-the-domain": {
       "summary": "Encodes domain rules in structures such as state machines, discriminated unions, registries, and reducers instead of scattered conditionals. Keeps simple local code boring when an abstraction would not delete branches or invalid states.",
@@ -2528,7 +2581,7 @@
         "/principle-model-the-domain check whether this growing if/else chain should become a registry"
       ],
       "contentHash": "f545874d6b7bb361fda96f942bd17deeddd709e93167a0108d1002bb659b4759",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-never-block-on-the-human": {
       "summary": "Proceeds autonomously on reversible work, presents the result, and explains the reasoning instead of pausing for permission. Requires human confirmation only for irreversible actions such as force-pushes, data deletion, or external messages.",
@@ -2555,7 +2608,7 @@
         "/principle-never-block-on-the-human split the tasks and proceed without waiting"
       ],
       "contentHash": "71adb3455f9b640ecca7a03264d64c1266ad0643b13935afa5a6c27314cc6158",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-outcome-oriented-execution": {
       "summary": "Optimizes planned rewrites and migrations for the verified end state instead of preserving smooth intermediate states. Allows declared, scoped temporary breakage to avoid throwaway compatibility debt, then requires full verification at completion.",
@@ -2584,7 +2637,7 @@
         "/principle-outcome-oriented-execution define phase boundaries and end-state checks for the migration"
       ],
       "contentHash": "237ba3511fcede89ec0432332ec88be7eda8d317156890bc6587560a1091d90e",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-prove-it-works": {
       "summary": "Verifies completed work against the real artifact by running the feature, reading actual values, or inspecting the diff instead of trusting proxies. Scripts repeatable checks when possible and questions the observation method first when checks fail.",
@@ -2613,7 +2666,7 @@
         "/principle-prove-it-works write a repeatable verification script before closing this task"
       ],
       "contentHash": "b7072e023a3b6e876367eb08918225ebe97c14721406fa9cfec83640668e2550",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-redesign-from-first-principles": {
       "summary": "Integrates new requirements by redesigning the system as if the requirement existed from the start rather than bolting it on. Propagates the resulting design through types, docs, and examples, then delivers incrementally.",
@@ -2641,7 +2694,7 @@
         "/principle-redesign-from-first-principles rethink the plugin loader for nested namespaces"
       ],
       "contentHash": "5cd88bf0c82c966a334ce1b9e98144cb06615eb48b51aa0d98f7f10d5d57a0f0",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-separate-before-serializing-shared-state": {
       "summary": "Eliminates shared write targets between concurrent actors by giving each actor its own file, key, branch, or directory and merging on read. Uses structural serialization such as lockfiles or single writers only when one shared write target is a true invariant.",
@@ -2668,7 +2721,7 @@
         "/principle-separate-before-serializing-shared-state review whether this lockfile is truly required"
       ],
       "contentHash": "eb741c77e01227f41288e5c7af8c4ec25f7613af825d56667f1ae203746552cf",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-sequence-verifiable-units": {
       "summary": "Breaks multi-step edits, sweeps, and commit stacks into small units that each end in a green verified state. Orders commits so each step proves the next, such as failing test before fix or subtraction before reshape.",
@@ -2695,7 +2748,7 @@
         "/principle-sequence-verifiable-units order the PR stack so each commit proves itself"
       ],
       "contentHash": "f04206e702ef6d8a9b37fbde061fdb6bdc94adacdba3b4d5032e661b5e7b3c36",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-subtract-before-you-add": {
       "summary": "Removes dead code, speculative guards, redundant validators, and stub references before building new functionality. Cuts complexity down to observed usage before polishing quality.",
@@ -2723,7 +2776,7 @@
         "/principle-subtract-before-you-add simplify this prompt template before extending it"
       ],
       "contentHash": "93769f4002bf059848f2fd4c23b5f3f931481c9264c136922d6c6c7088d0e7a2",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-test-behavior-not-implementation": {
       "summary": "Judges tests by whether they fail when observable behavior breaks and keep passing when only internals change. Drives public interfaces with concrete inputs and asserts user-visible results, effects, and caller-branched error types.",
@@ -2751,7 +2804,7 @@
         "/principle-test-behavior-not-implementation rewrite these assertions around public return values"
       ],
       "contentHash": "77d449a2303d173dda02b692be0fdc34d04cdc16e099ad80fce50fc981ee865c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "principle-type-system-discipline": {
       "summary": "Enforces static type safety by branding semantic primitives, parsing untyped external data at boundaries, exhausting variants, and deriving types from authoritative schemas. Applies across any statically-typed language.",
@@ -2780,7 +2833,7 @@
         "/principle-type-system-discipline brand userId and workspaceId so callers cannot swap them"
       ],
       "contentHash": "05b0a650dcd058b3fb406fc66ba1c5a713658ea9019010b8034480abf82a5d45",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "prototype": {
       "summary": "Builds fast, runnable throwaway code to answer one UI or logic/state design question without production polish or persistence. Commits the validated prototype to a throwaway branch and links it from the implementation issue.",
@@ -2807,7 +2860,7 @@
         "/prototype explore two layouts for the skill filter toolbar"
       ],
       "contentHash": "c28c97c1562fa4d57e0f0e572dc0afcf6dafca101edab002375165b8108aa019",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "recall": {
       "summary": "Reconstructs recent working context by mining Cursor chat transcripts, sweeping shared records (git, issues, chats, error trackers), and verifying live git and GitHub state. Returns a tight brief with capsule, tagged thread statuses, recurring problems, and one concrete next move.",
@@ -2837,7 +2890,7 @@
         "/recall what have I been working on this week"
       ],
       "contentHash": "d8317afbd1262ef4a6b82ddc1cb4c150104b5373c9574d342cbb3a9651ac1ed6",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "reflect": {
       "summary": "Mines the active conversation transcript for durable learnings and routes each finding to a concrete edit on an existing skill. Presents Accepted, Rejected, and Backlog lists and waits for human approval before copying and editing skills.",
@@ -2867,7 +2920,7 @@
         "/reflect check which skills missed rules during this debug run"
       ],
       "contentHash": "200809e88410d13a67afa1c8c6b496df9f3fa4cfb22d1512f10c6f65289b3d65",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "reframe": {
       "summary": "Teaches 8 to 12 expert domain terms for what the user is building, borrows analogies from 2 to 3 neighboring fields, and verifies every cited link. Identifies unmentioned concerns and rewrites the user's description using the new vocabulary.",
@@ -2896,7 +2949,7 @@
         "/reframe rewrite my spec description using established systems terminology"
       ],
       "contentHash": "d795b0201af997e0bd0bd3fa984617021a601daada584a3ef5cfbba467e1d3b4",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "research": {
       "summary": "Delegates fact-finding to a fresh background agent that investigates a question strictly against primary sources such as official docs and source code. Saves cited findings into a single Markdown file in the repository.",
@@ -2927,7 +2980,7 @@
         "/research investigate GitHub sub-issue API limits"
       ],
       "contentHash": "71f9200186b3fa60f5ae2353fc98832c4b7eb21b757d145b3d869d472839bd3b",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "retro": {
       "summary": "Audits a coding session's primary sources to propose ranked improvements to the agent's environment, such as navigation pointers, automated checks, coding standards, and tooling. Turns mechanical mistakes into deterministic checks and reserves CODING_STANDARDS.md for judgement calls.",
@@ -2969,7 +3022,7 @@
         "/retro review why the last session missed the lint failure"
       ],
       "contentHash": "7e8788fa458a256b1ffccb159e7098cf5ae812432b9d0e655ea0b377bb72df36",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "scaffold-exercises": {
       "summary": "Creates numbered course section and exercise directories with problem, solution, or explainer stubs that pass `pnpm ai-hero-cli internal lint`. Runs the linter to verify the structure and commits the result.",
@@ -3003,7 +3056,7 @@
         "/scaffold-exercises renumber 01.03 to 01.04"
       ],
       "contentHash": "607b6342dd914e651b033c8caaf8893ba96cfaa6077e9fe8c71b8b4e8c334536",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "security-and-hardening": {
       "summary": "Threat-models trust boundaries with STRIDE and enforces input validation, parameterized queries, output encoding, authorization checks, and secure sessions. Audits lockfile dependencies and requires human approval for sensitive auth or data changes.",
@@ -3033,7 +3086,7 @@
         "/security-and-hardening audit our file upload endpoint and lockfile vulnerabilities"
       ],
       "contentHash": "28f8eabb24df6a155a579fd26995ab03bf75f7d48e2a56e1f34ce0b208ce7f5b",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "setup-matt-pocock-skills": {
       "summary": "Configures a repository for the engineering skills by setting up its issue tracker, triage labels, and domain doc layout. Writes docs/agents/ config files and adds an Agent skills section to CLAUDE.md or AGENTS.md.",
@@ -3055,6 +3108,10 @@
         {
           "path": "CLAUDE.md",
           "purpose": "Detects existing Claude instructions to edit in place without duplicates."
+        },
+        {
+          "path": "docs/adr/*.md",
+          "purpose": "Detects existing architecture decision records during repository discovery."
         },
         {
           "path": "docs/agents/*.md",
@@ -3104,7 +3161,7 @@
         "/setup-matt-pocock-skills configure local markdown issue tracking"
       ],
       "contentHash": "0dece01c97d6c85097218141ea2e97c5fdb9a773e94058a24894cad30aa6651f",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "setup-pstack": {
       "summary": "Detects available subagent models, lets the user pick a reasoning budget and per-role model assignments, and writes ~/.cursor/rules/pstack-models.mdc. Migrates legacy defaults and optionally offers verification skill generation.",
@@ -3132,7 +3189,7 @@
         "/setup-pstack switch swarm workers to inherit-parent"
       ],
       "contentHash": "0e0ab71309e217f77ac4af969b6b47296a40427ba1f6979c5caec5877e86cd7a",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "setup-ts-deep-modules": {
       "summary": "Installs and configures dependency-cruiser in a TypeScript repo to enforce deep-module entry points, private subfolders, entry-point-only tests, and cycle-free imports. Scaffolds an example package and verifies that deep imports fail the check.",
@@ -3166,6 +3223,10 @@
           "purpose": "Adds a context pointer linking to the packages boundary README when present."
         },
         {
+          "path": "packages/README.md",
+          "purpose": "Writes deep-module package layout rules when the repo has no src directory."
+        },
+        {
           "path": "src/packages/README.md",
           "purpose": "Writes deep-module package layout rules and barrel-file guidance."
         }
@@ -3183,7 +3244,7 @@
         "/setup-ts-deep-modules wire dependency-cruiser for packages/"
       ],
       "contentHash": "d0082848455cf884960a46251645c5d4daec5a8aa64368014e5eb9b9e8d73ed0",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "sharpen": {
       "summary": "Deepens a task prompt without expanding its scope by naming what a top professional would do, raw primary inputs, concrete methods, and independent proof criteria. Rewrites the prompt to prototype experiment-resolvable choices and leave product preferences to the human.",
@@ -3211,7 +3272,7 @@
         "/sharpen rewrite this migration task prompt so the agent uses primary evidence"
       ],
       "contentHash": "59d715e4f6a077463d82cc23508befce377829742e837d7f4b41d887ab064e7a",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "shipping-and-launch": {
       "summary": "Prepares production releases with a six-area pre-launch checklist covering code quality, security, performance, accessibility, infrastructure, and documentation. Guides feature-flag rollouts, monitoring readiness, and rollback plans.",
@@ -3248,7 +3309,7 @@
         "/shipping-and-launch design a feature-flag rollout and rollback plan for this release"
       ],
       "contentHash": "47ff0db8f88a231f40296ce8549279a8160cc65e95470fe3ea96f83e41e5951f",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "show-me-your-work": {
       "summary": "Maintains an append-only TSV decision trail recording timestamp, phase, decision, plain-language reason, evidence pointer, and result for long-running work. Audits the log against the active run transcript and runs a cross-vendor model review to produce an Attention section.",
@@ -3278,7 +3339,7 @@
         "/show-me-your-work audit the decision trail and run the cross-model review"
       ],
       "contentHash": "ea993140ac911431c77b1e82769a086f6e9c0f4efdd7a2d402598f6f9e6b09ed",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "software-factory": {
       "summary": "Provides canonical vocabulary and design rules for building an autonomous software factory of agent tasks, triggers, runners, and services. Helps you fill service slots, add review brakes, and throttle automation safely.",
@@ -3307,7 +3368,7 @@
         "/software-factory choose an orchestrator and runner for Linear tickets"
       ],
       "contentHash": "330adc837ea50d0a13412cb96348a3472e662b175ecb54a70a146d9fdc292f44",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "source-driven-development": {
       "summary": "Detects exact project framework versions, fetches authoritative official documentation pages, implements current documented patterns, and cites every source. Prevents stale training-data APIs from entering the codebase.",
@@ -3337,7 +3398,7 @@
         "/source-driven-development verify our Django 6 authentication pattern against official docs"
       ],
       "contentHash": "fb4c9a72fc12a866065ce1b3818e43e33cd526564cf93916a955d38f95825cf1",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "spec-driven-development": {
       "summary": "Creates human-reviewed specifications before coding, starting with a capability map when a request bundles multiple modules. Surfaces assumptions early and defines objectives, commands, boundaries, and acceptance criteria.",
@@ -3354,6 +3415,10 @@
       ],
       "docsRead": [
         {
+          "path": "SPEC-*.md",
+          "purpose": "Reads shipped delta specs when folding outcomes back into SPEC.md."
+        },
+        {
           "path": "SPEC.md",
           "purpose": "Reads an existing root specification when drafting delta specs."
         },
@@ -3363,6 +3428,10 @@
         }
       ],
       "docsWritten": [
+        {
+          "path": "SPEC-*.md",
+          "purpose": "Writes root-level delta specs for follow-up changes to a shipped spec."
+        },
         {
           "path": "SPEC.md",
           "purpose": "Writes the approved feature specification for single-module changes."
@@ -3397,7 +3466,7 @@
         "/spec-driven-development build a capability map for identity, billing, and notifications"
       ],
       "contentHash": "154548242c0bb5edd55a93e55d07b9ea00f3d252490d27397e3adb940897913d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "statechart": {
       "summary": "Runs TLC on a TLA+ specification or checks a Lean 4 theorem and renders Mermaid diagrams plus a plain-English report. Surfaces shortest bug paths for TLA+ models and lemma graphs, proof trees, gaps, and custom axioms for Lean 4 proofs.",
@@ -3406,18 +3475,13 @@
         "Check a Lean 4 theorem and draw plain-English lemma graphs, proof trees, and gap reports."
       ],
       "howItWorks": [
-        "Runs scripts/statechart in TLA+ or Lean 4 mode against the spec or theorem into a clean output directory.",
+        "Runs scripts/statechart in TLA+ or Lean 4 mode into a clean scratch directory outside the repo.",
         "Applies an optional --view module to label states, arrows, phases, and colors in plain English.",
         "Runs TLC or the Lean v4.34.1 toolchain, rerunning after broken TLA+ invariants to check remaining rules.",
-        "Writes Mermaid charts, report.md, and checker logs detailing bug paths, proof gaps, or custom axioms."
+        "Writes Mermaid charts, report.md, and checker logs to the scratch output folder detailing bug paths, proof gaps, or custom axioms."
       ],
       "docsRead": [],
-      "docsWritten": [
-        {
-          "path": "**/report.md",
-          "purpose": "Writes model-checking verdicts, shortest counterexample paths, or Lean audit reports."
-        }
-      ],
+      "docsWritten": [],
       "taskGroup": "Testing",
       "platformLimits": [
         "disable-model-invocation: true",
@@ -3431,7 +3495,7 @@
         "/statechart visualize theorem ConflictFree in /tmp/Proof.lean"
       ],
       "contentHash": "60144ce14c88e8008e061eebd3cb08875f6cd9880712385b584701a3fb77b746",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "swarm": {
       "summary": "Fans out N parallel background subagent workers across partitioned slices or competing race arms, validates their outputs, and aggregates results. Returns one consolidated report with a result table, proven issues, gaps, and race selection outcomes.",
@@ -3461,7 +3525,7 @@
         "/swarm race 3 workers with best-of selection to optimize the scanner hot path"
       ],
       "contentHash": "86f0640862edbfbc43de265804205dd8ba88c240143175268eaf24d4898e7f58",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "tdd": {
       "summary": "Fixes bugs by writing the smallest focused failing regression test first, confirming it fails for the right reason, implementing the minimal fix, and rerunning it. Falls back to the closest executable regression check when a test would require brittle mocks or heavy harness setup.",
@@ -3490,7 +3554,7 @@
         "/tdd add a failing test for empty manifest parsing before patching the loader"
       ],
       "contentHash": "1edaab03590597d707e124490194bffcc6e5853e9c1f8a0f455c18a1ada1ff9c",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "teach": {
       "summary": "Explains what a subsystem or change is, how it works, and why it was built that way by invoking the how and why skills in parallel. Delivers plain spoken explanations at the user's pace using step-by-step diagrams instead of all-at-once reference dumps.",
@@ -3519,7 +3583,7 @@
         "/teach help me understand this pull request before I review it"
       ],
       "contentHash": "dfb22e2ea78d18c22e43360d71c125889809862ca06002ad7d76f5a3b17b0694",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "technical-writing": {
       "summary": "Applies a layered documentation standard combining Diataxis modes, Google developer style, STE sentence rules, Global English syntax, and unslop. Guides writing and reviewing docs, RFCs, READMEs, PR descriptions, and commit messages.",
@@ -3547,7 +3611,7 @@
         "/technical-writing tighten this PR description so a reviewer can scan it in under a minute"
       ],
       "contentHash": "1931d8a5e18609cf1d17d2f911174d2923f140ac8eab5d81594d03c864a3d464",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "test-driven-development": {
       "summary": "Drives logic changes and bug fixes with a strict red-green-refactor loop using the repository's own test runner. Writes a failing test first, implements minimal passing code second, and refactors while green.",
@@ -3588,7 +3652,7 @@
         "/test-driven-development reproduce this rounding bug with a failing test before fixing it"
       ],
       "contentHash": "5267ab8a14f7992de3e19db0498f49f7b187d3c7363243256df46e54b8f7c241",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "to-questionnaire": {
       "summary": "Interviews you about a recipient and the exact answers you lack, then writes a structured discovery questionnaire Markdown file. Saves `to-questionnaire-<slug>.md` with prioritized, single-idea questions for async or meeting use.",
@@ -3622,7 +3686,7 @@
         "/to-questionnaire ask the legal team about data retention rules"
       ],
       "contentHash": "2c0e6bd29c99ff149027be35aea5aa2c8a39bb9aa42902a21d5c25d47175a131",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "to-spec": {
       "summary": "Synthesizes the current conversation and codebase context into a complete specification without running another interview. Confirms testing seams with you and publishes the spec to the configured issue tracker with the `ready-for-agent` label.",
@@ -3643,7 +3707,11 @@
         },
         {
           "path": "docs/agents/issue-tracker.md",
-          "purpose": "Reads tracker publication rules and triage label vocabulary."
+          "purpose": "Reads configured issue tracker publication rules."
+        },
+        {
+          "path": "docs/agents/triage-labels.md",
+          "purpose": "Maps the ready-for-agent triage role to the repository label string."
         },
         {
           "path": "GLOSSARY.md",
@@ -3652,8 +3720,8 @@
       ],
       "docsWritten": [
         {
-          "path": "docs/specs/*.md",
-          "purpose": "Publishes the synthesized feature specification with user stories and seams."
+          "path": ".scratch/*/spec.md",
+          "purpose": "Publishes the synthesized feature specification under the local-markdown tracker."
         }
       ],
       "taskGroup": "Planning",
@@ -3669,7 +3737,7 @@
         "/to-spec publish the offline sync specification"
       ],
       "contentHash": "09b2bcedfae54db60dc910fda1c2caa217202101e75e3e6df3cffa6c98ae0995",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "to-tickets": {
       "summary": "Splits a spec, plan, or conversation into vertical tracer-bullet tickets with explicit blocking edges and confirms the breakdown with you. Publishes one issue or local markdown file per ticket in dependency order with the `ready-for-agent` label.",
@@ -3685,6 +3753,10 @@
       ],
       "docsRead": [
         {
+          "path": ".scratch/*/spec.md",
+          "purpose": "Reads the local-tracker feature specification to slice vertical tickets."
+        },
+        {
           "path": "docs/adr/*.md",
           "purpose": "Respects accepted architecture decisions when slicing tickets."
         },
@@ -3693,8 +3765,12 @@
           "purpose": "Checks configured tracker workflow and blocking-edge conventions."
         },
         {
+          "path": "docs/agents/triage-labels.md",
+          "purpose": "Maps the ready-for-agent triage role to the repository label string."
+        },
+        {
           "path": "docs/specs/*.md",
-          "purpose": "Reads the originating specification to slice vertical tracer-bullet tickets."
+          "purpose": "Reads a workspace specification path when passed as an argument."
         },
         {
           "path": "GLOSSARY.md",
@@ -3720,7 +3796,7 @@
         "/to-tickets split this spec into tracer-bullet tickets"
       ],
       "contentHash": "364e23bd609b2ea5377c72d0e0f2afbdf86555a7a913ed13a01db4ae0bddaf92",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "triage": {
       "summary": "Moves incoming issues and external PRs through canonical triage category and state roles on the configured tracker. Checks for redundancy or prior rejection, verifies claims, grills if needed, and posts AI-disclaimed briefs or closes wontfix items.",
@@ -3783,7 +3859,7 @@
         "/triage look at #42 and move it to ready-for-agent"
       ],
       "contentHash": "9deda14ef7f4a286a57267870e5e1306fe9ce6c3ed8c0646772c1455c5ea1eff",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "typescript-best-practices": {
       "summary": "Enforces TypeScript-specific typing, validation, and testing rules for .ts and .tsx files, building on principle-type-system-discipline. Requires discriminated unions, branded primitives, schema-inferred boundary parsing, exhaustive switches, avoids as casts, and prefers real tests and structured logging.",
@@ -3812,7 +3888,7 @@
         "/typescript-best-practices replace manual type guards with schema-derived types"
       ],
       "contentHash": "1ce9a99fd3874dd1ebb5ef34b58ed4b90089a4f61f4bd782b556d81998dd0c59",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "unslop": {
       "summary": "Scans prose for numbered AI writing tells and rewrites text into concrete, active-voice sentences while preserving meaning and tone. Removes filler, AI vocabulary, em dashes, abstract metaphor nouns, decorative emojis, and chatbot openers.",
@@ -3839,7 +3915,7 @@
         "/unslop clean up this release announcement before publishing"
       ],
       "contentHash": "48e64b81368f5302692990ee2d545b2e63a0295e5418883ef2bacd91944ea1b4",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "using-agent-skills": {
       "summary": "Routes incoming engineering tasks to the matching development-phase skill in this collection. Enforces core operating behaviors: surface assumptions, manage confusion actively, push back when warranted, and enforce simplicity.",
@@ -3867,7 +3943,7 @@
         "/using-agent-skills choose which skill applies before refactoring our checkout service"
       ],
       "contentHash": "3d92567422218b22b9f885380bb21cfe30fecefc23b4faff8e2277b4950c990d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "wait-what": {
       "summary": "Stops the agent and asks it to re-explain its last message in simpler ASD-STE100 English with missing context. Uses canonical domain terminology from GLOSSARY.md.",
@@ -3904,7 +3980,7 @@
         "/wait-what explain that migration step again"
       ],
       "contentHash": "0ef4bc629984b84d83893ea5586099e9abe09787e30b0e2fe213d101d65ef292",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "wayfinder": {
       "summary": "Plans a large, multi-session effort as a shared map issue with child decision tickets (`research`, `prototype`, `grilling`, `task`) on your issue tracker. Resolves decisions one at a time to clear fog of war until the effort is ready for `/to-spec`.",
@@ -3920,11 +3996,44 @@
       ],
       "docsRead": [
         {
+          "path": ".scratch/*/issues/*.md",
+          "purpose": "Reads local-tracker decision tickets and blocking status."
+        },
+        {
+          "path": ".scratch/*/map.md",
+          "purpose": "Loads the local-tracker shared map index and decisions so far."
+        },
+        {
+          "path": "docs/adr/*.md",
+          "purpose": "Checks accepted architecture decisions during destination charting and grilling."
+        },
+        {
           "path": "docs/agents/issue-tracker.md",
           "purpose": "Reads tracker-specific wayfinding operations for map and child tickets."
+        },
+        {
+          "path": "GLOSSARY.md",
+          "purpose": "Loads canonical domain terms during destination charting and grilling."
         }
       ],
-      "docsWritten": [],
+      "docsWritten": [
+        {
+          "path": ".scratch/*/issues/*.md",
+          "purpose": "Creates and resolves local-tracker child decision tickets."
+        },
+        {
+          "path": ".scratch/*/map.md",
+          "purpose": "Creates and updates the local-tracker shared wayfinder map."
+        },
+        {
+          "path": "docs/adr/*.md",
+          "purpose": "Records architecture decisions surfaced via domain-modeling."
+        },
+        {
+          "path": "GLOSSARY.md",
+          "purpose": "Adds or sharpens domain terms inline via domain-modeling."
+        }
+      ],
       "taskGroup": "Planning",
       "platformLimits": [
         "Manual slash command only"
@@ -3938,7 +4047,7 @@
         "/wayfinder resume the map and claim the next frontier decision"
       ],
       "contentHash": "df06286369e629db5098182ee16ea83a4ac0acc383ea32202fba95159a472ed0",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "why": {
       "summary": "Explains design rationale, regressions, postmortems, and thresholds by reading commit history, PR discussions, and secondary records rather than guessing from code. Cites authors directly, marks inferences explicitly, and states what the record does not answer.",
@@ -3966,7 +4075,7 @@
         "/why find the rationale and PR behind the 90% coverage gate"
       ],
       "contentHash": "40b317f0ed7e0ee61c693bb4a7fed96de55a552433b09e3ee921907bcab21a78",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "wizard": {
       "summary": "Generates an interactive bash script from a standard template that walks a human through manual setup, credential provisioning, or cutover steps. Opens URLs, captures secrets safely, writes `.env` and GitHub secrets, and passes static syntax checks.",
@@ -4003,7 +4112,7 @@
         "/wizard build a cutover script for our DNS migration"
       ],
       "contentHash": "9355ccef4d6e5903ce504ab21d7027657f19b9c52880ef5606da417f92de425d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "writing-beats": {
       "summary": "Assembles raw markdown material into an article one beat at a time using a choose-your-own-adventure loop. Tracks grounded concepts so every candidate beat uses only ideas the reader already knows.",
@@ -4032,7 +4141,7 @@
         "/writing-beats assemble my fragments into blog/deep-modules.md"
       ],
       "contentHash": "52d8425fcca4ec03cdf0acee0597ec9d47fdd8a83f5bacf945f033d36fb0c7ba",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "writing-for-agents": {
       "summary": "Provides design principles for writing agent-consumed documents such as skills, AGENTS.md, CLAUDE.md, and reference docs. Covers context pointers, progressive disclosure, completion criteria, leading words, and pruning no-ops.",
@@ -4077,7 +4186,7 @@
         "/writing-for-agents refactor this skill using progressive disclosure"
       ],
       "contentHash": "e45b66298bc5be00ea0621cfd8d00b8d2f4f26b2f7ddc5cb3b42d32c38cf6d8d",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "writing-fragments": {
       "summary": "Runs an exploratory grilling session that mines unstructured writing ideas, vignettes, and leading words without imposing an outline. Appends each fragment silently to a single markdown file separated by horizontal rules.",
@@ -4106,7 +4215,7 @@
         "/writing-fragments mine ideas for a post on deep modules"
       ],
       "contentHash": "ef5a314f00f20d8d4cfd36b57f92b8946ff0f6c4b1d6779f982cb0379eacffba",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "writing-shape": {
       "summary": "Shapes a read-only pile of raw material into a polished article paragraph by paragraph while enforcing concept grounding. Debates opening angles and block formats (prose, list, table, callout, code) and appends each agreed block to the article file.",
@@ -4135,7 +4244,7 @@
         "/writing-shape shape these notes into docs/post.md"
       ],
       "contentHash": "3944cd0952ebff4e7d716f4e70e4f3cdc838fe22b427954333bee2d68ae1119b",
-      "updatedAt": "2026-12-31T22:37:42.384Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     }
   },
   "namespaces": {
@@ -4158,7 +4267,7 @@
         "10. /git-workflow-and-versioning, /ci-cd-and-automation, /observability-and-instrumentation, and /documentation-and-adrs (commit atomically, automate gates, add telemetry, and write ADRs)",
         "11. /shipping-and-launch -> /deprecation-and-migration (release safely with feature flags and sunset legacy systems)"
       ],
-      "updatedAt": "2026-12-28T04:20:00Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "cursor/plugins": {
       "authorDisplayName": "Cursor Plugins (Poteto pstack)",
@@ -4178,7 +4287,7 @@
         "Maintain verifiers and encode lessons permanently: /maintain-verification-skill, /maintain-formal-verification-skill, /correct, /no-prose",
         "Catch up on chats or customize your own style: /ketchup, /ketchup-video, /bro, /automate-me"
       ],
-      "updatedAt": "2026-12-28T04:20:00Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     },
     "mattpocock/skills": {
       "authorDisplayName": "Matt Pocock",
@@ -4194,7 +4303,7 @@
         "Implement tickets with /implement (one ticket per fresh session) or /implement-spec (parallel subagent worktrees across the task graph), closing with /code-review.",
         "Write a concise pull request body with /pr, then run /retro to convert session friction into automated checks and clearer standards."
       ],
-      "updatedAt": "2026-12-28T04:20:00Z"
+      "updatedAt": "2027-01-01T00:32:51Z"
     }
   }
 }

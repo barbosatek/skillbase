@@ -819,16 +819,10 @@ body.ns-guide-body > main.ns-stage,
   flex-direction: column;
   overflow: hidden;
 }
-body.ns-guide-body > main.ns-stage > .ns-panel,
-.ns-panel {
+body.ns-guide-body > main.ns-stage > .ns-panel:not(.hidden),
+.ns-panel:not(.hidden) {
   flex: 1 1 auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-#ns-panel-learn:not(.hidden),
-#ns-panel-graph:not(.hidden) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -836,7 +830,10 @@ body.ns-guide-body > main.ns-stage > .ns-panel,
 #ns-panel-skills:not(.hidden) {
   overflow-y: auto;
 }
-.ns-panel.hidden { display: none; }
+body.ns-guide-body > main.ns-stage > .ns-panel.hidden,
+.ns-panel.hidden {
+  display: none;
+}
 .ns-panel-scroll {
   flex: 1;
   overflow-y: auto;
