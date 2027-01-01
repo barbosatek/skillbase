@@ -31,12 +31,21 @@ describe('Compiled VS Code extension bundle E2E', () => {
         configuration?: {
           properties?: Record<string, { default?: unknown }>;
         };
+        viewsContainers?: {
+          activitybar?: Array<{ id: string; icon: string }>;
+        };
         views?: {
           skillbase?: Array<{ id: string }>;
         };
         viewsWelcome?: Array<{ view: string }>;
       };
     };
+    const activityBarIcon = pkg.contributes?.viewsContainers?.activitybar?.[0]?.icon;
+    expect(activityBarIcon).toBe('media/activitybar-icon.svg');
+    const iconSvg = await fs.readFile(path.resolve('packages/vscode', activityBarIcon!), 'utf8');
+    expect(iconSvg).toContain('viewBox="0 0 24 24"');
+    expect(iconSvg).toContain('<circle');
+    expect(iconSvg).toContain('<path');
     expect(
       pkg.contributes?.configuration?.properties?.['skillbase.autoInstallCompanionSkill']?.default,
     ).toBe(true);

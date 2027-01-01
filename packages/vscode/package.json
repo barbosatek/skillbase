@@ -31,7 +31,7 @@
         {
           "id": "skillbase",
           "title": "SkillBase",
-          "icon": "$(extensions)"
+          "icon": "media/activitybar-icon.svg"
         }
       ]
     },
