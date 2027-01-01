@@ -11,7 +11,7 @@ Organize installed skills by **Namespace**, group them into **Skill Sets**, togg
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.90-007ACC?logo=visualstudiocode&logoColor=white)](packages/vscode/README.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](packages/vscode/LICENSE)
 
-[Why SkillBase?](#why-skillbase) · [Visual Tour](#visual-tour) · [Quick Start](#quick-start) · [Companion Skill](#bundled-companion-skill-zero-api-keys) · [CLI Reference](#cli-reference-skillbase--skb) · [Architecture](#architecture)
+[Why SkillBase?](#why-skillbase) · [Visual Tour](#visual-tour) · [Quick Start](#quick-start) · [Companion Skill](#bundled-companion-skill-zero-api-keys) · [CLI Reference](#cli-reference-skillbase--skb) · [Scope & Directory Layout](#scope--directory-layout) · [Architecture](#architecture)
 
 </div>
 
@@ -203,6 +203,46 @@ SkillBase parses `user-invocable` (default `true`), `disable-model-invocation` (
 - **Interactive TUI:** Press `f` to cycle filters; `Space` on a group header toggles only visible skills.
 - **VS Code Extension:** Click the filter icon in the Skills toolbar. The active filter persists per workspace (`workspaceState`), scopes inline group toggles, and keeps the Status Bar displaying total active skills.
 
+## Scope & Directory Layout
+
+SkillBase co-locates each **Scope**'s skills, **Disabled Directory**, lockfile, **Manifest**, **Explanation Store**, and **Skill Graph Store** in the same container directory. Global skills stay in `~/.agents/`, repository skills stay inside each repository's `.agents/` folder, and parent folders that only group multiple repositories need no `.agents/` directory of their own.
+
+| Scope | Container Path | Typical Contents | Recommended Git Posture |
+| --- | --- | --- | --- |
+| **Global** | `~/.agents/` | Cross-repo skills and namespaces (`mattpocock/skills`, `addyosmani/agent-skills`, `cursor/plugins`, `skillbase-setup`) | Machine-local (not tracked in a repo) |
+| **Workspace / Repo** | `<repo>/.agents/` | Repository-specific skills (for example, `setup-repo` or team workflows) | Track `skills/`, `skills-lock.json`, `skillbase.json`, and `skillbase-explanations.json`; ignore `skills-disabled/` |
+| **Nested** | `<parent>/<child>/.agents/` | Same as Workspace / Repo for monorepo packages or child repositories under a multi-repo parent folder | Same as Workspace / Repo per child directory |
+| **Custom** | `<parent>/<custom-dir>/` | Non-standard skill directory registered via `skillbase scope add`; sidecar files sit in `<parent>/` beside `<custom-dir>-disabled/` | Managed by the directory owner |
+
+```text
+~/.agents/                              # Global Scope
+├── skills/                             # Active global skills
+├── skills-disabled/                    # Disabled Directory (toggled-off global skills)
+├── .skill-lock.json                    # Lockfile provenance written by global skill installers
+├── skillbase.json                      # Manifest (manual namespace overrides & Skill Sets)
+├── skillbase-explanations.json         # Explanation Store (Skill Explanations & Namespace Guides)
+└── skillbase-graphs.json               # Skill Graph Store (Skill Graphs & Learning Journeys)
+
+<repo>/                                 # Workspace / Repo (or Nested) Scope
+├── skills-lock.json                    # Lockfile provenance for external repo-level skills
+└── .agents/
+    ├── skills/                         # Active repo-specific skills (Git-tracked)
+    ├── skills-disabled/                # Disabled Directory (Git-ignored via `skillbase gitignore`)
+    ├── skillbase.json                  # Manifest (created on demand for overrides or Skill Sets)
+    ├── skillbase-explanations.json     # Explanation Store (`contentHash`-tracked)
+    └── skillbase-graphs.json           # Skill Graph Store (`sourceHash`-tracked)
+
+<custom-parent>/                        # Custom Scope
+├── <skills-dir>/                       # Active skills
+├── <skills-dir>-disabled/              # Disabled Directory
+├── .skill-lock.json (or skills-lock.json)
+├── skillbase.json                      # Manifest
+├── skillbase-explanations.json         # Explanation Store
+└── skillbase-graphs.json               # Skill Graph Store
+```
+
+Namespace provenance resolves per scope in strict priority order: `skillbase.json` (`manifest`) → `skills-lock.json` / `.skill-lock.json` (`lockfile`) → `SKILL.md` frontmatter (`frontmatter`) → `unassigned`.
+
 ## Architecture
 
 SkillBase is a `pnpm` TypeScript monorepo targeting Node.js 20+ on macOS and Windows:
@@ -217,11 +257,7 @@ packages/
               aligned Skill Inspector, unified [ Learn | Graph | Skills ] Namespace Guide, live watcher
 ```
 
-All metadata lives beside each scope's skills directory as deterministic, key-sorted JSON so teams can commit or `.gitignore` each file independently:
-
-- `<container>/skillbase.json` — Manual namespace overrides and custom skill sets.
-- `<container>/skillbase-explanations.json` — Per-skill explanations and namespace guides (`contentHash`-tracked).
-- `<container>/skillbase-graphs.json` — Namespace mental-model graphs (`sourceHash`-tracked).
+All sidecar stores are deterministic, key-sorted JSON files co-located with each scope's skills directory (see [Scope & Directory Layout](#scope--directory-layout)) so teams can commit or `.gitignore` each file independently.
 
 ## Development & Verification
 

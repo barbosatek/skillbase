@@ -1,66 +1,97 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "skills": {
-    "unassigned/setup-repo": {
-      "summary": "Initializes or refreshes project documentation inherited from repo-template via a guided interview.",
+    "setup-repo": {
+      "summary": "Initializes or refreshes repository documentation inherited from repo-template through a guided setup interview.",
       "whenToUse": [
-        "When bootstrapping a new repository created from repo-template.",
-        "When refreshing AGENTS.md, README.md, or glossary placeholders after a stack or workflow change."
+        "After creating a new repository from repo-template to replace template placeholders.",
+        "After a tech stack, build command, or workflow change requires reconciling project docs.",
+        "When you want a targeted refresh of specific project instruction files."
       ],
       "howItWorks": [
-        "Inspects root instructions, README, glossary, standards, ADRs, manifests, and CI scripts first.",
-        "Runs a targeted interview only for missing or conflicting project decisions.",
-        "Previews proposed file edits, evidence, and open questions before modifying files.",
-        "Applies minimal updates while preserving custom prose, accepted ADRs, and linked CLAUDE.md files."
+        "Inspects root docs, manifests, lockfiles, build targets, test configuration, scripts, and CI workflows.",
+        "Maps each project field to repository evidence, a confirmed user decision, or an open question.",
+        "Interviews the user only for missing or conflicting decisions and previews proposed file edits.",
+        "Updates the smallest relevant sections while preserving custom prose, accepted ADRs, and linked instructions.",
+        "Runs validation checks and reports changed files, check results, remaining questions, and build blockers."
       ],
       "docsRead": [
         {
           "path": "AGENTS.md",
-          "purpose": "Checks existing root agent instructions before editing."
+          "purpose": "Checks root repository instructions before editing."
         },
         {
           "path": "CLAUDE.md",
-          "purpose": "Checks whether CLAUDE.md links to AGENTS.md or is independent."
+          "purpose": "Checks whether Claude instructions link to AGENTS.md or stand alone."
+        },
+        {
+          "path": "CODING_STANDARDS.md",
+          "purpose": "Reviews existing coding conventions and rules."
         },
         {
           "path": "docs/adr/*.md",
-          "purpose": "Preserves accepted architecture decisions."
+          "purpose": "Checks accepted architecture decision records to preserve."
         },
         {
           "path": "GLOSSARY.md",
-          "purpose": "Preserves established project terminology."
+          "purpose": "Loads established domain terminology to preserve."
         },
         {
           "path": "README.md",
-          "purpose": "Inspects template placeholders and current project overview."
+          "purpose": "Inspects existing project overview and template placeholders."
+        },
+        {
+          "path": "TESTING_STANDARDS.md",
+          "purpose": "Reviews existing testing standards and commands."
         }
       ],
       "docsWritten": [
         {
           "path": "AGENTS.md",
-          "purpose": "Updates repository instructions with verified project facts."
+          "purpose": "Updates root agent instructions with confirmed project details."
+        },
+        {
+          "path": "CODING_STANDARDS.md",
+          "purpose": "Updates repository coding standards from confirmed stack decisions."
         },
         {
           "path": "GLOSSARY.md",
-          "purpose": "Initializes or updates canonical project terminology."
+          "purpose": "Records confirmed domain terms for the repository."
         },
         {
           "path": "README.md",
-          "purpose": "Replaces template introduction with project purpose and verified usage."
+          "purpose": "Replaces template placeholders with project purpose, prerequisites, and verified usage."
+        },
+        {
+          "path": "TESTING_STANDARDS.md",
+          "purpose": "Updates repository testing commands and standards."
         }
       ],
-      "taskGroup": "Setup",
-      "platformLimits": [],
+      "taskGroup": "Documentation",
+      "platformLimits": [
+        "Edits project documentation only; changes build wiring or dependencies only when requested"
+      ],
       "differences": [
-        "Updates repository documentation from repo-template without installing dependencies or editing app code."
+        "Reconciles repo-template project documentation rather than generating specs or code."
       ],
       "examples": [
-        "Set up this repository from repo-template",
-        "Refresh AGENTS.md and README.md after switching to pnpm"
+        "Use $setup-repo to inspect this repository and fill in its template documents.",
+        "Use $setup-repo to refresh TESTING_STANDARDS.md after switching test runners."
       ],
       "contentHash": "6ec503783cc27ae2c10aed48ecdec0dbb154f01e573f70afb65b9e2b2f9d2fc6",
-      "updatedAt": "2027-01-01T09:08:10.013Z"
+      "updatedAt": "2027-01-01T20:56:37Z"
     }
   },
-  "namespaces": {}
+  "namespaces": {
+    "repo-template": {
+      "authorDisplayName": "Repo Template",
+      "aliases": [
+        "repo-template"
+      ],
+      "suggestedWorkflow": [
+        "1. Run $setup-repo to initialize or refresh repository docs"
+      ],
+      "updatedAt": "2027-01-01T21:19:56Z"
+    }
+  }
 }
