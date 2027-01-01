@@ -17,65 +17,82 @@ Organize installed skills by **Namespace**, group them into **Skill Sets**, togg
 
 ---
 
-![SkillBase VS Code Enhanced Native Workbench and Skill Inspector](docs/assets/vscode-workbench.png)
+![SkillBase VS Code Workbench — Editorial Learn Walkthrough with Workspace Markdown Docs](docs/assets/learn-constellation.png)
 
 ## Why SkillBase?
 
-AI coding skills follow a flat directory convention (`.agents/skills/<name>/SKILL.md`). Once you install dozens of skills from multiple authors across global and project scopes, four problems show up immediately:
+AI coding skills follow a flat directory convention (`.agents/skills/<name>/SKILL.md`). Once you install dozens of skills from multiple authors across global and project scopes, five problems appear immediately:
 
-- **No namespaces:** Skills from different authors sit in one flat folder, so you cannot tell which skill belongs to whom.
-- **No safe toggle:** Disabling a skill usually means deleting files or breaking relative symlinks.
+- **No namespaces:** Skills from different authors sit in one flat folder, so you cannot see which skill belongs to whom.
+- **No safe toggle:** Disabling a skill usually requires deleting files or breaking relative symlinks.
 - **No visibility into invocation modes:** Manual slash commands (`user-only`) mix with background `model-only` skills.
-- **No mental model:** Authors build connected workflows where skills feed into each other and invoke shared primitives, but flat file lists hide those links.
+- **No mental model:** Authors build connected workflows where skills hand off artifacts and invoke helper primitives, but flat lists hide those links.
+- **No visibility into Markdown inputs and outputs:** Skills read and update repository docs (`GLOSSARY.md`, `AGENTS.md`, `docs/adr/*.md`, `docs/specs/*.md`), yet you must read raw prompts to discover which files each skill touches.
 
 SkillBase manages **already-installed** skills across Global (`~/.agents/skills`), Workspace, Nested monorepo, and Custom scopes without replacing your installer (`npx skills`, `git`, or manual copies).
 
 ## Visual Tour
 
-### 1. VS Code Enhanced Native Workbench
+### 1. VS Code Enhanced Native Workbench & Boxless Skill Inspector
 
-Manage skills right inside the VS Code Activity Bar using 100% native sidebar APIs paired with interactive editor webviews:
+Manage skills directly inside the VS Code Activity Bar using 100% native sidebar APIs paired with interactive editor webviews:
 
 - **1-click native checkboxes** on **Skills** and **Skill Sets**, with manual conflict interception so local edits are never overwritten.
 - **Color-coded badges** (`!` conflict, `~` stale explanation, `S` shadowed) and an Activity Bar attention counter.
 - **Drag-and-drop Skill Sets:** Drag any skill from **Skills** onto any set (including empty sets) in **Skill Sets**.
-- **Boxless Editorial Skill Inspector:** Shares the unified `[ Explanation | Raw SKILL.md ]` bar and VS Code `--vscode-*` theme tokens. Displays a labeled metadata strip (`Namespace`, `Scope`, `State`, `Trigger`, `Group`, `Sets`), inline code formatting, 2-column **Markdown Docs** (`↓ Reads` / `✎ Writes` with live workspace presence pills and 1-click file opening), `When to Use`, `How It Works`, `Differences`, copyable `Examples`, raw `SKILL.md`, side-by-side conflict resolution, and bidirectional shadowing notices.
+- **Boxless Editorial Skill Inspector:** Shares the unified `[ Explanation | Raw SKILL.md ]` bar and VS Code `--vscode-*` theme tokens. Displays a labeled key–value metadata strip (`Namespace`, `Scope`, `State`, `Trigger`, `Group`, `Sets`), inline `code` formatting, 2-column **Markdown Docs** (`↓ Reads` / `✎ Writes` with live workspace presence pills, glob match counts, concise purposes, and 1-click file or QuickPick opening), `When to Use`, `How It Works`, `Platform Limits`, `Differences`, copyable `Examples`, raw `SKILL.md`, side-by-side conflict resolution, and bidirectional shadowing notices.
 
-![SkillBase VS Code Enhanced Native Workbench](docs/assets/vscode-workbench.png)
+![SkillBase VS Code Enhanced Native Workbench and Editorial Skill Inspector](docs/assets/vscode-workbench.png)
 
 ---
 
 ### 2. Unified `[ Learn | Graph | Skills ]` Namespace Guide
 
-Open any **Namespace Guide** in VS Code to explore an author's skills through one flat toolbar (`Author · active/total` | `[ Learn | Graph | Skills ]` | `Enable All · Disable All`). Live sidebar toggles sync via incremental `postMessage` updates without resetting your step or camera zoom.
+Open any **Namespace Guide** in VS Code to explore an author's skills through one flat toolbar (`Author · active/total` | `[ Learn | Graph | Skills ]` | `Enable All · Disable All`). Live sidebar toggles sync via incremental `postMessage` updates without resetting your active step or camera zoom.
 
-- **Learn (Editorial Progressive Learning Journeys):** Default view when journeys exist. Pick a realistic task prompt on the Task Picker, then step through the boxless editorial Coach and locked `100vh` 2-tier S-curve SVG constellation. Inspect clickable `.md` doc nodes beneath steps (or above helpers), switch between **`[ ◎ Focus | ⊡ Fit ]`** camera modes, toggle canvas **`Docs On / Off`**, step with the anchored bottom-center **`[ ← Prev | X / Y | Next → ]`** (`Replay ↺` on the final step) capsule, inspect active steps, runtime helpers, and `+N` overflow docs in dismissible peek popovers, and explore tree-branch `Alternative Paths`.
-- **Graph (Full Map & Focus Reflow):** View every skill grouped into 5 semantic bands with 5 typed edge relations (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`). Select a skill to fade unrelated nodes and glide connected skills into a zero-overlap Focus Reflow constellation (`Before This`, `Detours & Alternatives`, `Next Steps`, `Calls Under the Hood`) beside the Pivot Inspector drawer.
+#### Learn — Task Picker & Guided Progressive Constellation
+
+Default view whenever Learning Journeys exist. Start on the **Task Picker** to choose a realistic workflow prompt, then step through the boxless editorial Coach and locked `100vh` 2-tier S-curve SVG constellation (shown in the hero screenshot above):
+
+- Clickable mini `.md` doc nodes beneath steps (or above steps that invoke runtime helpers), with live workspace presence tooltips and 1-click file opening.
+- Static four-corner HUD: contextual legend (top-left), **`[ ◎ Focus | ⊡ Fit ]`** + **`[ − | + ]`** camera controls (top-right), anchored **`[ ← Prev | X / Y | Next → ]`** (`Replay ↺` on the final step) stepper (bottom-center), and **`Docs On / Off`** canvas toggle (bottom-right).
+- Unified dismissible peek popovers for active steps, runtime helpers, and `+N` overflow docs, plus tree-branch `Alternative Paths` and always-open `How It Works` / `When to Use` in the Coach.
+
+![SkillBase Learn Task Picker](docs/assets/learn-task-picker.png)
+
+#### Graph — Full Mental-Model Map & Focus Reflow
+
+View every skill grouped into 5 semantic bands with 5 evidence-backed typed edge relations (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`). Select any skill to fade unrelated nodes and glide connected skills into a zero-overlap **Focus Reflow** constellation (`Called By / Upstream`, `Detours & Alternatives`, `Next Steps`, `Calls Under the Hood`) beside the Pivot Inspector drawer.
 
 ![SkillBase Mental-Model Skill Graph Full Map](docs/assets/skill-graph-overview.png)
 
 ![SkillBase Skill Graph Focus Reflow Mode](docs/assets/skill-graph-focus-reflow.png)
 
-- **Skills (Scannable Grouped Directory):** Filter skills with instant search, `[ All | You invoke | Internal ]` chips, Task Group pills, and a collapsible `Suggested Workflow` disclosure. Click any card's `Enabled` or `Disabled` pill to toggle in place, or click a `Conflict` pill to open the **Skill Inspector** conflict resolver.
+#### Skills — Scannable Grouped Directory
+
+Filter skills with instant search, `[ All | You invoke | Internal ]` chips, Task Group pills, and a collapsible `Suggested Workflow` disclosure. Click any card's `Enabled` or `Disabled` pill to toggle in place, or click a `Conflict` pill to open the **Skill Inspector** conflict resolver.
+
+![SkillBase Grouped Skills Directory](docs/assets/skills-directory.png)
 
 ---
 
 ### 3. Interactive Ink TUI & Scriptable CLI
 
-Use `skillbase` (or `skb`) in any terminal or harness—launch the Claude Code–style interactive TUI with zero arguments, or script every action with `--json`:
+Use `skillbase` (or `skb`) in any terminal or harness—launch the Claude Code–style interactive TUI with zero arguments to browse skills, filter by invocation mode, toggle safely, and inspect `Reads` / `Writes` Workspace Doc References, or script every action with `--json`:
 
 ![SkillBase Interactive Ink TUI](docs/assets/cli-tui.png)
 
 ## Core Capabilities
 
-| Capability | How It Works |
-| --- | --- |
-| **Automatic Namespaces** | Resolves provenance in order: `skillbase.json` override → `skills-lock.json` / `.skill-lock.json` → `SKILL.md` frontmatter → `unassigned`. |
-| **Custom Skill Sets** | Group skills many-to-many (for example, `planning`, `frontend`, `shipping`) in deterministic, diff-friendly `skillbase.json`. |
-| **Safe In-Place Toggling** | Moves skills between `<skills-dir>` and `<skills-dir>-disabled` at the same directory depth so relative symlinks stay valid. Never overwrites conflicts. |
-| **Invocation Filtering** | Parses `user-invocable`, `disable-model-invocation`, and `agents/openai.yaml` (`allow_implicit_invocation`) to filter `all`, `user-only`, `user-invocable`, or `model-invocable`. |
-| **Confirmed Deletion** | Moves files to OS Trash in VS Code (or confirmed removal in CLI), removes symlink entries without touching targets, and prunes `skillbase.json`, lockfiles, explanations, and graphs. |
-| **Bundled Companion Skill** | Ships `/skillbase-setup` globally so your active harness LLM populates both sidecar stores with SHA-256 staleness tracking. |
+| Capability                   | How It Works                                                                                                                                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Automatic Namespaces**     | Resolves provenance in order: `skillbase.json` override → `skills-lock.json` / `.skill-lock.json` → `SKILL.md` frontmatter → `unassigned`.                                                    |
+| **Custom Skill Sets**        | Group skills many-to-many (for example, `planning`, `frontend`, `shipping`) in deterministic, diff-friendly `skillbase.json`.                                                                 |
+| **Safe In-Place Toggling**   | Moves skills between `<skills-dir>` and `<skills-dir>-disabled` at the same directory depth so relative symlinks stay valid. Never overwrites conflicts.                                      |
+| **Invocation Filtering**     | Parses `user-invocable`, `disable-model-invocation`, and `agents/openai.yaml` (`allow_implicit_invocation`) to filter `all`, `user-only`, `user-invocable`, or `model-invocable`.             |
+| **Workspace Doc References** | Maps user-visible workspace `.md` files and globs each skill reads or writes (`docsRead` / `docsWritten`), resolves live presence on disk, and opens files or QuickPick matches in one click. |
+| **Confirmed Deletion**       | Moves files to OS Trash in VS Code (or confirmed removal in CLI), removes symlink entries without touching targets, and prunes `skillbase.json`, lockfiles, explanations, and graphs.         |
+| **Bundled Companion Skill**  | Ships `/skillbase-setup` globally so your active harness LLM populates both sidecar stores with SHA-256 staleness tracking.                                                                   |
 
 ## Quick Start
 
@@ -83,7 +100,7 @@ Use `skillbase` (or `skb`) in any terminal or harness—launch the Claude Code�
 
 - **Node.js 20+**
 - **pnpm**
-- **VS Code 1.90+** *(optional, for the VS Code extension)*
+- **VS Code 1.90+** _(optional, for the VS Code extension)_
 
 ### Build & Run from Source
 
@@ -119,10 +136,10 @@ When the VS Code extension activates, it installs and updates the bundled `skill
 
 SkillBase stays **100% local and deterministic** with no LLM SDKs, API keys, or network calls. It bundles one manual slash-command **Companion Skill** (`/skillbase-setup`, `v2.0.0`, `disable-model-invocation: true`) that runs inside Claude Code, Codex, Cursor, or Antigravity and populates both sidecar stores in one pass:
 
-| Sidecar Store | CLI Validation Primitive | What `/skillbase-setup` Generates |
-| --- | --- | --- |
+| Sidecar Store                     | CLI Validation Primitive                   | What `/skillbase-setup` Generates                                                                                                                                                                                                                              |
+| --------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`skillbase-explanations.json`** | `skillbase explain --status \| --validate` | Per-skill `summary`, `whenToUse`, `howItWorks`, **Workspace Doc References** (`docsRead`, `docsWritten` as `{ path, purpose }[]` for user-visible workspace `.md` files), `taskGroup`, `platformLimits`, `differences`, `examples`, plus **Namespace Guides**. |
-| **`skillbase-graphs.json`** | `skillbase graph --status \| --validate` | Author `mentalModel`, semantic layout `layers`, evidence-backed typed `edges`, and prompt-led **Learning Journeys** (required `category`, `userPrompt`, `tagline`, and `steps[].prompt`). |
+| **`skillbase-graphs.json`**       | `skillbase graph --status \| --validate`   | Author `mentalModel`, semantic layout `layers`, evidence-backed typed `edges`, and prompt-led **Learning Journeys** (required `category`, `userPrompt`, `tagline`, and `steps[].prompt`).                                                                      |
 
 ### 3-Step Workflow
 
@@ -175,12 +192,12 @@ skillbase graph mattpocock --mermaid
 
 SkillBase parses `user-invocable` (default `true`), `disable-model-invocation` (default `false`), and `agents/openai.yaml` (`policy.allow_implicit_invocation`) to derive each skill's **Invocation Mode** (`both`, `user-only`, `model-only`, or `none`):
 
-| Filter | Matches | Typical Use |
-| --- | --- | --- |
-| `all` | Every skill | Default full view |
-| `user-only` | `user-invocable: true` and `disable-model-invocation: true` | Manual slash commands only (for example, `/grill-me`, `/to-spec`) |
-| `user-invocable` | `user-invocable: true` | Exclude background `model-only` skills |
-| `model-invocable` | `disable-model-invocation: false` | Skills the agent can invoke automatically |
+| Filter            | Matches                                                     | Typical Use                                                       |
+| ----------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| `all`             | Every skill                                                 | Default full view                                                 |
+| `user-only`       | `user-invocable: true` and `disable-model-invocation: true` | Manual slash commands only (for example, `/grill-me`, `/to-spec`) |
+| `user-invocable`  | `user-invocable: true`                                      | Exclude background `model-only` skills                            |
+| `model-invocable` | `disable-model-invocation: false`                           | Skills the agent can invoke automatically                         |
 
 - **CLI:** Pass `--invocation <filter>` to `list`, `enable`, `disable`, or `delete`.
 - **Interactive TUI:** Press `f` to cycle filters; `Space` on a group header toggles only visible skills.
