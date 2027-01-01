@@ -258,8 +258,9 @@ describe('Interactive Ink TUI', () => {
     instance.unmount();
 
     // Assert
-    expect(initialFrame).toContain('user-only');
-    expect(initialFrame).toContain('model-only');
+    expect(initialFrame).toContain('slash-only');
+    expect(initialFrame).toContain('agent-only');
+    expect(initialFrame).toContain('auto + slash');
     expect(initialFrame).toContain('poteto');
     expect(userOnlyFrame).toContain('Filter: User-only.');
     expect(userOnlyFrame).toContain('grill-me');
@@ -448,7 +449,7 @@ describe('Interactive Ink TUI', () => {
     instance.unmount();
 
     // Assert
-    expect(initialFrame).toContain('workspace | stale');
+    expect(initialFrame).toContain('workspace | auto + slash | stale');
     expect(nsDetailFrame).toContain('Matt Pocock');
     expect(nsDetailFrame).toContain('1. /grill-me');
     expect(freshDetailFrame).toContain('Runs a structured design interview.');
@@ -554,5 +555,92 @@ describe('Interactive Ink TUI', () => {
     expect(activeAfterBatchChoose).toContain('Matt TDD');
     expect(cancelledResolveFrame).toContain('Resolve cancelled.');
     expect(singleResolvedFrame).toContain('Resolved "tdd"');
+  });
+
+  it('Given a workspace skill in the TUI, when pressing m and selecting global scope, then the skill moves to global and the TUI refreshes', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md':
+        '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const instance = render(<App service={service} />);
+    await flushUi();
+    // Move selection down from namespace group header to grill-me skill row
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write('m');
+    await flushUi();
+    const pickerFrame = instance.lastFrame() ?? '';
+    // Cancel once with Esc, then reopen and confirm
+    instance.stdin.write('\x1b');
+    await flushUi();
+    const cancelledFrame = instance.lastFrame() ?? '';
+    instance.stdin.write('m');
+    await flushUi();
+    instance.stdin.write('1');
+    await flushUi();
+    const movedFrame = instance.lastFrame() ?? '';
+    instance.unmount();
+
+    // Assert
+    expect(pickerFrame).toContain('Move "grill-me" to:');
+    expect(pickerFrame).toContain('[1] global');
+    expect(cancelledFrame).toContain('Move cancelled.');
+    expect(movedFrame).toContain('Moved 1 skill(s) to global.');
+    expect(await fs.exists('/home/dev/.agents/skills/grill-me/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(false);
+  });
+
+  it('Given a namespace group and a skill set in the TUI, when pressing m on the namespace group and set group, then batch move relocates members to the chosen scope', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: { core: ['mattpocock/skills/grill-me'] },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act — move namespace group (index 0) to global ([2] global)
+    const instance = render(<App service={service} />);
+    await flushUi();
+    instance.stdin.write('m');
+    await flushUi();
+    instance.stdin.write('2');
+    await flushUi();
+    const afterNsMove = instance.lastFrame() ?? '';
+
+    // Switch to set view (2) and move set `core` back to workspace ([1] workspace)
+    await service.createSet('core', { scopeFilter: 'global' });
+    await service.addToSet('core', ['mattpocock/skills/grill-me'], { scopeFilter: 'global' });
+    instance.stdin.write('r');
+    await flushUi();
+    instance.stdin.write('2');
+    await flushUi();
+    instance.stdin.write('m');
+    await flushUi();
+    instance.stdin.write('1');
+    await flushUi();
+    const afterSetMove = instance.lastFrame() ?? '';
+    instance.unmount();
+
+    // Assert
+    expect(afterNsMove).toContain('Moved 1 skill(s) to global.');
+    expect(afterSetMove).toContain('Moved 1 skill(s) to workspace.');
+    expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(true);
   });
 });

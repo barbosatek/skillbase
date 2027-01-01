@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import {
+  formatInvocationCompactLabel,
   formatSkillModifiedDate,
   UNASSIGNED_NAMESPACE,
   type NamespaceGuide,
@@ -72,8 +73,8 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
       <Text bold color="cyan">
-        {skill.name} ({skill.namespace ?? UNASSIGNED_NAMESPACE} • {skill.scopeLabel} •{' '}
-        {skill.physicalState})
+        {skill.name} ({skill.namespace ?? UNASSIGNED_NAMESPACE} • Install: {skill.scopeLabel} •
+        Invoke: {formatInvocationCompactLabel(skill.invocationMode)} • {skill.physicalState})
       </Text>
       {skill.isConflicted ? (
         <Text color="yellow">

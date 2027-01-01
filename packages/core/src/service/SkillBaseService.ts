@@ -21,6 +21,7 @@ import type {
   GraphStatusEntry,
   InvocationFilter,
   Manifest,
+  MoveBatchResult,
   NamespaceGraphResult,
   NamespaceGuide,
   NamespaceGuideResult,
@@ -52,6 +53,7 @@ import {
   UNASSIGNED_NAMESPACE,
 } from '../domain/types.js';
 import { SkillDeleter } from '../delete/SkillDeleter.js';
+import { SkillMover, type MoveSkillItem } from '../move/SkillMover.js';
 import {
   BUNDLED_COMPANION_SKILLS,
   extractCompanionSkillVersion,
@@ -123,6 +125,14 @@ export interface ResolveNamespaceOptions extends ScopeTargetOptions {
   readonly dryRun?: boolean;
 }
 
+export interface MoveOptions extends ScopeTargetOptions {
+  readonly fromScope?: string;
+  readonly toScope?: string;
+  readonly invocationFilter?: InvocationFilter;
+  readonly replace?: boolean;
+  readonly dryRun?: boolean;
+}
+
 interface ScannedPhysicalCopy {
   readonly name: string;
   readonly physicalState: SkillPhysicalState;
@@ -163,6 +173,7 @@ export class SkillBaseService {
   protected readonly graphStore: SkillGraphStore;
   protected readonly toggler: SkillToggler;
   protected readonly deleter: SkillDeleter;
+  protected readonly mover: SkillMover;
   protected readonly scopeDiscoverer: ScopeDiscoverer;
   protected readonly gitIgnoreHelper: GitIgnoreHelper;
   protected readonly workspaceDocResolver: WorkspaceDocResolver;
@@ -184,6 +195,12 @@ export class SkillBaseService {
       this.manifestStore,
       this.explanationStore,
       options.deleteEntry,
+      this.graphStore,
+    );
+    this.mover = new SkillMover(
+      this.fs,
+      this.manifestStore,
+      this.explanationStore,
       this.graphStore,
     );
     this.scopeDiscoverer = new ScopeDiscoverer(this.fs);
@@ -996,6 +1013,364 @@ export class SkillBaseService {
     const result = await this.deleter.deleteSkills({
       items: [located.value],
       dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
+  }
+
+  async moveSkill(
+    skillIdentifier: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveSkill(skillIdentifier, 'move', options);
+  }
+
+  async promoteSkill(
+    skillIdentifier: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveSkill(skillIdentifier, 'promote', options);
+  }
+
+  async demoteSkill(
+    skillIdentifier: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveSkill(skillIdentifier, 'demote', options);
+  }
+
+  async moveNamespace(
+    namespace: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveNamespace(namespace, 'move', options);
+  }
+
+  async promoteNamespace(
+    namespace: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveNamespace(namespace, 'promote', options);
+  }
+
+  async demoteNamespace(
+    namespace: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveNamespace(namespace, 'demote', options);
+  }
+
+  async moveSet(
+    setName: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveSet(setName, 'move', options);
+  }
+
+  async promoteSet(
+    setName: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveSet(setName, 'promote', options);
+  }
+
+  async demoteSet(
+    setName: string,
+    options: MoveOptions = {},
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    return this.executeMoveSet(setName, 'demote', options);
+  }
+
+  private resolveTargetScopeForMove(
+    sourceScope: Scope,
+    direction: 'move' | 'promote' | 'demote',
+    allScopes: readonly Scope[],
+    explicitToScope: string | undefined,
+  ): Result<Scope, DomainError> {
+    if (explicitToScope !== undefined && explicitToScope.trim().length > 0) {
+      const target = allScopes.find((s) => this.matchesScopeFilter(s, explicitToScope));
+      if (target === undefined) {
+        return err({
+          code: 'ScopeNotFound',
+          message: `Target scope "${explicitToScope}" was not found.`,
+          details: { toScope: explicitToScope },
+        });
+      }
+      if (direction === 'promote') {
+        const order = { nested: 0, workspace: 1, global: 2 } as const;
+        if (
+          sourceScope.kind === 'custom' ||
+          target.kind === 'custom' ||
+          order[target.kind] <= order[sourceScope.kind]
+        ) {
+          return err({
+            code: 'InvalidTargetScope',
+            message: `Cannot promote from ${sourceScope.label} to ${target.label}. Use "move" for arbitrary scope targets.`,
+            details: { fromScope: sourceScope.label, toScope: target.label },
+          });
+        }
+      } else if (direction === 'demote') {
+        const order = { nested: 0, workspace: 1, global: 2 } as const;
+        if (
+          sourceScope.kind === 'custom' ||
+          target.kind === 'custom' ||
+          order[target.kind] >= order[sourceScope.kind]
+        ) {
+          return err({
+            code: 'InvalidTargetScope',
+            message: `Cannot demote from ${sourceScope.label} to ${target.label}. Use "move" for arbitrary scope targets.`,
+            details: { fromScope: sourceScope.label, toScope: target.label },
+          });
+        }
+      }
+      return ok(target);
+    }
+
+    if (direction === 'move') {
+      return err({
+        code: 'InvalidArgument',
+        message: 'Target scope (--to <scope>) is required for move.',
+      });
+    }
+
+    if (direction === 'promote') {
+      if (sourceScope.kind === 'nested') {
+        const ws = allScopes.find((s) => s.kind === 'workspace');
+        if (ws !== undefined) {
+          return ok(ws);
+        }
+        const gl = allScopes.find((s) => s.kind === 'global');
+        if (gl !== undefined) {
+          return ok(gl);
+        }
+      }
+      if (sourceScope.kind === 'workspace') {
+        const gl = allScopes.find((s) => s.kind === 'global');
+        if (gl !== undefined) {
+          return ok(gl);
+        }
+      }
+      return err({
+        code: 'InvalidTargetScope',
+        message: `Cannot promote from ${sourceScope.label}: already at highest scope or custom scope.`,
+        details: { fromScope: sourceScope.label },
+      });
+    }
+
+    // direction === 'demote'
+    if (sourceScope.kind === 'global') {
+      const ws = allScopes.find((s) => s.kind === 'workspace');
+      if (ws !== undefined) {
+        return ok(ws);
+      }
+    }
+    if (sourceScope.kind === 'workspace') {
+      const nestedScopes = allScopes.filter((s) => s.kind === 'nested');
+      if (nestedScopes.length === 1 && nestedScopes[0] !== undefined) {
+        return ok(nestedScopes[0]);
+      }
+      if (nestedScopes.length > 1) {
+        return err({
+          code: 'AmbiguousTargetScope',
+          message: `Multiple nested scopes available (${nestedScopes.map((s) => s.label).join(', ')}). Specify --to <scope>.`,
+          details: { candidates: nestedScopes.map((s) => s.label).join(', ') },
+        });
+      }
+    }
+    return err({
+      code: 'InvalidTargetScope',
+      message: `Cannot demote from ${sourceScope.label}: no narrower target scope available.`,
+      details: { fromScope: sourceScope.label },
+    });
+  }
+
+  private async executeMoveSkill(
+    skillIdentifier: string,
+    direction: 'move' | 'promote' | 'demote',
+    options: MoveOptions,
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    const scopeFilter = options.fromScope ?? options.scopeFilter;
+    const baseOpts: ScopeTargetOptions = {
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const [allScopesRes, allSkillsRes, located] = await Promise.all([
+      this.listScopes(baseOpts),
+      this.discoverSkills(baseOpts),
+      this.locateSkillAndScope(skillIdentifier, { ...options, scopeFilter }),
+    ]);
+    if (!allScopesRes.ok) {
+      return allScopesRes;
+    }
+    if (!allSkillsRes.ok) {
+      return allSkillsRes;
+    }
+    if (!located.ok) {
+      return located;
+    }
+
+    const { skill, scope: sourceScope } = located.value;
+    if (skill.isConflicted) {
+      return err({
+        code: 'SkillConflict',
+        message: `Skill "${skill.qualifiedId}" is conflicted in ${sourceScope.label}. Resolve the conflict before moving.`,
+        details: { skillName: skill.name, qualifiedId: skill.qualifiedId, scopeId: sourceScope.id },
+      });
+    }
+
+    const targetRes = this.resolveTargetScopeForMove(
+      sourceScope,
+      direction,
+      allScopesRes.value,
+      options.toScope,
+    );
+    if (!targetRes.ok) {
+      return targetRes;
+    }
+
+    const result = await this.mover.moveSkills({
+      items: [{ skill, sourceScope, targetScope: targetRes.value }],
+      allSkills: allSkillsRes.value,
+      replace: options.replace ?? false,
+      dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
+  }
+
+  private async executeMoveNamespace(
+    namespace: string,
+    direction: 'move' | 'promote' | 'demote',
+    options: MoveOptions,
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    const scopeFilter = options.fromScope ?? options.scopeFilter;
+    const baseOpts: ScopeTargetOptions = {
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const [allScopesRes, allSkillsRes, nsSkillsRes] = await Promise.all([
+      this.listScopes(baseOpts),
+      this.discoverSkills(baseOpts),
+      this.discoverSkills({ ...baseOpts, scopeFilter, namespaceFilter: namespace }),
+    ]);
+    if (!allScopesRes.ok) {
+      return allScopesRes;
+    }
+    if (!allSkillsRes.ok) {
+      return allSkillsRes;
+    }
+    if (!nsSkillsRes.ok) {
+      return nsSkillsRes;
+    }
+    if (nsSkillsRes.value.length === 0) {
+      return err({
+        code: 'NamespaceNotFound',
+        message: `No skills found matching namespace "${namespace}".`,
+        details: { namespace },
+      });
+    }
+
+    const matching =
+      options.invocationFilter !== undefined
+        ? nsSkillsRes.value.filter((s) => matchesInvocationFilter(s, options.invocationFilter!))
+        : nsSkillsRes.value;
+
+    const scopeMap = new Map(allScopesRes.value.map((s) => [s.id, s]));
+    const items: MoveSkillItem[] = [];
+    for (const skill of matching) {
+      const sourceScope = scopeMap.get(skill.scopeId);
+      if (sourceScope === undefined) {
+        continue;
+      }
+      const targetRes = this.resolveTargetScopeForMove(
+        sourceScope,
+        direction,
+        allScopesRes.value,
+        options.toScope,
+      );
+      if (!targetRes.ok) {
+        return targetRes;
+      }
+      items.push({ skill, sourceScope, targetScope: targetRes.value });
+    }
+
+    const result = await this.mover.moveSkills({
+      items,
+      allSkills: allSkillsRes.value,
+      replace: options.replace ?? false,
+      dryRun: options.dryRun ?? false,
+    });
+    return ok(result);
+  }
+
+  private async executeMoveSet(
+    setName: string,
+    direction: 'move' | 'promote' | 'demote',
+    options: MoveOptions,
+  ): Promise<Result<MoveBatchResult, DomainError>> {
+    const trimmed = setName.trim();
+    const scopeFilter = options.fromScope ?? options.scopeFilter;
+    const baseOpts: ScopeTargetOptions = {
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+    };
+    const [allScopesRes, allSkillsRes, setsRes] = await Promise.all([
+      this.listScopes(baseOpts),
+      this.discoverSkills(baseOpts),
+      this.listSets({ ...baseOpts, scopeFilter }),
+    ]);
+    if (!allScopesRes.ok) {
+      return allScopesRes;
+    }
+    if (!allSkillsRes.ok) {
+      return allSkillsRes;
+    }
+    if (!setsRes.ok) {
+      return setsRes;
+    }
+
+    const matchingSets = setsRes.value.filter((s) => s.name === trimmed);
+    if (matchingSets.length === 0) {
+      return err({
+        code: 'SetNotFound',
+        message: `Skill set "${trimmed}" does not exist.`,
+        details: { setName: trimmed },
+      });
+    }
+
+    const scopeMap = new Map(allScopesRes.value.map((s) => [s.id, s]));
+    const items: MoveSkillItem[] = [];
+    for (const setSummary of matchingSets) {
+      const sourceScope = scopeMap.get(setSummary.scopeId);
+      if (sourceScope === undefined) {
+        continue;
+      }
+      const targetRes = this.resolveTargetScopeForMove(
+        sourceScope,
+        direction,
+        allScopesRes.value,
+        options.toScope,
+      );
+      if (!targetRes.ok) {
+        return targetRes;
+      }
+      const members = new Set(setSummary.skills);
+      const scopeSkills = allSkillsRes.value.filter(
+        (s) => s.scopeId === sourceScope.id && members.has(s.qualifiedId),
+      );
+      const filtered =
+        options.invocationFilter !== undefined
+          ? scopeSkills.filter((s) => matchesInvocationFilter(s, options.invocationFilter!))
+          : scopeSkills;
+      for (const skill of filtered) {
+        items.push({ skill, sourceScope, targetScope: targetRes.value });
+      }
+    }
+
+    const result = await this.mover.moveSkills({
+      items,
+      allSkills: allSkillsRes.value,
+      replace: options.replace ?? false,
+      dryRun: options.dryRun ?? false,
+      recreateSetName: trimmed,
     });
     return ok(result);
   }

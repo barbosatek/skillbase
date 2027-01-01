@@ -1,8 +1,8 @@
 import {
+  formatInvocationLabel,
   formatSkillModifiedDate,
   UNASSIGNED_NAMESPACE,
   type InvocationFilter,
-  type InvocationMode,
   type NamespaceGraphResult,
   type NamespaceGuideResult,
   type Skill,
@@ -97,19 +97,6 @@ function formatExamplePromptHtml(example: string): string {
 
 function formatCapitalized(value: string): string {
   return value.length === 0 ? '' : value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function formatTriggerLabel(mode: InvocationMode): string {
-  if (mode === 'user-only') {
-    return 'You invoke';
-  }
-  if (mode === 'model-only') {
-    return 'Model-only';
-  }
-  if (mode === 'none') {
-    return 'None';
-  }
-  return 'You or model';
 }
 
 function renderDocPillHtml(
@@ -607,9 +594,9 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
     skill.namespace !== null
       ? `<span class="ins-kv-item"><span class="ins-kv-label">Namespace:</span><button type="button" class="ins-kv-link" data-action="openNamespaceGuide" data-namespace="${escapeHtml(skill.namespace)}">${escapeHtml(skill.namespace)} ↗</button></span>`
       : `<span class="ins-kv-item"><span class="ins-kv-label">Namespace:</span><span class="ins-kv-val">Unassigned</span></span>`,
-    `<span class="ins-kv-item"><span class="ins-kv-label">Scope:</span><span class="ins-kv-val">${escapeHtml(formatCapitalized(skill.scopeLabel))}</span></span>`,
+    `<span class="ins-kv-item"><span class="ins-kv-label">Install Scope:</span><span class="ins-kv-val">${escapeHtml(formatCapitalized(skill.scopeLabel))}</span></span>`,
     `<span class="ins-kv-item"><span class="ins-kv-label">State:</span><span class="ins-kv-val"><span class="ins-state-dot ${escapeHtml(skill.status)}" aria-hidden="true"></span>${escapeHtml(formatCapitalized(skill.status))}</span></span>`,
-    `<span class="ins-kv-item"><span class="ins-kv-label">Trigger:</span><span class="ins-kv-val">${escapeHtml(formatTriggerLabel(skill.invocationMode))}</span></span>`,
+    `<span class="ins-kv-item"><span class="ins-kv-label">Invocation:</span><span class="ins-kv-val">${escapeHtml(formatInvocationLabel(skill.invocationMode))}</span></span>`,
   ];
   if (exp?.taskGroup !== null && exp?.taskGroup !== undefined && exp.taskGroup.trim().length > 0) {
     kvItems.push(

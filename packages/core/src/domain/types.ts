@@ -54,6 +54,28 @@ export function compareSkillCopies(a: Skill, b: Skill): number {
 
 export type InvocationMode = 'both' | 'user-only' | 'model-only' | 'none';
 
+export const INVOCATION_MODE_COMPACT_LABELS: Readonly<Record<InvocationMode, string>> = {
+  both: 'auto + slash',
+  'user-only': 'slash-only',
+  'model-only': 'agent-only',
+  none: 'no-trigger',
+};
+
+export const INVOCATION_MODE_LABELS: Readonly<Record<InvocationMode, string>> = {
+  both: 'Manual or agent (auto + /slash)',
+  'user-only': 'Manual (/slash only)',
+  'model-only': 'Agent-only (auto)',
+  none: 'None (not invocable)',
+};
+
+export function formatInvocationCompactLabel(mode: InvocationMode): string {
+  return INVOCATION_MODE_COMPACT_LABELS[mode];
+}
+
+export function formatInvocationLabel(mode: InvocationMode): string {
+  return INVOCATION_MODE_LABELS[mode];
+}
+
 export type InvocationFilter = 'all' | 'user-only' | 'user-invocable' | 'model-invocable';
 
 export const INVOCATION_FILTERS: readonly InvocationFilter[] = [
@@ -397,6 +419,8 @@ export type DomainErrorCode =
   | 'SkillNotFound'
   | 'AmbiguousSkill'
   | 'ScopeNotFound'
+  | 'AmbiguousTargetScope'
+  | 'InvalidTargetScope'
   | 'SkillConflict'
   | 'SameNamespaceDuplicate'
   | 'InvalidManifest'
@@ -481,6 +505,35 @@ export interface DeleteBatchResult {
   readonly pathsRemoved: readonly string[];
   readonly manifestUpdated: boolean;
   readonly lockfileUpdated: boolean;
+  readonly warnings: readonly string[];
+}
+
+export type MoveAction = 'moved' | 'replaced' | 'skipped' | 'blocked';
+
+export interface MoveOutcome {
+  readonly skillName: string;
+  readonly qualifiedId: string;
+  readonly sourceScopeId: string;
+  readonly sourceScopeLabel: string;
+  readonly targetScopeId: string;
+  readonly targetScopeLabel: string;
+  readonly sourcePath: string;
+  readonly targetPath: string;
+  readonly physicalState: SkillPhysicalState;
+  readonly isSymlink: boolean;
+  readonly action: MoveAction;
+  readonly reason?: string;
+}
+
+export interface MoveBatchResult {
+  readonly dryRun: boolean;
+  readonly moved: readonly MoveOutcome[];
+  readonly skipped: readonly MoveOutcome[];
+  readonly blocked: readonly MoveOutcome[];
+  readonly manifestUpdated: boolean;
+  readonly lockfileUpdated: boolean;
+  readonly explanationsUpdated: boolean;
+  readonly graphsUpdated: boolean;
   readonly warnings: readonly string[];
 }
 

@@ -18,7 +18,7 @@ var __SKILLBASE_RENDERERS_BUNDLE__ = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // packages/vscode/src/InspectorWebviewRenderer.ts
+  // SkillBase/packages/vscode/src/InspectorWebviewRenderer.ts
   var InspectorWebviewRenderer_exports = {};
   __export(InspectorWebviewRenderer_exports, {
     escapeHtml: () => escapeHtml,
@@ -27,7 +27,55 @@ var __SKILLBASE_RENDERERS_BUNDLE__ = (() => {
     renderSkillInspectorHtml: () => renderSkillInspectorHtml
   });
 
-  // packages/vscode/src/WebviewHtmlUtils.ts
+  // SkillBase/packages/core/src/domain/types.ts
+  var UNASSIGNED_NAMESPACE = "unassigned";
+  function formatSkillModifiedDate(mtimeMs) {
+    if (!Number.isFinite(mtimeMs) || mtimeMs <= 0) {
+      return null;
+    }
+    return new Date(mtimeMs).toISOString().slice(0, 10);
+  }
+  var INVOCATION_MODE_LABELS = {
+    both: "Manual or agent (auto + /slash)",
+    "user-only": "Manual (/slash only)",
+    "model-only": "Agent-only (auto)",
+    none: "None (not invocable)"
+  };
+  function formatInvocationLabel(mode) {
+    return INVOCATION_MODE_LABELS[mode];
+  }
+
+  // SkillBase/packages/core/src/graphs/SkillGraphFormatter.ts
+  function sanitizeMermaidId(id) {
+    return id.replace(/[^a-zA-Z0-9_]/g, "_");
+  }
+  function formatSkillGraphMermaid(graph) {
+    const lines = ["flowchart LR"];
+    for (const layer of graph.layers) {
+      const layerNodes = graph.nodes.filter((node) => node.layer === layer.id).sort((a, b) => a.order - b.order);
+      if (layerNodes.length === 0) {
+        continue;
+      }
+      const safeLayerId = sanitizeMermaidId(layer.id);
+      const safeLabel = layer.label.replace(/"/g, "'");
+      lines.push(`  subgraph ${safeLayerId}["${safeLabel}"]`);
+      for (const node of layerNodes) {
+        lines.push(`    ${sanitizeMermaidId(node.id)}["/${node.id}"]`);
+      }
+      lines.push("  end");
+    }
+    for (const edge of graph.edges) {
+      const arrow = edge.kind === "invokes" ? "==>" : edge.kind === "flows-into" ? "-->" : "-.->";
+      const safeEdgeLabel = edge.label.replace(/"/g, "'");
+      lines.push(
+        `  ${sanitizeMermaidId(edge.from)} ${arrow}|"${edge.kind}: ${safeEdgeLabel}"| ${sanitizeMermaidId(edge.to)}`
+      );
+    }
+    return `${lines.join("\n")}
+`;
+  }
+
+  // SkillBase/packages/vscode/src/WebviewHtmlUtils.ts
   function escapeHtml(input) {
     return input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
@@ -50,7 +98,7 @@ var __SKILLBASE_RENDERERS_BUNDLE__ = (() => {
     return byName;
   }
 
-  // packages/vscode/src/LearnFlowWebviewRenderer.ts
+  // SkillBase/packages/vscode/src/LearnFlowWebviewRenderer.ts
   var LEARN_LAYOUT_METRICS = {
     MAIN_W: 222,
     MAIN_H: 72,
@@ -3496,37 +3544,7 @@ body.vscode-light .md-doc-count {
 <\/script>`;
   }
 
-  // packages/core/src/graphs/SkillGraphFormatter.ts
-  function sanitizeMermaidId(id) {
-    return id.replace(/[^a-zA-Z0-9_]/g, "_");
-  }
-  function formatSkillGraphMermaid(graph) {
-    const lines = ["flowchart LR"];
-    for (const layer of graph.layers) {
-      const layerNodes = graph.nodes.filter((node) => node.layer === layer.id).sort((a, b) => a.order - b.order);
-      if (layerNodes.length === 0) {
-        continue;
-      }
-      const safeLayerId = sanitizeMermaidId(layer.id);
-      const safeLabel = layer.label.replace(/"/g, "'");
-      lines.push(`  subgraph ${safeLayerId}["${safeLabel}"]`);
-      for (const node of layerNodes) {
-        lines.push(`    ${sanitizeMermaidId(node.id)}["/${node.id}"]`);
-      }
-      lines.push("  end");
-    }
-    for (const edge of graph.edges) {
-      const arrow = edge.kind === "invokes" ? "==>" : edge.kind === "flows-into" ? "-->" : "-.->";
-      const safeEdgeLabel = edge.label.replace(/"/g, "'");
-      lines.push(
-        `  ${sanitizeMermaidId(edge.from)} ${arrow}|"${edge.kind}: ${safeEdgeLabel}"| ${sanitizeMermaidId(edge.to)}`
-      );
-    }
-    return `${lines.join("\n")}
-`;
-  }
-
-  // packages/vscode/src/SkillGraphWebviewRenderer.ts
+  // SkillBase/packages/vscode/src/SkillGraphWebviewRenderer.ts
   function buildSkillGraphPayload(graphResult) {
     const graph = graphResult.graph;
     if (graph === null) {
@@ -5036,7 +5054,7 @@ svg#sg-svg { width: 100%; height: 100%; display: block; user-select: none; touch
 <\/script>`;
   }
 
-  // packages/vscode/src/SkillsDirectoryWebviewRenderer.ts
+  // SkillBase/packages/vscode/src/SkillsDirectoryWebviewRenderer.ts
   function sortTaskGroups(groups) {
     return [...groups].sort((a, b) => {
       if (a === "Uncategorized") return 1;
@@ -5061,7 +5079,15 @@ svg#sg-svg { width: 100%; height: 100%; display: block; user-select: none; touch
         }
       }
     }
-    const items = guideResult.skills.map((skill) => ({
+    const dedupedSkills = /* @__PURE__ */ new Map();
+    for (const skill of guideResult.skills) {
+      const key = `${skill.scopeId}\0${skill.name}`;
+      const existing = dedupedSkills.get(key);
+      if (existing === void 0 || skill.physicalState === "active") {
+        dedupedSkills.set(key, skill);
+      }
+    }
+    const items = [...dedupedSkills.values()].map((skill) => ({
       name: skill.name,
       scopeId: skill.scopeId,
       status: skill.status,
@@ -5816,7 +5842,7 @@ body.vscode-light {
 <\/script>`;
   }
 
-  // packages/vscode/src/InspectorWebviewRenderer.ts
+  // SkillBase/packages/vscode/src/InspectorWebviewRenderer.ts
   function escapeRegex(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -5845,18 +5871,6 @@ body.vscode-light {
   }
   function formatCapitalized(value) {
     return value.length === 0 ? "" : value.charAt(0).toUpperCase() + value.slice(1);
-  }
-  function formatTriggerLabel(mode) {
-    if (mode === "user-only") {
-      return "You invoke";
-    }
-    if (mode === "model-only") {
-      return "Model-only";
-    }
-    if (mode === "none") {
-      return "None";
-    }
-    return "You or model";
   }
   function renderDocPillHtml(pattern, kind, presence) {
     const present = Boolean(presence?.exists);
@@ -6255,18 +6269,31 @@ pre.raw-md {
     const { skill, rawMarkdown, shadowsLowerScopes, role, workspaceDocPresence = {}, nonce } = ctx;
     const defaultToRaw = skill.explanation === null;
     const explainCmd = `/skillbase-setup ${skill.name}`;
-    const stateKey = `${skill.scopeId}:${skill.name}`;
-    const conflictBanner = skill.status === "conflict" ? `<div class="banner banner-conflict">
+    const stateKey = `${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`;
+    const modifiedDate = formatSkillModifiedDate(skill.modifiedAtMs);
+    const conflictBanner = skill.conflictKind === "cross-namespace" ? `<div class="banner banner-conflict">
           <div>
-            <strong>Active / Disabled Conflict</strong><br/>
-            <span>Active: <code>${escapeHtml(skill.activePath)}</code></span><br/>
-            <span>Disabled: <code>${escapeHtml(skill.disabledPath)}</code></span>
+            <strong>Cross-Namespace Skill Conflict</strong><br/>
+            <span>This copy (${escapeHtml(skill.qualifiedId)}, <code>${escapeHtml(skill.physicalState)}</code>) competes with: <code>${escapeHtml(skill.conflictingPeerIds.join(", "))}</code></span><br/>
+            <span>File: <code>${escapeHtml(skill.skillFilePath)}</code></span>
           </div>
           <div class="actions">
-            <button class="primary" data-action="resolveConflict" data-keep="active">Keep Active</button>
-            <button data-action="resolveConflict" data-keep="disabled">Keep Disabled</button>
+            ${skill.physicalState === "disabled" ? `<button class="primary" data-action="toggleSkill">Enable (Swap Rival)</button>` : `<button data-action="toggleSkill">Disable</button>`}
+            <button data-action="resolveConflict" data-keep="${escapeHtml(skill.namespace ?? UNASSIGNED_NAMESPACE)}">Keep Only This Namespace</button>
           </div>
-        </div>` : "";
+        </div>` : skill.status === "conflict" ? `<div class="banner banner-conflict">
+            <div>
+              <strong>Same-Namespace Duplicate Conflict</strong><br/>
+              <span>Active: <code>${escapeHtml(skill.activePath)}</code></span><br/>
+              <span>Disabled: <code>${escapeHtml(skill.disabledPath)}</code></span>${modifiedDate !== null ? `<br/><span>Modified: <code>${escapeHtml(modifiedDate)}</code></span>` : ""}
+            </div>
+            <div class="actions">
+              <button class="primary" data-action="resolveConflict" data-keep="newer">Keep Newer</button>
+              <button data-action="resolveConflict" data-keep="older">Keep Older</button>
+              <button data-action="resolveConflict" data-keep="active">Keep Active</button>
+              <button data-action="resolveConflict" data-keep="disabled">Keep Disabled</button>
+            </div>
+          </div>` : "";
     const shadowedBanner = skill.shadowedBy !== null ? `<div class="banner banner-info">
           <span>Shadowed by higher-precedence scope <strong>${escapeHtml(skill.shadowedBy.shadowedByScopeLabel)}</strong>.</span>
           <button data-action="openSkillInspector" data-scope-id="${escapeHtml(skill.shadowedBy.shadowedByScopeId)}" data-skill-name="${escapeHtml(skill.name)}">Jump to Active Copy</button>
@@ -6285,9 +6312,9 @@ pre.raw-md {
     const exp = skill.explanation;
     const kvItems = [
       skill.namespace !== null ? `<span class="ins-kv-item"><span class="ins-kv-label">Namespace:</span><button type="button" class="ins-kv-link" data-action="openNamespaceGuide" data-namespace="${escapeHtml(skill.namespace)}">${escapeHtml(skill.namespace)} \u2197</button></span>` : `<span class="ins-kv-item"><span class="ins-kv-label">Namespace:</span><span class="ins-kv-val">Unassigned</span></span>`,
-      `<span class="ins-kv-item"><span class="ins-kv-label">Scope:</span><span class="ins-kv-val">${escapeHtml(formatCapitalized(skill.scopeLabel))}</span></span>`,
+      `<span class="ins-kv-item"><span class="ins-kv-label">Install Scope:</span><span class="ins-kv-val">${escapeHtml(formatCapitalized(skill.scopeLabel))}</span></span>`,
       `<span class="ins-kv-item"><span class="ins-kv-label">State:</span><span class="ins-kv-val"><span class="ins-state-dot ${escapeHtml(skill.status)}" aria-hidden="true"></span>${escapeHtml(formatCapitalized(skill.status))}</span></span>`,
-      `<span class="ins-kv-item"><span class="ins-kv-label">Trigger:</span><span class="ins-kv-val">${escapeHtml(formatTriggerLabel(skill.invocationMode))}</span></span>`
+      `<span class="ins-kv-item"><span class="ins-kv-label">Invocation:</span><span class="ins-kv-val">${escapeHtml(formatInvocationLabel(skill.invocationMode))}</span></span>`
     ];
     if (exp?.taskGroup !== null && exp?.taskGroup !== void 0 && exp.taskGroup.trim().length > 0) {
       kvItems.push(
@@ -6323,7 +6350,7 @@ pre.raw-md {
       (ex) => `<div class="lw-example-box"><div class="ins-example-row"><p class="lw-example-code">${formatExamplePromptHtml(ex)}</p><button data-copy="${escapeHtml(ex)}">Copy</button></div></div>`
     ).join("")}
               </div>` : ""}`;
-    const toggleBtn = skill.status === "conflict" ? `<button class="primary" data-action="resolveConflict" data-keep="active">Resolve Conflict</button>` : `<button class="primary" data-action="toggleSkill">${skill.status === "enabled" ? "Disable" : "Enable"}</button>`;
+    const toggleBtn = skill.conflictKind === "same-namespace" ? `<button class="primary" data-action="resolveConflict">Resolve Conflict</button>` : `<button class="primary" data-action="toggleSkill">${skill.physicalState === "active" ? "Disable" : skill.conflictKind === "cross-namespace" ? "Enable (Swap)" : "Enable"}</button>`;
     const trimmedRole = role?.trim() ?? "";
     return `<!DOCTYPE html>
 <html lang="en">

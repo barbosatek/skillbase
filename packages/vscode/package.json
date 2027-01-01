@@ -159,6 +159,26 @@
         "icon": "$(warning)"
       },
       {
+        "command": "skillbase.promoteSkill",
+        "title": "SkillBase: Promote Skill to Broader Scope",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "skillbase.demoteSkill",
+        "title": "SkillBase: Demote Skill to Narrower Scope",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "skillbase.moveSkill",
+        "title": "SkillBase: Move Skill to Scope…",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "skillbase.moveGroup",
+        "title": "SkillBase: Move Group to Scope…",
+        "icon": "$(arrow-swap)"
+      },
+      {
         "command": "skillbase.deleteSkill",
         "title": "SkillBase: Delete Skill",
         "icon": "$(trash)"
@@ -247,6 +267,26 @@
           "command": "skillbase.manageSets",
           "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled || viewItem == skill:conflict)",
           "group": "skillbase@2"
+        },
+        {
+          "command": "skillbase.promoteSkill",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "group": "skillbase_move@1"
+        },
+        {
+          "command": "skillbase.demoteSkill",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "group": "skillbase_move@2"
+        },
+        {
+          "command": "skillbase.moveSkill",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "group": "skillbase_move@3"
+        },
+        {
+          "command": "skillbase.moveGroup",
+          "when": "(view == skillbase.skillsView && (viewItem == group:namespace || viewItem == group:set)) || (view == skillbase.setsView && viewItem == setview:group)",
+          "group": "skillbase_move@1"
         },
         {
           "command": "skillbase.deleteSkill",

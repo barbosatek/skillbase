@@ -57,6 +57,22 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (tui.pendingMove !== null) {
+      if (key.escape) {
+        tui.cancelMove();
+        return;
+      }
+      const numeric = Number.parseInt(input, 10);
+      if (
+        Number.isInteger(numeric) &&
+        numeric >= 1 &&
+        numeric <= tui.pendingMove.targetScopes.length
+      ) {
+        void tui.confirmMoveTarget(tui.pendingMove.targetScopes[numeric - 1]!.label);
+      }
+      return;
+    }
+
     if (tui.pendingDelete !== null) {
       if (input === 'n' || input === 'N' || key.escape) {
         tui.cancelDelete();
@@ -167,6 +183,11 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (input === 'm') {
+      void tui.requestMoveSelected();
+      return;
+    }
+
     if (input === 'x') {
       tui.requestResolveSelected();
       return;
@@ -224,6 +245,7 @@ export function App(props: AppProps): React.ReactElement {
         isError={tui.isError}
         isSearching={tui.isSearching}
         pendingDelete={tui.pendingDelete}
+        pendingMove={tui.pendingMove}
         pendingResolve={tui.pendingResolve}
         pendingBatchConflicts={tui.pendingBatchConflicts}
       />

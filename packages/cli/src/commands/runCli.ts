@@ -1,4 +1,5 @@
 import {
+  formatInvocationCompactLabel,
   formatNamespaceGraphMarkdown,
   formatNamespaceGuideMarkdown,
   formatSkillExplanationMarkdown,
@@ -15,6 +16,7 @@ import {
   type ExplanationStatusEntry,
   type GraphStatusEntry,
   type InvocationFilter,
+  type MoveBatchResult,
   type ResolveBatchResult,
   type ResolveOutcome,
   type Skill,
@@ -52,6 +54,9 @@ Commands:
   enable <skill|namespace/*>               Enable a skill, namespace, or --set
   disable <skill|namespace/*>              Disable a skill, namespace, or --set
   delete|rm <skill|namespace/*>            Permanently delete skills (or --set / --scope --all)
+  move <skill|namespace/*> --to <scope>    Move skills, a namespace, or --set to another scope
+  promote <skill|namespace/*>              Promote skills to a broader scope (nested -> workspace -> global)
+  demote <skill|namespace/*>               Demote skills to a narrower scope (global -> workspace -> nested)
   resolve <skill|namespace/*> --keep <v>   Resolve conflicts (--keep <ns>|newer|older|active|disabled)
   namespace set <skill> <namespace>        Set a manual namespace override
   namespace clear <skill>                  Clear a manual namespace override
@@ -68,6 +73,9 @@ Commands:
 
 Options:
   --scope <scope>                          Filter or target a specific scope
+  --from <scope>                           Source scope for move, promote, or demote
+  --to <scope>                             Target scope for move, promote, or demote
+  --replace                                Overwrite existing destination collision on move/promote/demote
   --namespace <namespace>                  Filter or target skills by namespace (or disambiguate)
   --set <name>                             Filter or target skills by skill set
   --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
@@ -108,7 +116,8 @@ function parseFlags(args: readonly string[]): {
       token === '--status' ||
       token === '--validate' ||
       token === '--mermaid' ||
-      token === '--skip-conflicts'
+      token === '--skip-conflicts' ||
+      token === '--replace'
     ) {
       flags[token.replace(/^-+/, '')] = true;
     } else if (token.startsWith('--')) {
@@ -154,10 +163,7 @@ function formatSkillList(skills: readonly Skill[]): string {
   for (const skill of skills) {
     const ns = skill.namespace ?? UNASSIGNED_NAMESPACE;
     const badge = formatStatusBadge(skill);
-    const extras: string[] = [];
-    if (skill.invocationMode !== 'both') {
-      extras.push(skill.invocationMode);
-    }
+    const extras: string[] = [formatInvocationCompactLabel(skill.invocationMode)];
     if (skill.sets.length > 0) {
       extras.push(`sets: ${skill.sets.join(', ')}`);
     }
@@ -175,6 +181,28 @@ function formatSkillList(skills: readonly Skill[]): string {
     }
     const suffix = extras.length > 0 ? ` [${extras.join(' | ')}]` : '';
     lines.push(`${badge} ${ns}/${skill.name} (${skill.scopeLabel})${suffix}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function formatMoveBatchSummary(batch: MoveBatchResult): string {
+  const header = batch.dryRun
+    ? `Dry run — would move: ${batch.moved.length}, skipped: ${batch.skipped.length}, blocked: ${batch.blocked.length}.`
+    : `Moved: ${batch.moved.length}, skipped: ${batch.skipped.length}, blocked: ${batch.blocked.length}.`;
+  const lines: string[] = [header];
+  for (const item of batch.moved) {
+    lines.push(
+      `  [${item.action}] ${item.qualifiedId} (${item.sourceScopeLabel} -> ${item.targetScopeLabel}) ${item.targetPath}`,
+    );
+  }
+  for (const item of batch.skipped) {
+    lines.push(`  [skipped] ${item.qualifiedId}: ${item.reason ?? 'skipped'}`);
+  }
+  for (const item of batch.blocked) {
+    lines.push(`  [blocked] ${item.qualifiedId}: ${item.reason ?? 'blocked'}`);
+  }
+  for (const warning of batch.warnings) {
+    lines.push(`  [warning] ${warning}`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -1170,6 +1198,63 @@ export async function runCli(
 
     io.stderr(`Error [${skillResult.error.code}]: ${skillResult.error.message}\n`);
     return 1;
+  }
+
+  if (command === 'move' || command === 'promote' || command === 'demote') {
+    const target = positionals[1];
+    const fromScope = typeof flags.from === 'string' ? flags.from : scopeFilter;
+    const toScope = typeof flags.to === 'string' ? flags.to : undefined;
+    const replace = flags.replace === true;
+    const dryRunFlag = flags['dry-run'] === true;
+    const moveOpts = {
+      fromScope,
+      toScope,
+      invocationFilter,
+      replace,
+      dryRun: dryRunFlag,
+    };
+
+    const batchNs = resolveBatchNamespaceTarget(target, namespaceFilter);
+    let result;
+    if (setFilter !== undefined) {
+      result =
+        command === 'promote'
+          ? await service.promoteSet(setFilter, moveOpts)
+          : command === 'demote'
+            ? await service.demoteSet(setFilter, moveOpts)
+            : await service.moveSet(setFilter, moveOpts);
+    } else if (batchNs !== undefined) {
+      result =
+        command === 'promote'
+          ? await service.promoteNamespace(batchNs, moveOpts)
+          : command === 'demote'
+            ? await service.demoteNamespace(batchNs, moveOpts)
+            : await service.moveNamespace(batchNs, moveOpts);
+    } else if (target !== undefined) {
+      result =
+        command === 'promote'
+          ? await service.promoteSkill(target, moveOpts)
+          : command === 'demote'
+            ? await service.demoteSkill(target, moveOpts)
+            : await service.moveSkill(target, moveOpts);
+    } else {
+      io.stderr(
+        `Usage: skillbase ${command} <skill|namespace/*> [--from <scope>] [--to <scope>] [--set <name>] [--invocation <filter>] [--replace] [--dry-run] [--json]\n`,
+      );
+      return 1;
+    }
+
+    if (!result.ok) {
+      io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+      return 1;
+    }
+
+    if (asJson) {
+      io.stdout(`${JSON.stringify(result.value, null, 2)}\n`);
+    } else {
+      io.stdout(formatMoveBatchSummary(result.value));
+    }
+    return result.value.blocked.length > 0 ? 1 : 0;
   }
 
   io.stderr(`Unknown command: ${command}\nRun "skillbase --help" for usage.\n`);

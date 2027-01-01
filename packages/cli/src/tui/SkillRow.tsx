@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { formatSkillModifiedDate } from '@skillbase/core';
+import { formatInvocationCompactLabel, formatSkillModifiedDate } from '@skillbase/core';
 import type { TuiRow } from './tuiModel.js';
 
 export interface SkillRowProps {
@@ -31,10 +31,7 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
       ? 'green'
       : 'gray';
 
-  const badges: string[] = [skill.scopeLabel];
-  if (skill.invocationMode !== 'both') {
-    badges.push(skill.invocationMode);
-  }
+  const badges: string[] = [skill.scopeLabel, formatInvocationCompactLabel(skill.invocationMode)];
   if (skill.sets.length > 0) {
     badges.push(`sets:${skill.sets.join(',')}`);
   }

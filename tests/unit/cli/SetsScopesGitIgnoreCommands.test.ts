@@ -44,7 +44,7 @@ describe('CLI set, scope, and gitignore commands', () => {
 
     const listSetSkills = createCapturedIo();
     expect(await runCli(['list', '--set', 'core'], { service, io: listSetSkills.io })).toBe(0);
-    expect(listSetSkills.getStdout()).toContain('[sets: core]');
+    expect(listSetSkills.getStdout()).toContain('sets: core]');
 
     const disSet = createCapturedIo();
     expect(await runCli(['disable', '--set', 'core'], { service, io: disSet.io })).toBe(0);

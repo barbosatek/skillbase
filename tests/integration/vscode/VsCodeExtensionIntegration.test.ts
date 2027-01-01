@@ -332,8 +332,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(watched.getViewDescription()).toBe('Filter: User-only');
     expect(watched.workspaceState.get('skillbase.invocationFilter')).toBe('user-only');
     expect(children).toHaveLength(1);
-    expect(grillItem.description).toContain('user-only');
-    expect(grillItem.tooltip).toContain('Invocation: user-only');
+    expect(grillItem.description).toContain('slash-only');
+    expect(grillItem.tooltip).toContain('Install scope: workspace');
+    expect(grillItem.tooltip).toContain('Invocation: Manual (/slash only)');
     expect(grillDisabledOnDisk).toBe(true);
     expect(tddActiveOnDisk).toBe(true);
     expect(watched.statusBar.text).toBe('$(extensions) Skills: 1 active');

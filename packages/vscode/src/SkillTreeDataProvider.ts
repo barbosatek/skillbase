@@ -1,5 +1,7 @@
 import {
   compareSkillCopies,
+  formatInvocationCompactLabel,
+  formatInvocationLabel,
   formatSkillModifiedDate,
   matchesInvocationFilter,
   UNASSIGNED_NAMESPACE,
@@ -172,10 +174,10 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     const isActive = skill.physicalState === 'active';
     const iconId = skill.isConflicted ? 'warning' : isActive ? 'check' : 'circle-outline';
 
-    const descParts: string[] = [skill.scopeLabel];
-    if (skill.invocationMode !== 'both') {
-      descParts.push(skill.invocationMode);
-    }
+    const descParts: string[] = [
+      skill.scopeLabel,
+      formatInvocationCompactLabel(skill.invocationMode),
+    ];
     if (skill.sets.length > 0) {
       descParts.push(`sets: ${skill.sets.join(', ')}`);
     }
@@ -199,11 +201,9 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
 
     const tooltipLines = [
       `${skill.qualifiedId} [${skill.physicalState}${skill.isConflicted ? ' • conflict' : ''}]`,
-      `Scope: ${skill.scopeLabel}`,
+      `Install scope: ${skill.scopeLabel}`,
+      `Invocation: ${formatInvocationLabel(skill.invocationMode)}`,
     ];
-    if (skill.invocationMode !== 'both') {
-      tooltipLines.push(`Invocation: ${skill.invocationMode}`);
-    }
     if (skill.explanation !== null) {
       tooltipLines.push(skill.explanation.summary);
       if (skill.explanationStatus === 'stale') {
@@ -231,7 +231,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
 
     const encodedNodeArg = encodeURIComponent(JSON.stringify([{ kind: 'skill', skill }]));
     const tooltipMarkdownLines = [
-      `**${skill.qualifiedId}** \`${skill.physicalState}\`${skill.isConflicted ? ' `conflict`' : ''} • \`${skill.scopeLabel}\``,
+      `**${skill.qualifiedId}** \`${skill.physicalState}\`${skill.isConflicted ? ' `conflict`' : ''} • Install: \`${skill.scopeLabel}\` • Invoke: \`${formatInvocationCompactLabel(skill.invocationMode)}\``,
       '',
       skill.explanation?.summary ?? skill.description ?? '_No explanation stored yet._',
       '',

@@ -1376,12 +1376,12 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(html).toContain('Namespace:');
     expect(html).toContain('data-action="openNamespaceGuide" data-namespace="mattpocock/skills"');
     expect(html).toContain('mattpocock/skills ↗');
-    expect(html).toContain('Scope:');
+    expect(html).toContain('Install Scope:');
     expect(html).toContain('Workspace');
     expect(html).toContain('State:');
     expect(html).toContain('Enabled');
-    expect(html).toContain('Trigger:');
-    expect(html).toContain('You invoke');
+    expect(html).toContain('Invocation:');
+    expect(html).toContain('Manual (/slash only)');
     expect(html).toContain('Group:');
     expect(html).toContain('Planning');
     expect(html).toContain('Sets:');
@@ -1392,12 +1392,12 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     // Assert: unassigned + model-only + both + none + no Markdown Docs when empty
     expect(plainHtml).toContain('Namespace:');
     expect(plainHtml).toContain('Unassigned');
-    expect(plainHtml).toContain('Model-only');
+    expect(plainHtml).toContain('Agent-only (auto)');
     expect(plainHtml).not.toContain('Symlink:');
     expect(plainHtml).not.toContain('Markdown Docs');
-    expect(noneTriggerHtml).toContain('Trigger:');
-    expect(noneTriggerHtml).toContain('>None<');
-    expect(bothTriggerHtml).toContain('You or model');
+    expect(noneTriggerHtml).toContain('Invocation:');
+    expect(noneTriggerHtml).toContain('>None (not invocable)<');
+    expect(bothTriggerHtml).toContain('Manual or agent (auto + /slash)');
 
     // Assert: boxless editorial layout, zero Produces / External Writes, inline code formatting
     expect(html).not.toContain('class="ins-card"');

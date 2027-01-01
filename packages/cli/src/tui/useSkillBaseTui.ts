@@ -72,6 +72,14 @@ export interface PendingBatchConflicts {
   readonly decisions: Readonly<Record<string, string | 'skip'>>;
 }
 
+export interface PendingMove {
+  readonly kind: 'skill' | 'namespace' | 'set';
+  readonly label: string;
+  readonly targetId: string;
+  readonly sourceScopeId?: string;
+  readonly targetScopes: readonly { readonly id: string; readonly label: string }[];
+}
+
 export interface TuiState {
   readonly loading: boolean;
   readonly skills: readonly Skill[];
@@ -85,6 +93,7 @@ export interface TuiState {
   readonly isSearching: boolean;
   readonly showDetails: boolean;
   readonly pendingDelete: PendingDelete | null;
+  readonly pendingMove: PendingMove | null;
   readonly pendingResolve: PendingResolve | null;
   readonly pendingBatchConflicts: PendingBatchConflicts | null;
   readonly statusMessage: string | null;
@@ -100,6 +109,9 @@ export interface TuiState {
   readonly toggleSelected: () => Promise<void>;
   readonly requestDeleteSelected: () => void;
   readonly cancelDelete: () => void;
+  readonly requestMoveSelected: () => Promise<void>;
+  readonly cancelMove: () => void;
+  readonly confirmMoveTarget: (targetScopeLabel: string) => Promise<void>;
   readonly confirmDeleteAction: (
     choice: 'confirm' | 'filtered' | 'all' | 'set-only' | 'set-skills',
   ) => Promise<void>;
@@ -127,6 +139,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const [isSearching, setIsSearching] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const [pendingResolve, setPendingResolve] = useState<PendingResolve | null>(null);
   const [pendingBatchConflicts, setPendingBatchConflicts] = useState<PendingBatchConflicts | null>(
     null,
@@ -652,6 +665,101 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     await loadData();
   }, [loadData]);
 
+  const requestMoveSelected = useCallback(async () => {
+    const row = rows[clampedIndex];
+    if (row === undefined) {
+      return;
+    }
+    const scopesRes = await service.listScopes();
+    if (!scopesRes.ok) {
+      setStatusMessage(scopesRes.error.message);
+      setIsError(true);
+      return;
+    }
+    const allScopes = scopesRes.value.map((s) => ({ id: s.id, label: s.label }));
+    if (row.kind === 'skill') {
+      if (row.skill.isConflicted) {
+        setStatusMessage(`Resolve conflict on "${row.skill.name}" before moving.`);
+        setIsError(true);
+        return;
+      }
+      const targets = allScopes.filter((s) => s.id !== row.skill.scopeId);
+      if (targets.length === 0) {
+        setStatusMessage('No other target scope available.');
+        setIsError(true);
+        return;
+      }
+      setPendingMove({
+        kind: 'skill',
+        label: row.skill.name,
+        targetId: row.skill.qualifiedId,
+        sourceScopeId: row.skill.scopeId,
+        targetScopes: targets,
+      });
+      return;
+    }
+    if (row.groupType === 'namespace' && row.groupKey !== UNASSIGNED_NAMESPACE) {
+      setPendingMove({
+        kind: 'namespace',
+        label: row.label,
+        targetId: row.groupKey,
+        targetScopes: allScopes,
+      });
+      return;
+    }
+    if (row.groupType === 'set' && row.groupKey !== '(no set)') {
+      setPendingMove({
+        kind: 'set',
+        label: row.label,
+        targetId: row.groupKey,
+        targetScopes: allScopes,
+      });
+      return;
+    }
+    setStatusMessage('Select a skill, namespace, or skill set to move.');
+    setIsError(true);
+  }, [clampedIndex, rows, service]);
+
+  const cancelMove = useCallback(() => {
+    setPendingMove(null);
+    setStatusMessage('Move cancelled.');
+    setIsError(false);
+  }, []);
+
+  const confirmMoveTarget = useCallback(
+    async (targetScopeLabel: string) => {
+      if (pendingMove === null) {
+        return;
+      }
+      const current = pendingMove;
+      setPendingMove(null);
+      const opts = {
+        fromScope: current.sourceScopeId,
+        toScope: targetScopeLabel,
+        invocationFilter: invocationFilter === 'all' ? undefined : invocationFilter,
+      };
+      const result =
+        current.kind === 'skill'
+          ? await service.moveSkill(current.targetId, opts)
+          : current.kind === 'namespace'
+            ? await service.moveNamespace(current.targetId, opts)
+            : await service.moveSet(current.targetId, opts);
+      if (!result.ok) {
+        setStatusMessage(result.error.message);
+        setIsError(true);
+      } else {
+        const { moved, blocked, warnings } = result.value;
+        const warnSuffix = warnings.length > 0 ? ` (${warnings[0]})` : '';
+        setStatusMessage(
+          `Moved ${moved.length} skill(s) to ${targetScopeLabel}${blocked.length > 0 ? `, ${blocked.length} blocked` : ''}.${warnSuffix}`,
+        );
+        setIsError(blocked.length > 0);
+      }
+      await loadData();
+    },
+    [invocationFilter, loadData, pendingMove, service],
+  );
+
   return {
     loading,
     skills,
@@ -665,6 +773,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     isSearching,
     showDetails,
     pendingDelete,
+    pendingMove,
     pendingResolve,
     pendingBatchConflicts,
     statusMessage,
@@ -680,6 +789,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     toggleSelected,
     requestDeleteSelected,
     cancelDelete,
+    requestMoveSelected,
+    cancelMove,
+    confirmMoveTarget,
     confirmDeleteAction,
     requestResolveSelected,
     cancelResolve,

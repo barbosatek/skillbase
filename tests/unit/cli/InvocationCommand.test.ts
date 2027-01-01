@@ -74,8 +74,8 @@ describe('CLI --invocation flag and badges', () => {
 
     // Assert
     expect(allCode).toBe(0);
-    expect(allList.getStdout()).toContain('grill-me (workspace) [user-only');
-    expect(allList.getStdout()).toContain('internal (workspace) [model-only]');
+    expect(allList.getStdout()).toContain('grill-me (workspace) [slash-only');
+    expect(allList.getStdout()).toContain('internal (workspace) [agent-only]');
 
     expect(userOnlyCode).toBe(0);
     expect(userOnlyList.getStdout()).toContain('grill-me');

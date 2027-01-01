@@ -3,11 +3,47 @@ import type { DomainError, Result, Skill, ToggleOutcome } from '../domain/types.
 import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
+async function copyEntryRecursive(fs: FileSystem, srcPath: string, dstPath: string): Promise<void> {
+  const info = await fs.lstat(srcPath);
+  if (info === null) {
+    return;
+  }
+  if (info.isSymbolicLink) {
+    const rawTarget = await fs.readlink(srcPath);
+    let adjustedTarget = rawTarget;
+    if (
+      !path.isAbsolute(rawTarget) &&
+      path.dirname(path.resolve(srcPath)) !== path.dirname(path.resolve(dstPath))
+    ) {
+      const resolvedTarget = path.resolve(path.dirname(srcPath), rawTarget);
+      adjustedTarget = path.relative(path.dirname(dstPath), resolvedTarget);
+      if (rawTarget.includes('/') && !rawTarget.includes('\\')) {
+        adjustedTarget = adjustedTarget.replace(/\\/g, '/');
+      }
+    }
+    await fs.mkdir(path.dirname(dstPath), { recursive: true });
+    await fs.symlink(adjustedTarget, dstPath);
+    return;
+  }
+  if (info.isDirectory) {
+    await fs.mkdir(dstPath, { recursive: true });
+    const entries = await fs.readdir(srcPath);
+    for (const entry of entries) {
+      await copyEntryRecursive(fs, path.join(srcPath, entry.name), path.join(dstPath, entry.name));
+    }
+    return;
+  }
+  await fs.mkdir(path.dirname(dstPath), { recursive: true });
+  const content = await fs.readFile(srcPath);
+  await fs.writeFile(dstPath, content);
+}
+
 export async function moveSkillEntry(
   fs: FileSystem,
   oldPath: string,
   newPath: string,
 ): Promise<void> {
+  await fs.mkdir(path.dirname(newPath), { recursive: true });
   const linkInfo = await fs.lstat(oldPath);
   if (linkInfo?.isSymbolicLink) {
     const rawTarget = await fs.readlink(oldPath);
@@ -25,7 +61,16 @@ export async function moveSkillEntry(
       return;
     }
   }
-  await fs.rename(oldPath, newPath);
+  try {
+    await fs.rename(oldPath, newPath);
+  } catch (renameErr) {
+    const code = (renameErr as { code?: string } | null)?.code;
+    if (code !== 'EXDEV') {
+      throw renameErr;
+    }
+    await copyEntryRecursive(fs, oldPath, newPath);
+    await fs.rm(oldPath, { recursive: true, force: true });
+  }
 }
 
 export async function pruneEmptyParentDirs(

@@ -1,12 +1,18 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import type { PendingBatchConflicts, PendingDelete, PendingResolve } from './useSkillBaseTui.js';
+import type {
+  PendingBatchConflicts,
+  PendingDelete,
+  PendingMove,
+  PendingResolve,
+} from './useSkillBaseTui.js';
 
 export interface StatusFooterProps {
   readonly statusMessage: string | null;
   readonly isError: boolean;
   readonly isSearching: boolean;
   readonly pendingDelete: PendingDelete | null;
+  readonly pendingMove?: PendingMove | null;
   readonly pendingResolve?: PendingResolve | null;
   readonly pendingBatchConflicts?: PendingBatchConflicts | null;
 }
@@ -56,6 +62,7 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
     isError,
     isSearching,
     pendingDelete,
+    pendingMove = null,
     pendingResolve = null,
     pendingBatchConflicts = null,
   } = props;
@@ -65,6 +72,10 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
       {pendingDelete !== null ? (
         <Text bold color="red">
           {formatDeletePrompt(pendingDelete)}
+        </Text>
+      ) : pendingMove !== null ? (
+        <Text bold color="cyan">
+          {`Move "${pendingMove.label}" to: ${pendingMove.targetScopes.map((s, i) => `[${i + 1}] ${s.label}`).join(' • ')} • [Esc] Cancel`}
         </Text>
       ) : pendingBatchConflicts !== null ? (
         <Text bold color="yellow">
@@ -82,13 +93,15 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
       <Text color="gray">
         {pendingDelete !== null
           ? 'Confirm deletion or press n/Esc to cancel'
-          : pendingBatchConflicts !== null
-            ? 'Press number to choose copy, s to skip, or Esc to cancel'
-            : pendingResolve !== null
-              ? 'Choose [n] newer, [o] older, or press Esc to cancel'
-              : isSearching
-                ? 'Type to filter • Enter/Esc done • Backspace delete'
-                : '↑/↓ move • Enter/i details • Space toggle • x resolve • d delete • / search • f filter • Tab/1-3 group • r refresh • q quit'}
+          : pendingMove !== null
+            ? 'Press number to choose target scope or Esc to cancel'
+            : pendingBatchConflicts !== null
+              ? 'Press number to choose copy, s to skip, or Esc to cancel'
+              : pendingResolve !== null
+                ? 'Choose [n] newer, [o] older, or press Esc to cancel'
+                : isSearching
+                  ? 'Type to filter • Enter/Esc done • Backspace delete'
+                  : '↑/↓ move • Enter/i details • Space toggle • m move • x resolve • d delete • / search • f filter • Tab/1-3 group • r refresh • q quit'}
       </Text>
     </Box>
   );

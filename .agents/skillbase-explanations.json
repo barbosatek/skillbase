@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "skills": {
-    "setup-repo": {
+    "repo-template/setup-repo": {
       "summary": "Initializes or refreshes repository documentation inherited from repo-template through a guided setup interview.",
       "whenToUse": [
         "After creating a new repository from repo-template to replace template placeholders.",

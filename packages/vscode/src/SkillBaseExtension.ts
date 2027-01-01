@@ -420,12 +420,28 @@ export function activateSkillBaseExtension(
       manageCheckboxStateManually: true,
       dragAndDrop: {
         dragMimeTypes: [SKILL_DRAG_MIME],
-        dropMimeTypes: [],
+        dropMimeTypes: [SKILL_DRAG_MIME],
         handleDrag: (sources) => {
           const skills = sources
             .filter((node): node is SkillTreeNode => node.kind === 'skill')
             .map((node) => node.skill);
           return skills.length > 0 ? serializeDraggedSkills(skills) : undefined;
+        },
+        handleDrop: async (target, payload) => {
+          if (target === undefined || target.kind !== 'group' || target.groupType !== 'scope') {
+            return;
+          }
+          const dragged = parseDraggedSkills(payload);
+          if (dragged.length === 0) {
+            return;
+          }
+          const allSkills = treeProvider.getSnapshot().skills;
+          for (const item of dragged) {
+            const skill = allSkills.find((s) => s.scopeId === item.scopeId && s.name === item.name);
+            if (skill !== undefined && skill.scopeLabel !== target.groupKey) {
+              await runMoveSingleSkill(skill, 'move', target.groupKey);
+            }
+          }
         },
       },
     },
@@ -684,6 +700,88 @@ export function activateSkillBaseExtension(
       );
       await refresh();
     }
+  };
+
+  const runMoveSingleSkill = async (
+    skill: Skill,
+    direction: 'move' | 'promote' | 'demote',
+    explicitToScope?: string,
+  ): Promise<void> => {
+    const baseOpts = {
+      ...getWorkspaceOpts(),
+      fromScope: skill.scopeId,
+      toScope: explicitToScope,
+    };
+
+    const callMove = (opts: { readonly dryRun?: boolean; readonly replace?: boolean }) =>
+      direction === 'promote'
+        ? service.promoteSkill(skill.qualifiedId, { ...baseOpts, ...opts })
+        : direction === 'demote'
+          ? service.demoteSkill(skill.qualifiedId, { ...baseOpts, ...opts })
+          : service.moveSkill(skill.qualifiedId, { ...baseOpts, ...opts });
+
+    let dryRes = await callMove({ dryRun: true });
+    if (!dryRes.ok && dryRes.error.code === 'AmbiguousTargetScope') {
+      const scopesRes = await service.listScopes(getWorkspaceOpts());
+      if (!scopesRes.ok) {
+        host.showErrorMessage(`SkillBase: ${scopesRes.error.message}`);
+        return;
+      }
+      const nestedScopes = scopesRes.value.filter((s) => s.kind === 'nested');
+      const picked = await host.showQuickPick(
+        nestedScopes.map((s) => s.label),
+        { placeHolder: `Choose nested target scope for "${skill.name}"…` },
+      );
+      if (picked === undefined) {
+        return;
+      }
+      dryRes = await service.demoteSkill(skill.qualifiedId, {
+        ...baseOpts,
+        toScope: picked,
+        dryRun: true,
+      });
+      explicitToScope = picked;
+    }
+
+    if (!dryRes.ok) {
+      host.showErrorMessage(`SkillBase: ${dryRes.error.message}`);
+      return;
+    }
+
+    let replace = false;
+    const finalOpts = { ...baseOpts, toScope: explicitToScope };
+    if (dryRes.value.blocked.length > 0) {
+      const targetLabel = dryRes.value.blocked[0]?.targetScopeLabel ?? explicitToScope ?? 'target';
+      const confirmed = await host.showWarningModal(
+        `Destination collision: "${skill.name}" already exists in ${targetLabel}`,
+        `${dryRes.value.blocked[0]?.reason ?? ''}\nReplace existing target copy?`,
+        ['Replace & Move'],
+      );
+      if (confirmed !== 'Replace & Move') {
+        return;
+      }
+      replace = true;
+    }
+
+    const res =
+      direction === 'promote'
+        ? await service.promoteSkill(skill.qualifiedId, { ...finalOpts, replace })
+        : direction === 'demote'
+          ? await service.demoteSkill(skill.qualifiedId, { ...finalOpts, replace })
+          : await service.moveSkill(skill.qualifiedId, { ...finalOpts, replace });
+
+    if (!res.ok) {
+      host.showErrorMessage(`SkillBase: ${res.error.message}`);
+      return;
+    }
+    const moved = res.value.moved[0];
+    if (moved !== undefined) {
+      const warnSuffix = res.value.warnings.length > 0 ? ` (${res.value.warnings[0]})` : '';
+      host.showInformationMessage(
+        `SkillBase: Moved "${moved.skillName}" to ${moved.targetScopeLabel}.${warnSuffix}`,
+      );
+    }
+    await refresh();
   };
 
   const deleteSingleSkill = async (skill: Skill): Promise<void> => {
@@ -1457,6 +1555,112 @@ export function activateSkillBaseExtension(
       if (skill !== undefined) {
         await deleteSingleSkill(skill);
       }
+    }),
+
+    host.registerCommand('skillbase.promoteSkill', async (arg: unknown) => {
+      const skill = await resolveSkillFromArgOrPick(arg);
+      if (skill !== undefined) {
+        await runMoveSingleSkill(skill, 'promote');
+      }
+    }),
+
+    host.registerCommand('skillbase.demoteSkill', async (arg: unknown) => {
+      const skill = await resolveSkillFromArgOrPick(arg);
+      if (skill !== undefined) {
+        await runMoveSingleSkill(skill, 'demote');
+      }
+    }),
+
+    host.registerCommand('skillbase.moveSkill', async (arg: unknown) => {
+      const skill = await resolveSkillFromArgOrPick(arg);
+      if (skill === undefined) {
+        return;
+      }
+      const scopesRes = await service.listScopes(getWorkspaceOpts());
+      if (!scopesRes.ok) {
+        host.showErrorMessage(`SkillBase: ${scopesRes.error.message}`);
+        return;
+      }
+      const candidates = scopesRes.value.filter((s) => s.id !== skill.scopeId);
+      if (candidates.length === 0) {
+        host.showInformationMessage('SkillBase: No other target scope available.');
+        return;
+      }
+      const picked = await host.showQuickPick(
+        candidates.map((s) => s.label),
+        { placeHolder: `Move "${skill.name}" (${skill.scopeLabel}) to scope…` },
+      );
+      if (picked !== undefined) {
+        await runMoveSingleSkill(skill, 'move', picked);
+      }
+    }),
+
+    host.registerCommand('skillbase.moveGroup', async (arg: unknown) => {
+      const groupNode: GroupTreeNode | undefined = isSetRootNode(arg)
+        ? {
+            kind: 'group',
+            groupType: 'set',
+            groupKey: arg.set.name,
+            label: arg.set.name,
+            skills: arg.visibleSkills,
+          }
+        : isGroupNode(arg)
+          ? arg
+          : undefined;
+      if (groupNode === undefined) {
+        return;
+      }
+      const scopesRes = await service.listScopes(getWorkspaceOpts());
+      if (!scopesRes.ok) {
+        host.showErrorMessage(`SkillBase: ${scopesRes.error.message}`);
+        return;
+      }
+      const picked = await host.showQuickPick(
+        scopesRes.value.map((s) => s.label),
+        { placeHolder: `Move "${groupNode.label}" to scope…` },
+      );
+      if (picked === undefined) {
+        return;
+      }
+      const activeFilter = treeProvider.getInvocationFilter();
+      const moveOpts = {
+        ...getWorkspaceOpts(),
+        toScope: picked,
+        invocationFilter: activeFilter === 'all' ? undefined : activeFilter,
+      };
+      const dryRes =
+        groupNode.groupType === 'set'
+          ? await service.moveSet(groupNode.groupKey, { ...moveOpts, dryRun: true })
+          : await service.moveNamespace(groupNode.groupKey, { ...moveOpts, dryRun: true });
+      if (!dryRes.ok) {
+        host.showErrorMessage(`SkillBase: ${dryRes.error.message}`);
+        return;
+      }
+      let replace = false;
+      if (dryRes.value.blocked.length > 0) {
+        const confirm = await host.showWarningModal(
+          `Destination collision moving "${groupNode.label}" to ${picked}`,
+          `${dryRes.value.blocked.length} skill(s) already exist in ${picked}. Replace existing target copies?`,
+          ['Replace & Move'],
+        );
+        if (confirm !== 'Replace & Move') {
+          return;
+        }
+        replace = true;
+      }
+      const res =
+        groupNode.groupType === 'set'
+          ? await service.moveSet(groupNode.groupKey, { ...moveOpts, replace })
+          : await service.moveNamespace(groupNode.groupKey, { ...moveOpts, replace });
+      if (!res.ok) {
+        host.showErrorMessage(`SkillBase: ${res.error.message}`);
+      } else {
+        const warnText = res.value.warnings.length > 0 ? ` (${res.value.warnings[0]})` : '';
+        host.showInformationMessage(
+          `SkillBase: Moved ${res.value.moved.length} skill(s) to ${picked}.${warnText}`,
+        );
+      }
+      await refresh();
     }),
 
     host.registerCommand('skillbase.deleteSet', async (arg: unknown) => {

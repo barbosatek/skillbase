@@ -47,6 +47,15 @@ function createFakeVsCodeHost(
   let treeViewDescription: string | undefined;
 
   let treeProvider: TreeDataProviderLike<SkillBaseTreeNode> | null = null;
+  let skillsTreeDragAndDrop:
+    | {
+        readonly handleDrag?: (sources: readonly SkillBaseTreeNode[]) => string | undefined;
+        readonly handleDrop?: (
+          target: SkillBaseTreeNode | undefined,
+          payload: string,
+        ) => Promise<void> | void;
+      }
+    | undefined;
   const statusBarState = {
     text: '',
     tooltip: '',
@@ -57,9 +66,10 @@ function createFakeVsCodeHost(
 
   const host: VsCodeHost = {
     getWorkspaceRoots: () => workspaceRoots,
-    registerTreeDataProvider: (_viewId, provider) => {
+    registerTreeDataProvider: (_viewId, provider, opts) => {
       if (_viewId === 'skillbase.skillsView') {
         treeProvider = provider as unknown as TreeDataProviderLike<SkillBaseTreeNode>;
+        skillsTreeDragAndDrop = opts?.dragAndDrop as typeof skillsTreeDragAndDrop;
       }
       return {
         setDescription: (desc: string | undefined) => {
@@ -232,6 +242,7 @@ function createFakeVsCodeHost(
     workspaceState,
     getTreeViewDescription: () => treeViewDescription,
     getTreeProvider: () => treeProvider,
+    getTreeDragAndDrop: () => skillsTreeDragAndDrop,
     setWorkspaceRoots: (next: readonly string[]) => {
       workspaceRoots = [...next];
       for (const fn of folderListeners) fn();
@@ -594,8 +605,9 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
 
     // Assert
     expect(initialDescription).toBeUndefined();
-    expect(internalItem.description).toContain('model-only');
-    expect(internalItem.tooltip).toContain('Invocation: model-only');
+    expect(internalItem.description).toContain('agent-only');
+    expect(internalItem.tooltip).toContain('Install scope: workspace');
+    expect(internalItem.tooltip).toContain('Invocation: Agent-only (auto)');
     expect(fake.getTreeViewDescription()).toBe('Filter: User-only');
     expect(fake.workspaceState.get('skillbase.invocationFilter')).toBe('user-only');
     expect(filteredNsGroups.map((g) => (g.kind === 'group' ? g.label : ''))).toEqual([
@@ -603,8 +615,9 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     ]);
     expect(mpChildren).toHaveLength(1);
     expect(grillItem.label).toBe('grill-me');
-    expect(grillItem.description).toContain('user-only');
-    expect(grillItem.tooltip).toContain('Invocation: user-only');
+    expect(grillItem.description).toContain('slash-only');
+    expect(grillItem.tooltip).toContain('Install scope: workspace');
+    expect(grillItem.tooltip).toContain('Invocation: Manual (/slash only)');
     expect(grillDisabled).toBe(true);
     expect(tddStillActive).toBe(true);
     expect(statusAfterDisable).toBe('$(extensions) Skills: 2 active');
@@ -1041,5 +1054,162 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     expect(fake.openedPreviews).toContain(
       path.resolve('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md'),
     );
+  });
+
+  it('Given workspace and global skills, when promoting, demoting, and moving skills via VS Code commands, then disk state and collision confirmations behave safely', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md':
+        '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Repo Grill\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n# Global TDD\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n# Repo TDD\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service);
+    await ext.refresh();
+
+    const tp = fake.getTreeProvider()!;
+    const groups = await tp.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.groupKey === 'mattpocock/skills')!;
+    const mpChildren = await tp.getChildren(mpGroup);
+    const grillNode = mpChildren.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
+
+    const unassignedGroup = groups.find((g) => g.kind === 'group' && g.groupKey === 'unassigned')!;
+    const unassignedChildren = await tp.getChildren(unassignedGroup);
+    const repoTddNode = unassignedChildren.find(
+      (c) => c.kind === 'skill' && c.skill.name === 'tdd' && c.skill.scopeLabel === 'workspace',
+    )!;
+
+    // Act — 1. Promote grill-me from workspace -> global
+    await fake.runCommand('skillbase.promoteSkill', grillNode);
+
+    // Act — 2. Promote repo tdd -> global (triggers collision modal; confirm Replace & Move)
+    fake.modalQueue.push('Replace & Move');
+    await fake.runCommand('skillbase.promoteSkill', repoTddNode);
+
+    // Act — 3. Demote grill-me back from global -> workspace
+    const updatedGroups = await tp.getChildren();
+    const updatedMp = updatedGroups.find(
+      (g) => g.kind === 'group' && g.groupKey === 'mattpocock/skills',
+    )!;
+    const updatedGrill = (await tp.getChildren(updatedMp)).find(
+      (c) => c.kind === 'skill' && c.skill.name === 'grill-me',
+    )!;
+    await fake.runCommand('skillbase.demoteSkill', updatedGrill);
+
+    ext.dispose();
+
+    // Assert
+    expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills/grill-me/SKILL.md')).toBe(false);
+    expect(await fs.readFile('/home/dev/.agents/skills/tdd/SKILL.md')).toContain('# Repo TDD');
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(false);
+    expect(fake.infoMessages.some((m) => m.includes('Moved "grill-me" to global'))).toBe(true);
+    expect(fake.infoMessages.some((m) => m.includes('Moved "grill-me" to workspace'))).toBe(true);
+  });
+
+  it('Given skills and namespace groups, when running moveSkill and moveGroup via VS Code QuickPick, then selected scopes receive the moved skills', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
+      '/repo/.agents/skills/to-spec/SKILL.md': '---\nname: to-spec\n---\n# Spec\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          'to-spec': { source: 'mattpocock/skills' },
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service);
+    await ext.refresh();
+
+    const tp = fake.getTreeProvider()!;
+    const groups = await tp.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.groupKey === 'mattpocock/skills')!;
+    const mpChildren = await tp.getChildren(mpGroup);
+    const grillNode = mpChildren.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
+
+    // Act — moveSkill via QuickPick -> global
+    fake.quickPickQueue.push('global');
+    await fake.runCommand('skillbase.moveSkill', grillNode);
+
+    // Act — moveGroup via QuickPick -> global (remaining to-spec)
+    fake.quickPickQueue.push('global');
+    await fake.runCommand('skillbase.moveGroup', mpGroup);
+
+    ext.dispose();
+
+    // Assert
+    expect(await fs.exists('/home/dev/.agents/skills/grill-me/SKILL.md')).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills/to-spec/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/to-spec/SKILL.md')).toBe(false);
+  });
+
+  it('Given multiple nested scopes and a colliding namespace move, when demoting or moving groups in VS Code, then QuickPick disambiguates nested targets and collision modal confirms replacement', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Repo Grill\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/home/dev/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Global Grill\n',
+      '/repo/packages/a/.agents/skills/s1/SKILL.md': '---\nname: s1\n---\n',
+      '/repo/packages/b/.agents/skills/s2/SKILL.md': '---\nname: s2\n---\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service);
+    await ext.refresh();
+
+    const tp = fake.getTreeProvider()!;
+    const groups = await tp.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.groupKey === 'mattpocock/skills')!;
+    const mpChildren = await tp.getChildren(mpGroup);
+    const grillNode = mpChildren.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
+
+    // Act — 1. Demote grill-me from workspace -> nested:packages/a via AmbiguousTargetScope QuickPick
+    fake.quickPickQueue.push('nested:packages/a');
+    await fake.runCommand('skillbase.demoteSkill', grillNode);
+
+    // Act — 2. Move mattpocock/skills group to global (collides with global grill-me -> Replace & Move)
+    fake.quickPickQueue.push('global');
+    fake.modalQueue.push('Replace & Move');
+    await fake.runCommand('skillbase.moveGroup', mpGroup);
+
+    // Act — 3. Switch to Scope grouping and drag-and-drop s1 from nested:packages/a -> global
+    await fake.runCommand('skillbase.groupByScope');
+    const scopeGroups = await tp.getChildren();
+    const globalGroup = scopeGroups.find((g) => g.kind === 'group' && g.groupKey === 'global')!;
+    const nestedAGroup = scopeGroups.find(
+      (g) => g.kind === 'group' && g.groupKey === 'nested:packages/a',
+    )!;
+    const s1Node = (await tp.getChildren(nestedAGroup)).find(
+      (c) => c.kind === 'skill' && c.skill.name === 's1',
+    )!;
+    const dnd = fake.getTreeDragAndDrop();
+    if (dnd?.handleDrag && dnd.handleDrop) {
+      const payload = dnd.handleDrag([s1Node]);
+      if (payload !== undefined) {
+        await dnd.handleDrop(globalGroup, payload);
+      }
+    }
+
+    ext.dispose();
+
+    // Assert
+    expect(await fs.readFile('/home/dev/.agents/skills/grill-me/SKILL.md')).toContain(
+      '# Repo Grill',
+    );
+    expect(await fs.exists('/repo/packages/a/.agents/skills/grill-me/SKILL.md')).toBe(false);
+    expect(await fs.exists('/home/dev/.agents/skills/s1/SKILL.md')).toBe(true);
   });
 });

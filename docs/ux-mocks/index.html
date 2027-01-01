@@ -357,6 +357,10 @@
     .tree-row:hover { background: var(--wb-hover); }
     .tree-row.selected { background: var(--wb-selected); }
     .tree-row.group-row { padding-left: 6px; font-weight: 500; }
+    .tree-row.group-row.drop-target {
+      outline: 1px dashed var(--wb-accent);
+      background: rgba(0, 120, 212, 0.18);
+    }
     .tree-row.skill-row { padding-left: 22px; }
     .tree-row.disabled-skill .tree-label { opacity: 0.65; }
 
@@ -1032,21 +1036,276 @@
         }
       }
 
+      function formatInvocationCompact(mode) {
+        if (mode === 'user-only') return 'slash-only';
+        if (mode === 'model-only') return 'agent-only';
+        if (mode === 'none') return 'no-trigger';
+        return 'auto + slash';
+      }
+
+      function formatInvocationFull(mode) {
+        if (mode === 'user-only') return 'Manual (/slash only)';
+        if (mode === 'model-only') return 'Agent-only (auto)';
+        if (mode === 'none') return 'None (not invocable)';
+        return 'Manual or agent (auto + /slash)';
+      }
+
       function matchesFilter(skill) {
         if (state.invocationFilter === 'all') return true;
+        if (state.invocationFilter === 'user-only') {
+          return skill.invocationMode === 'user-only';
+        }
         if (state.invocationFilter === 'user-invocable') {
           return skill.invocationMode === 'user-only' || skill.invocationMode === 'both';
         }
-        if (state.invocationFilter === 'model-only') {
-          return skill.invocationMode === 'model-only';
+        if (state.invocationFilter === 'model-invocable') {
+          return skill.invocationMode === 'model-only' || skill.invocationMode === 'both';
         }
         return true;
       }
 
       function formatFilterLabel(filter) {
+        if (filter === 'user-only') return 'User-only';
         if (filter === 'user-invocable') return 'User-invocable';
-        if (filter === 'model-only') return 'Model-only';
+        if (filter === 'model-invocable') return 'Model-invocable';
         return 'All';
+      }
+
+      /* Scope Migration (Promote / Demote / Move — ADR-0012 Mock) */
+      function getAvailableScopes() {
+        const wsName = RAW_DATA.workspaceName || 'SkillBase';
+        const byId = new Map();
+        const defaults = [
+          {
+            scopeId: 'global:agent-skills',
+            scopeKind: 'global',
+            scopeLabel: 'global',
+            containerPath: '~/.agents',
+            hint: 'Available across all repositories',
+          },
+          {
+            scopeId: 'workspace:agent-skills',
+            scopeKind: 'workspace',
+            scopeLabel: 'workspace',
+            containerPath: `${wsName}/.agents`,
+            hint: `Repository root (${wsName})`,
+          },
+          {
+            scopeId: 'nested:agent-skills:packages/cli',
+            scopeKind: 'nested',
+            scopeLabel: 'nested:packages/cli',
+            containerPath: `${wsName}/packages/cli/.agents`,
+            hint: 'Nested package scope (created on demand)',
+          },
+          {
+            scopeId: 'custom:agent-skills:team-skills',
+            scopeKind: 'custom',
+            scopeLabel: 'custom:team-skills',
+            containerPath: '~/team-skills',
+            hint: 'Custom shared directory',
+          },
+        ];
+        for (const s of defaults) byId.set(s.scopeId, s);
+        for (const sk of state.skills) {
+          if (!byId.has(sk.scopeId)) {
+            const kind = sk.scopeKind || (sk.scopeLabel === 'global' ? 'global' : sk.scopeLabel === 'workspace' ? 'workspace' : sk.scopeLabel.startsWith('nested:') ? 'nested' : 'custom');
+            byId.set(sk.scopeId, {
+              scopeId: sk.scopeId,
+              scopeKind: kind,
+              scopeLabel: sk.scopeLabel,
+              containerPath: kind === 'global' ? '~/.agents' : `${sk.scopeLabel}/.agents`,
+              hint: `${kind} scope`,
+            });
+          }
+        }
+        return [...byId.values()];
+      }
+
+      function getScopeInfo(scopeId) {
+        return getAvailableScopes().find((s) => s.scopeId === scopeId) || null;
+      }
+
+      function getPromoteTarget(scopeId) {
+        const cur = getScopeInfo(scopeId);
+        if (!cur) return null;
+        if (cur.scopeKind === 'nested') return getAvailableScopes().find((s) => s.scopeKind === 'workspace') || null;
+        if (cur.scopeKind === 'workspace') return getAvailableScopes().find((s) => s.scopeKind === 'global') || null;
+        return null;
+      }
+
+      function getDemoteTargets(scopeId) {
+        const cur = getScopeInfo(scopeId);
+        if (!cur) return [];
+        if (cur.scopeKind === 'global') return getAvailableScopes().filter((s) => s.scopeKind === 'workspace');
+        if (cur.scopeKind === 'workspace') return getAvailableScopes().filter((s) => s.scopeKind === 'nested');
+        return [];
+      }
+
+      function formatTargetSkillPath(targetScope, skill) {
+        const ns = skill.namespace || 'unassigned';
+        if (skill.status === 'disabled') {
+          return `${targetScope.containerPath}/skills-disabled/${ns}/${skill.name}`;
+        }
+        return `${targetScope.containerPath}/skills/${skill.name}`;
+      }
+
+      function recomputeShadowing() {
+        const rank = (kind) => (kind === 'nested' ? 3 : kind === 'workspace' ? 2 : kind === 'custom' ? 1 : 0);
+        for (const s of state.skills) {
+          s.shadowedBy = null;
+          if (s.status !== 'enabled') continue;
+          const sKind = getScopeInfo(s.scopeId)?.scopeKind || 'global';
+          const higher = state.skills.find(
+            (other) =>
+              other !== s &&
+              other.name === s.name &&
+              other.status === 'enabled' &&
+              rank(getScopeInfo(other.scopeId)?.scopeKind || 'global') > rank(sKind),
+          );
+          if (higher) {
+            s.shadowedBy = {
+              shadowedByScopeId: higher.scopeId,
+              shadowedByScopeLabel: higher.scopeLabel,
+            };
+          }
+        }
+      }
+
+      function executeMoveSkills(skillsToMove, targetScope, opts = {}) {
+        const replace = Boolean(opts.replace);
+        const affectedNs = new Set();
+        const affectedKeys = new Set();
+        let movedCount = 0;
+        let replacedCount = 0;
+        let globalDemoteActive = false;
+
+        for (const skill of skillsToMove) {
+          if (skill.scopeId === targetScope.scopeId) continue;
+          if (skill.status === 'conflict') continue;
+
+          const existing = state.skills.find(
+            (other) => other !== skill && other.scopeId === targetScope.scopeId && other.name === skill.name,
+          );
+          if (existing) {
+            if (!replace) continue;
+            state.skills = state.skills.filter((s) => s !== existing);
+            replacedCount++;
+          }
+
+          const oldScopeId = skill.scopeId;
+          const oldKey = `${oldScopeId}:${skill.name}`;
+          const newKey = `${targetScope.scopeId}:${skill.name}`;
+          if (oldScopeId === 'global:agent-skills' && skill.status === 'enabled') {
+            globalDemoteActive = true;
+          }
+
+          if (state.rawMarkdownByKey[oldKey] && !state.rawMarkdownByKey[newKey]) {
+            state.rawMarkdownByKey[newKey] = state.rawMarkdownByKey[oldKey];
+          }
+
+          skill.scopeId = targetScope.scopeId;
+          skill.scopeKind = targetScope.scopeKind;
+          skill.scopeLabel = targetScope.scopeLabel;
+          if (skill.namespace) affectedNs.add(skill.namespace);
+          affectedKeys.add(oldKey);
+          affectedKeys.add(newKey);
+
+          for (const tab of state.tabs) {
+            if (tab.kind === 'skill' && tab.scopeId === oldScopeId && tab.skillName === skill.name) {
+              tab.scopeId = targetScope.scopeId;
+              tab.id = `skill:${targetScope.scopeId}:${skill.name}`;
+            }
+          }
+          movedCount++;
+        }
+
+        recomputeShadowing();
+        syncSkillSetMemberships();
+        renderSidebarAndStatus();
+        broadcastStatusSync(affectedNs, affectedKeys, true);
+
+        if (movedCount === 0) {
+          showToast('No eligible skills moved.');
+          return;
+        }
+        const replaceNote = replacedCount > 0 ? ` (${replacedCount} replaced)` : '';
+        const warnNote = globalDemoteActive
+          ? ' ⚠ External global harness symlinks may need refreshing.'
+          : '';
+        showToast(`Moved ${movedCount} skill(s) to ${targetScope.scopeLabel}${replaceNote}.${warnNote}`);
+      }
+
+      function promptMoveSkills(skillsList, targetScope, actionLabel = 'Move') {
+        const movable = skillsList.filter((s) => s.scopeId !== targetScope.scopeId);
+        if (movable.length === 0) {
+          showToast(`Selected skill(s) are already in ${targetScope.scopeLabel}.`);
+          return;
+        }
+        const conflicted = movable.filter((s) => s.status === 'conflict');
+        if (conflicted.length > 0) {
+          openConfirmModal(
+            'Blocked: Unresolved Conflict',
+            `Cannot move conflicted skill(s): ${conflicted.map((s) => s.name).join(', ')}. Resolve conflicts in the source scope first (ADR-0012).`,
+            'OK',
+            false,
+            () => {},
+          );
+          return;
+        }
+
+        const collisions = movable.filter((s) =>
+          state.skills.some((other) => other !== s && other.scopeId === targetScope.scopeId && other.name === s.name),
+        );
+        const demotingActiveGlobal = movable.some(
+          (s) => s.scopeId === 'global:agent-skills' && s.status === 'enabled',
+        );
+        const samplePath = formatTargetSkillPath(targetScope, movable[0]);
+
+        const lines = [
+          `${actionLabel} ${movable.length} skill(s) → ${targetScope.scopeLabel} (${samplePath}${movable.length > 1 ? ', …' : ''}).`,
+          'Preserves active/disabled state, provenance, explanations, and namespace graphs.',
+        ];
+        if (demotingActiveGlobal) {
+          lines.push('⚠ Warning: Demoting active global skill(s) — external harness symlinks are not modified and may need refreshing.');
+        }
+        if (collisions.length > 0) {
+          lines.push(
+            `⚠ Destination collision: ${collisions.map((s) => s.name).join(', ')} already exist(s) in ${targetScope.scopeLabel}. Confirm to replace existing target copy.`,
+          );
+          openConfirmModal(
+            `Destination Collision — Replace in ${targetScope.scopeLabel}?`,
+            lines.join(' '),
+            `Replace & ${actionLabel}`,
+            true,
+            () => executeMoveSkills(movable, targetScope, { replace: true }),
+          );
+          return;
+        }
+
+        openConfirmModal(
+          `${actionLabel} to ${targetScope.scopeLabel}`,
+          lines.join(' '),
+          `${actionLabel} (${movable.length})`,
+          false,
+          () => executeMoveSkills(movable, targetScope, { replace: false }),
+        );
+      }
+
+      function openMoveToScopeQuickPick(skillsList, title) {
+        const sourceScopeIds = new Set(skillsList.map((s) => s.scopeId));
+        const allScopes = getAvailableScopes();
+        const items = allScopes
+          .filter((sc) => !(sourceScopeIds.size === 1 && sourceScopeIds.has(sc.scopeId)))
+          .map((sc) => ({
+            id: sc.scopeId,
+            label: sc.scopeLabel,
+            description: `${sc.containerPath} — ${sc.hint}`,
+            right: sc.scopeKind,
+            scope: sc,
+          }));
+        openQuickPick(title || 'Move to Scope…', items, (pick) => {
+          promptMoveSkills(skillsList, pick.scope, 'Move');
+        });
       }
 
       function esc(text) {
@@ -1470,8 +1729,7 @@
       }
 
       function buildSkillDescription(skill) {
-        const parts = [skill.scopeLabel];
-        if (skill.invocationMode !== 'both') parts.push(skill.invocationMode);
+        const parts = [skill.scopeLabel, formatInvocationCompact(skill.invocationMode)];
         if (skill.sets.length > 0) parts.push(`sets: ${skill.sets.join(', ')}`);
         if (skill.shadowedBy) parts.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
         if (skill.explanationStatus === 'stale') parts.push('stale');
@@ -1541,16 +1799,17 @@
               const rowId = `skill:${s.scopeId}:${s.name}`;
               const deco = getSkillDecoration(s);
               const iconChar = s.status === 'enabled' ? '✓' : s.status === 'disabled' ? '○' : '⚠';
-              const tooltip = `${s.namespace || 'unassigned'}/${s.name} [${s.status}] — ${s.explanation?.summary || s.description || 'No explanation'}`;
+              const tooltip = `${s.namespace || 'unassigned'}/${s.name} [${s.status}]\nInstall scope: ${s.scopeLabel}\nInvocation: ${formatInvocationFull(s.invocationMode)}\n${s.explanation?.summary || s.description || 'No explanation'}`;
               rows.push(
                 `<div class="tree-row skill-row${s.status === 'disabled' ? ' disabled-skill' : ''}${state.selectedRowId === rowId ? ' selected' : ''}" ` +
-                  `data-skill-scope="${esc(s.scopeId)}" data-skill-name="${esc(s.name)}" data-row-id="${esc(rowId)}" title="${esc(tooltip)}">` +
+                  `draggable="true" data-skill-scope="${esc(s.scopeId)}" data-skill-name="${esc(s.name)}" data-row-id="${esc(rowId)}" title="${esc(tooltip)}">` +
                   `<input type="checkbox" class="tree-check" data-check-scope="${esc(s.scopeId)}" data-check-name="${esc(s.name)}" ${s.status === 'enabled' ? 'checked' : ''} />` +
                   `<span class="tree-icon ${esc(s.status)}">${iconChar}</span>` +
                   `<span class="tree-label">${esc(s.name)}</span>` +
                   `<span class="tree-desc">${esc(buildSkillDescription(s))}</span>` +
                   (deco ? `<span class="tree-deco ${deco.cls}" title="${esc(deco.title)}">${deco.badge}</span>` : '') +
                   `<span class="row-actions" data-stop-prop="true">` +
+                    `<button class="icon-btn" data-move-scope="${esc(s.scopeId)}" data-move-name="${esc(s.name)}" title="Move / Promote / Demote Scope…">⇄</button>` +
                     (s.status === 'conflict' ? `<button class="icon-btn" data-resolve-scope="${esc(s.scopeId)}" data-resolve-name="${esc(s.name)}" title="Resolve Conflict">⚠</button>` : '') +
                     `<button class="icon-btn" data-raw-scope="${esc(s.scopeId)}" data-raw-name="${esc(s.name)}" title="Open Raw SKILL.md">&lt;/&gt;</button>` +
                   `</span>` +
@@ -1906,9 +2165,10 @@
         openQuickPick(
           'Filter Skills by Invocation Mode',
           [
-            { id: 'all', label: 'All Skills', description: 'Show user-invocable and model-only skills.', active: state.invocationFilter === 'all' },
-            { id: 'user-invocable', label: 'User-invocable Only', description: 'Show skills you can invoke directly via slash command.', active: state.invocationFilter === 'user-invocable' },
-            { id: 'model-only', label: 'Model-only (Internal)', description: 'Show internal skills invoked automatically by the model.', active: state.invocationFilter === 'model-only' },
+            { id: 'all', label: 'All Skills', description: 'Show every skill regardless of invocation mode.', active: state.invocationFilter === 'all' },
+            { id: 'user-only', label: 'User-only (slash-only)', description: 'Manual slash commands only (disable-model-invocation: true).', active: state.invocationFilter === 'user-only' },
+            { id: 'user-invocable', label: 'User-invocable (slash-only + auto & slash)', description: 'Exclude agent-only background skills.', active: state.invocationFilter === 'user-invocable' },
+            { id: 'model-invocable', label: 'Model-invocable (agent-only + auto & slash)', description: 'Skills the model can invoke automatically.', active: state.invocationFilter === 'model-invocable' },
           ],
           (pick) => {
             state.invocationFilter = pick.id;
@@ -1987,6 +2247,15 @@
           if (grp) setGroupSkillsStatus(grp.skills, 'disabled');
           return;
         }
+        const moveBtn = target.closest('[data-move-scope]');
+        if (moveBtn) {
+          e.stopPropagation();
+          const skill = state.skills.find(
+            (s) => s.scopeId === moveBtn.getAttribute('data-move-scope') && s.name === moveBtn.getAttribute('data-move-name'),
+          );
+          if (skill) openMoveToScopeQuickPick([skill], `Move "${skill.name}" (${skill.scopeLabel}) to Scope…`);
+          return;
+        }
         const rawBtn = target.closest('[data-raw-scope]');
         if (rawBtn) {
           e.stopPropagation();
@@ -2037,7 +2306,31 @@
           if (skill.status === 'conflict') {
             items.unshift({ label: 'Resolve Skill Conflict...', action: () => openResolveConflictQuickPick(skill) });
           }
+          const promoteTarget = getPromoteTarget(skill.scopeId);
+          const demoteTargets = getDemoteTargets(skill.scopeId);
+          items.push({ sep: true });
+          if (promoteTarget) {
+            items.push({
+              label: `Promote to ${promoteTarget.scopeLabel === 'global' ? 'Global' : 'Workspace'}`,
+              action: () => promptMoveSkills([skill], promoteTarget, 'Promote'),
+            });
+          }
+          if (demoteTargets.length === 1) {
+            items.push({
+              label: `Demote to ${demoteTargets[0].scopeLabel === 'workspace' ? 'Workspace' : demoteTargets[0].scopeLabel}`,
+              action: () => promptMoveSkills([skill], demoteTargets[0], 'Demote'),
+            });
+          } else if (demoteTargets.length > 1) {
+            items.push({
+              label: 'Demote to Nested…',
+              action: () => openMoveToScopeQuickPick([skill], `Demote "${skill.name}" to Nested Scope…`),
+            });
+          }
           items.push(
+            {
+              label: 'Move to Scope…',
+              action: () => openMoveToScopeQuickPick([skill], `Move "${skill.name}" (${skill.scopeLabel}) to Scope…`),
+            },
             { sep: true },
             {
               label: 'Manage Skill Sets...',
@@ -2075,6 +2368,18 @@
             { label: 'Disable All in Group', action: () => setGroupSkillsStatus(grp.skills, 'disabled') },
             { sep: true },
             {
+              label: `Promote All in Group to Global…`,
+              action: () => {
+                const gl = getAvailableScopes().find((s) => s.scopeKind === 'global');
+                if (gl) promptMoveSkills(grp.skills, gl, 'Promote');
+              },
+            },
+            {
+              label: `Move All ${grp.skills.length} Skills to Scope…`,
+              action: () => openMoveToScopeQuickPick(grp.skills, `Move "${grp.label}" (${grp.skills.length} skills) to Scope…`),
+            },
+            { sep: true },
+            {
               label: `Delete All ${grp.skills.length} Skills in Group...`,
               danger: true,
               action: () =>
@@ -2089,6 +2394,52 @@
           );
           openContextMenu(e.clientX, e.clientY, items);
         }
+      });
+
+      /* Drag-and-Drop between Scope groups when grouped by Scope */
+      let draggedSkillRef = null;
+      const skillsTreeEl = document.getElementById('skills-tree');
+      skillsTreeEl.addEventListener('dragstart', (e) => {
+        const skillRow = e.target.closest('.tree-row.skill-row');
+        if (!skillRow) return;
+        draggedSkillRef = {
+          scopeId: skillRow.getAttribute('data-skill-scope'),
+          name: skillRow.getAttribute('data-skill-name'),
+        };
+        e.dataTransfer?.setData('text/plain', `${draggedSkillRef.scopeId}:${draggedSkillRef.name}`);
+      });
+      skillsTreeEl.addEventListener('dragover', (e) => {
+        if (!draggedSkillRef || state.groupMode !== 'scope') return;
+        const grpRow = e.target.closest('.tree-row.group-row[data-group-type="scope"]');
+        if (!grpRow) return;
+        const targetScopeId = grpRow.getAttribute('data-group-key');
+        if (targetScopeId === draggedSkillRef.scopeId) return;
+        e.preventDefault();
+        grpRow.classList.add('drop-target');
+      });
+      skillsTreeEl.addEventListener('dragleave', (e) => {
+        const grpRow = e.target.closest('.tree-row.group-row[data-group-type="scope"]');
+        if (grpRow) grpRow.classList.remove('drop-target');
+      });
+      skillsTreeEl.addEventListener('drop', (e) => {
+        const grpRow = e.target.closest('.tree-row.group-row[data-group-type="scope"]');
+        if (grpRow) grpRow.classList.remove('drop-target');
+        if (!draggedSkillRef || state.groupMode !== 'scope' || !grpRow) return;
+        e.preventDefault();
+        const targetScope = getScopeInfo(grpRow.getAttribute('data-group-key'));
+        const skill = state.skills.find(
+          (s) => s.scopeId === draggedSkillRef.scopeId && s.name === draggedSkillRef.name,
+        );
+        draggedSkillRef = null;
+        if (skill && targetScope && targetScope.scopeId !== skill.scopeId) {
+          const promoteTarget = getPromoteTarget(skill.scopeId);
+          const label = promoteTarget && promoteTarget.scopeId === targetScope.scopeId ? 'Promote' : 'Move';
+          promptMoveSkills([skill], targetScope, label);
+        }
+      });
+      skillsTreeEl.addEventListener('dragend', () => {
+        draggedSkillRef = null;
+        skillsTreeEl.querySelectorAll('.drop-target').forEach((el) => el.classList.remove('drop-target'));
       });
 
       document.getElementById('sets-tree').addEventListener('click', (e) => {
