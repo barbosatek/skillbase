@@ -82,9 +82,18 @@ function buildGroupedRows(
 
   for (const key of sortedKeys) {
     const entry = groups.get(key)!;
-    const sortedSkills = [...entry.skills].sort((a, b) => a.name.localeCompare(b.name));
-    const enabledCount = sortedSkills.filter((s) => s.status === 'enabled').length;
-    const conflictCount = sortedSkills.filter((s) => s.status === 'conflict').length;
+    const sortedSkills = [...entry.skills].sort((a, b) => {
+      const nameCmp = a.name.localeCompare(b.name);
+      if (nameCmp !== 0) {
+        return nameCmp;
+      }
+      if (a.physicalState !== b.physicalState) {
+        return a.physicalState === 'active' ? -1 : 1;
+      }
+      return a.qualifiedId.localeCompare(b.qualifiedId);
+    });
+    const enabledCount = sortedSkills.filter((s) => s.physicalState === 'active').length;
+    const conflictCount = sortedSkills.filter((s) => s.isConflicted).length;
 
     rows.push({
       kind: 'group',
@@ -100,7 +109,7 @@ function buildGroupedRows(
     for (const skill of sortedSkills) {
       rows.push({
         kind: 'skill',
-        id: `skill:${groupType}:${key}:${skill.scopeId}:${skill.name}`,
+        id: `skill:${groupType}:${key}:${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`,
         skill,
       });
     }

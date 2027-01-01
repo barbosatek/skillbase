@@ -1,4 +1,5 @@
 import type {
+  ActiveProvenanceEntry,
   DeleteBatchResult,
   DeleteEntryFn,
   DeleteOutcome,
@@ -10,9 +11,18 @@ import type { ExplanationStore } from '../explanations/ExplanationStore.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import type { SkillGraphStore } from '../graphs/SkillGraphStore.js';
 import type { ManifestStore } from '../manifest/ManifestStore.js';
+import { pruneEmptyParentDirs } from '../toggle/SkillToggler.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+interface ScopeDeleteBucket {
+  readonly scope: Scope;
+  readonly deletedSkills: Skill[];
+  readonly deletedQualifiedIds: Set<string>;
+  readonly deletedActiveNames: Set<string>;
+  readonly deletedUnconflictedNames: Set<string>;
 }
 
 export class SkillDeleter {
@@ -31,45 +41,60 @@ export class SkillDeleter {
     const deleted: DeleteOutcome[] = [];
     const pathsRemoved: string[] = [];
     const warnings: string[] = [];
-    const skillNamesByScope = new Map<string, { scope: Scope; names: Set<string> }>();
+    const bucketsByScope = new Map<string, ScopeDeleteBucket>();
+
+    // Track how many copies of a skill name exist per scope in this delete batch.
+    const batchCountByScopeAndName = new Map<string, number>();
+    for (const { skill } of params.items) {
+      const k = `${skill.scopeId}\0${skill.name}`;
+      batchCountByScopeAndName.set(k, (batchCountByScopeAndName.get(k) ?? 0) + 1);
+    }
 
     for (const { skill, scope } of params.items) {
-      const candidatePaths = [skill.activePath, skill.disabledPath];
-      const existingPaths: Array<{ path: string; isSymbolicLink: boolean }> = [];
-
-      for (const candidate of candidatePaths) {
-        const stat = await this.fs.lstat(candidate);
-        if (stat !== null) {
-          existingPaths.push({ path: candidate, isSymbolicLink: stat.isSymbolicLink });
-        }
-      }
-
-      if (existingPaths.length === 0) {
+      const physicalPath = skill.physicalState === 'active' ? skill.activePath : skill.disabledPath;
+      const stat = await this.fs.lstat(physicalPath);
+      if (stat === null) {
         continue;
       }
 
       if (!params.dryRun) {
-        for (const entry of existingPaths) {
-          await this.removePath(entry.path, entry.isSymbolicLink);
+        await this.removePath(physicalPath, stat.isSymbolicLink);
+        if (skill.physicalState === 'disabled') {
+          await pruneEmptyParentDirs(this.fs, physicalPath, scope.disabledDir);
         }
       }
 
-      const removedForSkill = existingPaths.map((entry) => entry.path);
-      pathsRemoved.push(...removedForSkill);
+      pathsRemoved.push(physicalPath);
       deleted.push({
         skillName: skill.name,
+        qualifiedId: skill.qualifiedId,
         scopeId: scope.id,
         scopeLabel: scope.label,
         status: skill.status,
-        isSymlink: existingPaths.some((entry) => entry.isSymbolicLink),
-        paths: removedForSkill,
+        isSymlink: stat.isSymbolicLink,
+        paths: [physicalPath],
       });
 
-      const bucket = skillNamesByScope.get(scope.id);
-      if (bucket !== undefined) {
-        bucket.names.add(skill.name);
-      } else {
-        skillNamesByScope.set(scope.id, { scope, names: new Set([skill.name]) });
+      let bucket = bucketsByScope.get(scope.id);
+      if (bucket === undefined) {
+        bucket = {
+          scope,
+          deletedSkills: [],
+          deletedQualifiedIds: new Set(),
+          deletedActiveNames: new Set(),
+          deletedUnconflictedNames: new Set(),
+        };
+        bucketsByScope.set(scope.id, bucket);
+      }
+      bucket.deletedSkills.push(skill);
+      bucket.deletedQualifiedIds.add(skill.qualifiedId);
+      if (skill.physicalState === 'active') {
+        bucket.deletedActiveNames.add(skill.name);
+      }
+      const totalPeers = skill.conflictingPeerIds.length + 1;
+      const deletedCount = batchCountByScopeAndName.get(`${skill.scopeId}\0${skill.name}`) ?? 1;
+      if (!skill.isConflicted || deletedCount >= totalPeers) {
+        bucket.deletedUnconflictedNames.add(skill.name);
       }
     }
 
@@ -77,20 +102,28 @@ export class SkillDeleter {
     let lockfileUpdated = false;
 
     if (!params.dryRun) {
-      for (const { scope, names } of skillNamesByScope.values()) {
-        const cleanedManifest = await this.pruneManifest(scope, names, warnings);
+      for (const bucket of bucketsByScope.values()) {
+        const cleanedManifest = await this.pruneManifest(bucket, warnings);
         if (cleanedManifest) {
           manifestUpdated = true;
         }
-        const cleanedLockfile = await this.pruneLockfiles(scope, names, warnings);
+        const cleanedLockfile = await this.pruneLockfiles(bucket, warnings);
         if (cleanedLockfile) {
           lockfileUpdated = true;
         }
         if (this.explanationStore !== undefined) {
-          await this.explanationStore.pruneSkills(scope.explanationsPath, names, warnings);
+          await this.explanationStore.pruneSkills(
+            bucket.scope.explanationsPath,
+            bucket.deletedQualifiedIds,
+            warnings,
+          );
         }
-        if (this.graphStore !== undefined) {
-          await this.graphStore.pruneSkills(scope.graphsPath, names, warnings);
+        if (this.graphStore !== undefined && bucket.deletedUnconflictedNames.size > 0) {
+          await this.graphStore.pruneSkills(
+            bucket.scope.graphsPath,
+            bucket.deletedUnconflictedNames,
+            warnings,
+          );
         }
       }
     }
@@ -111,18 +144,14 @@ export class SkillDeleter {
       return;
     }
     if (isSymbolicLink) {
-      // Remove only the symlink entry; never dereference or delete the target.
       await this.fs.rm(targetPath, { recursive: false, force: true });
       return;
     }
     await this.fs.rm(targetPath, { recursive: true, force: true });
   }
 
-  private async pruneManifest(
-    scope: Scope,
-    deletedNames: ReadonlySet<string>,
-    warnings: string[],
-  ): Promise<boolean> {
+  private async pruneManifest(bucket: ScopeDeleteBucket, warnings: string[]): Promise<boolean> {
+    const { scope } = bucket;
     if (!(await this.fs.exists(scope.manifestPath))) {
       return false;
     }
@@ -139,16 +168,28 @@ export class SkillDeleter {
 
     const nextNamespaces: Record<string, string> = {};
     for (const [skillName, ns] of Object.entries(current.namespaces)) {
-      if (deletedNames.has(skillName)) {
+      if (bucket.deletedUnconflictedNames.has(skillName)) {
         changed = true;
       } else {
         nextNamespaces[skillName] = ns;
       }
     }
 
+    const nextActiveProvenance: Record<string, ActiveProvenanceEntry> = {};
+    for (const [skillName, entry] of Object.entries(current.activeProvenance)) {
+      if (bucket.deletedActiveNames.has(skillName)) {
+        changed = true;
+      } else {
+        nextActiveProvenance[skillName] = entry;
+      }
+    }
+
     const nextSets: Record<string, string[]> = {};
     for (const [setName, members] of Object.entries(current.sets)) {
-      const filtered = members.filter((member) => !deletedNames.has(member));
+      const filtered = members.filter(
+        (member) =>
+          !bucket.deletedQualifiedIds.has(member) && !bucket.deletedUnconflictedNames.has(member),
+      );
       if (filtered.length !== members.length) {
         changed = true;
       }
@@ -160,22 +201,22 @@ export class SkillDeleter {
     }
 
     const updated: Manifest = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       namespaces: nextNamespaces,
+      activeProvenance: nextActiveProvenance,
       sets: nextSets,
     };
     await this.manifestStore.writeManifest(scope.manifestPath, updated);
     return true;
   }
 
-  private async pruneLockfiles(
-    scope: Scope,
-    deletedNames: ReadonlySet<string>,
-    warnings: string[],
-  ): Promise<boolean> {
+  private async pruneLockfiles(bucket: ScopeDeleteBucket, warnings: string[]): Promise<boolean> {
+    if (bucket.deletedUnconflictedNames.size === 0) {
+      return false;
+    }
     let anyUpdated = false;
 
-    for (const lockfilePath of scope.lockfilePaths) {
+    for (const lockfilePath of bucket.scope.lockfilePaths) {
       if (!(await this.fs.exists(lockfilePath))) {
         continue;
       }
@@ -203,7 +244,7 @@ export class SkillDeleter {
       let changed = false;
       const nextSkills: Record<string, unknown> = {};
       for (const key of Object.keys(parsed.skills).sort((a, b) => a.localeCompare(b))) {
-        if (deletedNames.has(key)) {
+        if (bucket.deletedUnconflictedNames.has(key)) {
           changed = true;
         } else {
           nextSkills[key] = parsed.skills[key];

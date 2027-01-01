@@ -43,6 +43,17 @@ export type PendingDelete =
       readonly isFilteredSubset: boolean;
     };
 
+export type PendingResolve =
+  | {
+      readonly kind: 'namespace';
+      readonly namespace: string;
+      readonly label: string;
+    }
+  | {
+      readonly kind: 'skill';
+      readonly skill: Skill;
+    };
+
 export interface TuiState {
   readonly loading: boolean;
   readonly skills: readonly Skill[];
@@ -56,6 +67,7 @@ export interface TuiState {
   readonly isSearching: boolean;
   readonly showDetails: boolean;
   readonly pendingDelete: PendingDelete | null;
+  readonly pendingResolve: PendingResolve | null;
   readonly statusMessage: string | null;
   readonly isError: boolean;
   readonly moveSelection: (delta: number) => void;
@@ -69,7 +81,12 @@ export interface TuiState {
   readonly toggleSelected: () => Promise<void>;
   readonly requestDeleteSelected: () => void;
   readonly cancelDelete: () => void;
-  readonly confirmDeleteAction: (choice: 'confirm' | 'filtered' | 'all' | 'set-only' | 'set-skills') => Promise<void>;
+  readonly confirmDeleteAction: (
+    choice: 'confirm' | 'filtered' | 'all' | 'set-only' | 'set-skills',
+  ) => Promise<void>;
+  readonly requestResolveSelected: () => void;
+  readonly cancelResolve: () => void;
+  readonly confirmResolveAction: (keep: 'newer' | 'older') => Promise<void>;
   readonly refresh: () => Promise<void>;
 }
 
@@ -89,6 +106,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const [isSearching, setIsSearching] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [pendingResolve, setPendingResolve] = useState<PendingResolve | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
 
@@ -212,18 +230,24 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
 
     if (row.kind === 'skill') {
       const { skill } = row;
-      if (skill.status === 'conflict') {
+      if (skill.conflictKind === 'same-namespace') {
         setStatusMessage(
-          `Conflict on "${skill.name}". Run: skillbase resolve ${skill.name} --keep active|disabled`,
+          `Same-namespace duplicate on "${skill.qualifiedId}". Run: skillbase resolve ${skill.name} --keep newer|older|active|disabled`,
         );
         setIsError(true);
         return;
       }
 
       const result =
-        skill.status === 'enabled'
-          ? await service.disableSkill(skill.name, { scopeFilter: skill.scopeId })
-          : await service.enableSkill(skill.name, { scopeFilter: skill.scopeId });
+        skill.physicalState === 'active'
+          ? await service.disableSkill(skill.qualifiedId, {
+              scopeFilter: skill.scopeId,
+              physicalState: 'active',
+            })
+          : await service.enableSkill(skill.qualifiedId, {
+              scopeFilter: skill.scopeId,
+              physicalState: 'disabled',
+            });
 
       if (!mountedRef.current) {
         return;
@@ -232,6 +256,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       if (!result.ok) {
         setStatusMessage(result.error.message);
         setIsError(true);
+      } else if (result.value.swappedFrom !== undefined) {
+        setStatusMessage(`Enabled ${skill.qualifiedId} (disabled ${result.value.swappedFrom}).`);
+        setIsError(false);
       } else {
         setStatusMessage(
           `${result.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${skill.name}.`,
@@ -379,8 +406,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       setPendingDelete(null);
 
       if (current.kind === 'confirm-skill') {
-        const result = await service.deleteSkill(current.skill.name, {
+        const result = await service.deleteSkill(current.skill.qualifiedId, {
           scopeFilter: current.skill.scopeId,
+          physicalState: current.skill.physicalState,
         });
         if (!mountedRef.current) return;
         if (!result.ok) {
@@ -421,14 +449,82 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
         setStatusMessage(result.error.message);
         setIsError(true);
       } else {
-        setStatusMessage(
-          `Deleted ${result.value.deleted.length} skill(s) in "${current.label}".`,
-        );
+        setStatusMessage(`Deleted ${result.value.deleted.length} skill(s) in "${current.label}".`);
         setIsError(false);
       }
       await loadData();
     },
     [invocationFilter, loadData, pendingDelete, service],
+  );
+
+  const requestResolveSelected = useCallback(() => {
+    const row = rows[clampedIndex];
+    if (row === undefined) {
+      return;
+    }
+    if (row.kind === 'group' && row.groupType === 'namespace') {
+      if (row.conflictCount === 0) {
+        setStatusMessage(`No conflicts in "${row.label}".`);
+        setIsError(false);
+        return;
+      }
+      setPendingResolve({ kind: 'namespace', namespace: row.groupKey, label: row.label });
+      return;
+    }
+    if (row.kind === 'skill' && row.skill.isConflicted) {
+      setPendingResolve({ kind: 'skill', skill: row.skill });
+      return;
+    }
+    setStatusMessage('Select a conflicted skill or namespace with conflicts to resolve.');
+    setIsError(false);
+  }, [clampedIndex, rows]);
+
+  const cancelResolve = useCallback(() => {
+    setPendingResolve(null);
+    setStatusMessage('Resolve cancelled.');
+    setIsError(false);
+  }, []);
+
+  const confirmResolveAction = useCallback(
+    async (keep: 'newer' | 'older') => {
+      if (pendingResolve === null) {
+        return;
+      }
+      const current = pendingResolve;
+      setPendingResolve(null);
+
+      if (current.kind === 'namespace') {
+        const result = await service.resolveNamespaceConflicts(current.namespace, keep);
+        if (!mountedRef.current) return;
+        if (!result.ok) {
+          setStatusMessage(result.error.message);
+          setIsError(true);
+        } else {
+          setStatusMessage(
+            `Resolved ${result.value.resolved.length} conflict(s) in "${current.label}" (kept ${keep}).`,
+          );
+          setIsError(false);
+        }
+        await loadData();
+        return;
+      }
+
+      const result = await service.resolveConflict(current.skill.name, keep, {
+        scopeFilter: current.skill.scopeId,
+      });
+      if (!mountedRef.current) return;
+      if (!result.ok) {
+        setStatusMessage(result.error.message);
+        setIsError(true);
+      } else {
+        setStatusMessage(
+          `Resolved "${current.skill.name}" (kept ${result.value.keptQualifiedId}).`,
+        );
+        setIsError(false);
+      }
+      await loadData();
+    },
+    [loadData, pendingResolve, service],
   );
 
   const refresh = useCallback(async () => {
@@ -450,6 +546,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     isSearching,
     showDetails,
     pendingDelete,
+    pendingResolve,
     statusMessage,
     isError,
     moveSelection,
@@ -464,6 +561,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     requestDeleteSelected,
     cancelDelete,
     confirmDeleteAction,
+    requestResolveSelected,
+    cancelResolve,
+    confirmResolveAction,
     refresh,
   };
 }

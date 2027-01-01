@@ -38,11 +38,14 @@ describe('Core discovery integration (real filesystem)', () => {
       '---\nname: local-active\ndescription: Active local skill\n---\n',
     );
 
-    await fs.mkdir(path.join(repoDir, '.agents', 'skills-disabled', 'local-disabled'), {
-      recursive: true,
-    });
+    await fs.mkdir(
+      path.join(repoDir, '.agents', 'skills-disabled', 'unassigned', 'local-disabled'),
+      {
+        recursive: true,
+      },
+    );
     await fs.writeFile(
-      path.join(repoDir, '.agents', 'skills-disabled', 'local-disabled', 'SKILL.md'),
+      path.join(repoDir, '.agents', 'skills-disabled', 'unassigned', 'local-disabled', 'SKILL.md'),
       '---\nname: local-disabled\ndescription: Disabled local skill\n---\n',
     );
 

@@ -308,7 +308,17 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     await watched.commands.get('skillbase.disableGroup')?.(mpGroup);
 
     const grillDisabledOnDisk = await fs
-      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .access(
+        path.join(
+          repoDir,
+          '.agents',
+          'skills-disabled',
+          'mattpocock',
+          'skills',
+          'grill-me',
+          'SKILL.md',
+        ),
+      )
       .then(() => true)
       .catch(() => false);
     const tddActiveOnDisk = await fs
@@ -413,9 +423,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     await fs.writeFile(
       path.join(repoDir, '.agents', 'skillbase-explanations.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'unassigned/grill-me': {
             summary: 'Runs a structured interview.',
             docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
             docsWritten: [],
@@ -480,7 +490,12 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     );
     await fs.writeFile(
       path.join(repoDir, '.agents', 'skillbase.json'),
-      JSON.stringify({ schemaVersion: 1, namespaces: {}, sets: { planning: [] } }),
+      JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: { planning: [] },
+      }),
     );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
@@ -512,7 +527,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
       await fs.readFile(path.join(repoDir, '.agents', 'skillbase.json'), 'utf8'),
     ) as { sets: Record<string, string[]> };
     const disabledOnDisk = await fs
-      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .access(
+        path.join(repoDir, '.agents', 'skills-disabled', 'unassigned', 'grill-me', 'SKILL.md'),
+      )
       .then(() => true)
       .catch(() => false);
 
@@ -520,7 +537,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
 
     // Assert
     expect(initialHtml).toContain('# Grill Me Real Disk');
-    expect(manifestOnDisk.sets.planning).toEqual(['grill-me']);
+    expect(manifestOnDisk.sets.planning).toEqual(['unassigned/grill-me']);
     expect(disabledOnDisk).toBe(true);
     expect(updatedHtml).toContain('disabled');
     expect(updatedHtml).toContain('Sets:');
@@ -694,11 +711,14 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
 
     await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
     await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'dup'), { recursive: true });
-    await fs.mkdir(path.join(repoDir, '.agents', 'skills-disabled', 'dup'), { recursive: true });
+    await fs.mkdir(
+      path.join(repoDir, '.agents', 'skills-disabled', 'mattpocock', 'skills', 'dup'),
+      { recursive: true },
+    );
     await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), grillMd);
     await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'), dupActiveMd);
     await fs.writeFile(
-      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      path.join(repoDir, '.agents', 'skills-disabled', 'mattpocock', 'skills', 'dup', 'SKILL.md'),
       dupDisabledMd,
     );
     await fs.writeFile(
@@ -773,7 +793,17 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     });
 
     const grillDisabledOnDisk = await fs
-      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .access(
+        path.join(
+          repoDir,
+          '.agents',
+          'skills-disabled',
+          'mattpocock',
+          'skills',
+          'grill-me',
+          'SKILL.md',
+        ),
+      )
       .then(() => true)
       .catch(() => false);
     const grillActiveOnDisk = await fs
@@ -785,7 +815,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
       'utf8',
     );
     const dupDisabledContent = await fs.readFile(
-      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      path.join(repoDir, '.agents', 'skills-disabled', 'mattpocock', 'skills', 'dup', 'SKILL.md'),
       'utf8',
     );
     const dupInspectorHtml = watched.panelHtmlById.get(`skill:${dupSkill.scopeId}:dup`) ?? '';
@@ -803,7 +833,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(grillActiveOnDisk).toBe(false);
     expect(dupActiveContent).toBe(dupActiveMd);
     expect(dupDisabledContent).toBe(dupDisabledMd);
-    expect(dupInspectorHtml).toContain('Active / Disabled Conflict');
+    expect(dupInspectorHtml).toContain('Same-Namespace Duplicate Conflict');
     expect(dupInspectorHtml).toContain('Conflicted helper');
   });
 
@@ -907,7 +937,17 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     const grillDisabledOnDisk = await fs
-      .access(path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'))
+      .access(
+        path.join(
+          repoDir,
+          '.agents',
+          'skills-disabled',
+          'mattpocock',
+          'skills',
+          'grill-me',
+          'SKILL.md',
+        ),
+      )
       .then(() => true)
       .catch(() => false);
     const assignCountAfterToggle = watched.panelHtmlAssignCountById.get(nsPanelId);
@@ -974,9 +1014,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     await fs.writeFile(
       path.join(repoDir, '.agents', 'skillbase-explanations.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Live explanation written on disk.',
             docsRead: [],
             docsWritten: [],
@@ -1047,9 +1087,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     await fs.writeFile(
       path.join(repoDir, '.agents', 'skillbase-explanations.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Clarifies requirements against `GLOSSARY.md`.',
             docsRead: [
               { path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' },
@@ -1146,7 +1186,9 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(inspectorHtml).toContain('data-open-md-doc="GLOSSARY.md" data-doc-present="true"');
     expect(inspectorHtml).toContain('data-open-md-doc="CONSTRAINTS.md" data-doc-present="false"');
     expect(inspectorHtml).toContain('<span class="md-doc-count">2</span>');
-    expect(nsHtml).toContain('"docs/adr/*.md":{"exists":true,"matches":["docs/adr/0001-core.md","docs/adr/0002-ux.md"]}');
+    expect(nsHtml).toContain(
+      '"docs/adr/*.md":{"exists":true,"matches":["docs/adr/0001-core.md","docs/adr/0002-ux.md"]}',
+    );
     expect(watched.infoMessages).toContain('"CONSTRAINTS.md" is not in this workspace yet.');
     expect(watched.quickPickCalls[0]?.items).toEqual([
       'docs/adr/0001-core.md',

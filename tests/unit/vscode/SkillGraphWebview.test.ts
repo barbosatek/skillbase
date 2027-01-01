@@ -1,3 +1,4 @@
+import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
@@ -23,23 +24,32 @@ import {
 import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
 
 function makeSkill(overrides: Partial<Skill> = {}): Skill {
+  const name = overrides.name ?? 'grill-me';
+  const namespace = overrides.namespace !== undefined ? overrides.namespace : 'mattpocock/skills';
+  const status = overrides.status ?? 'enabled';
   return {
-    name: 'grill-me',
+    name,
+    qualifiedId: `${namespace ?? 'unassigned'}/${name}`,
     description: 'Interview user',
-    status: 'enabled',
+    status,
+    physicalState: status === 'disabled' ? 'disabled' : 'active',
+    isConflicted: status === 'conflict',
+    conflictKind: status === 'conflict' ? 'same-namespace' : null,
+    conflictingPeerIds: [],
+    modifiedAtMs: 1_700_000_000_000,
     scopeId: 'workspace:agent-skills:/repo',
     scopeKind: 'workspace',
     scopeLabel: 'workspace',
     harnessId: 'agent-skills',
-    namespace: 'mattpocock/skills',
+    namespace,
     namespaceSource: 'lockfile',
     userInvocable: true,
     disableModelInvocation: true,
     invocationMode: 'user-only',
     sets: [],
-    activePath: '/repo/.agents/skills/grill-me',
-    disabledPath: '/repo/.agents/skills-disabled/grill-me',
-    skillFilePath: '/repo/.agents/skills/grill-me/SKILL.md',
+    activePath: `/repo/.agents/skills/${name}`,
+    disabledPath: `/repo/.agents/skills-disabled/${namespace ?? 'unassigned'}/${name}`,
+    skillFilePath: `/repo/.agents/skills/${name}/SKILL.md`,
     isSymlink: false,
     shadowedBy: null,
     contentHash: 'hash-grill',
@@ -329,7 +339,7 @@ describe('VS Code Skill Graph Webview and Dual Companion Skill Auto-Install', ()
     const nsWebview = fake.webviews[0]!;
     await nsWebview.onMessage?.({
       type: 'openSkillInspector',
-      scopeId: 'workspace:agent-skills:/repo',
+      scopeId: `workspace:agent-skills:${path.resolve('/repo')}`,
       skillName: 'grill-me',
     });
 

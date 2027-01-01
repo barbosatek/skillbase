@@ -82,9 +82,10 @@ describe('CLI delete / rm subcommand', () => {
     const fs = new InMemoryFileSystem({
       '/home/dev/.agents/skills/global-one/SKILL.md': '---\nname: global-one\n---\n',
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { dev: ['tdd'] },
+        activeProvenance: {},
+        sets: { dev: ['unassigned/tdd'] },
       }),
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
     });

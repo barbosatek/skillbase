@@ -7,7 +7,15 @@ import type {
 
 export const SKILL_RESOURCE_SCHEME = 'skillbase-skill';
 
-export function buildSkillResourceUri(skill: Pick<Skill, 'scopeId' | 'name'>): string {
+export function buildSkillResourceUri(
+  skill: Pick<Skill, 'scopeId' | 'name'> & {
+    readonly qualifiedId?: string;
+    readonly physicalState?: Skill['physicalState'];
+  },
+): string {
+  if (skill.qualifiedId !== undefined && skill.physicalState !== undefined) {
+    return `${SKILL_RESOURCE_SCHEME}:/${encodeURIComponent(skill.scopeId)}/${encodeURIComponent(skill.qualifiedId)}/${encodeURIComponent(skill.physicalState)}`;
+  }
   return `${SKILL_RESOURCE_SCHEME}:/${encodeURIComponent(skill.scopeId)}/${encodeURIComponent(skill.name)}`;
 }
 
@@ -45,11 +53,15 @@ export class SkillDecorationProvider implements FileDecorationProviderLike {
       return undefined;
     }
 
-    if (skill.status === 'conflict') {
+    if (skill.isConflicted) {
+      const tooltip =
+        skill.conflictKind === 'cross-namespace' && skill.conflictingPeerIds.length > 0
+          ? `Conflict: competes with ${skill.conflictingPeerIds.join(', ')}`
+          : `Same-namespace duplicate (modified ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)})`;
       return {
         badge: '!',
         colorId: 'error',
-        tooltip: 'Conflict: present in both active and disabled directories',
+        tooltip,
       };
     }
 

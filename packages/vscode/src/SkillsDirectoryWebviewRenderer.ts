@@ -60,7 +60,16 @@ export function buildSkillsDirectoryPayload(
     }
   }
 
-  const items: SkillsDirectorySkillItem[] = guideResult.skills.map((skill) => ({
+  const dedupedSkills = new Map<string, Skill>();
+  for (const skill of guideResult.skills) {
+    const key = `${skill.scopeId}\0${skill.name}`;
+    const existing = dedupedSkills.get(key);
+    if (existing === undefined || skill.physicalState === 'active') {
+      dedupedSkills.set(key, skill);
+    }
+  }
+
+  const items: SkillsDirectorySkillItem[] = [...dedupedSkills.values()].map((skill) => ({
     name: skill.name,
     scopeId: skill.scopeId,
     status: skill.status,

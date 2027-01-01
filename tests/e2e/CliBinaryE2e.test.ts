@@ -16,7 +16,12 @@ async function createTempDir(prefix: string): Promise<string> {
 function execSkillbase(
   args: readonly string[],
   options: { readonly cwd: string; readonly homeDir: string },
-): { readonly exitCode: number; readonly stdout: string; readonly stderr: string; readonly elapsedMs: number } {
+): {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly elapsedMs: number;
+} {
   const start = performance.now();
   const result = spawnSync(process.execPath, [BIN_PATH, ...args], {
     cwd: options.cwd,
@@ -123,7 +128,8 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
 
     const listRes = execSkillbase(['list', '--json'], envOpts);
     expect(listRes.exitCode).toBe(0);
-    const listed = (JSON.parse(listRes.stdout) as { skills: Array<Record<string, unknown>> }).skills;
+    const listed = (JSON.parse(listRes.stdout) as { skills: Array<Record<string, unknown>> })
+      .skills;
     expect(listed.length).toBe(7);
 
     const globalTdd = listed.find((s) => s.scopeKind === 'global' && s.name === 'tdd');
@@ -174,12 +180,20 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(disNs.exitCode).toBe(0);
     expect(disNs.stdout).toContain('Disable: 2 changed, 0 skipped, 0 conflicts.');
     const linkedDisabledContent = await fs.readFile(
-      path.join(repoDir, '.agents', 'skills-disabled', 'grill-me', 'SKILL.md'),
+      path.join(
+        repoDir,
+        '.agents',
+        'skills-disabled',
+        'mattpocock',
+        'skills',
+        'grill-me',
+        'SKILL.md',
+      ),
       'utf8',
     );
     expect(linkedDisabledContent).toContain('Symlinked grill-me');
 
-    // 3. Simulate external reinstall creating a conflict on 'tdd'
+    // 3. Simulate external reinstall creating a same-namespace duplicate conflict on 'tdd'
     await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
     await fs.writeFile(
       path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
@@ -188,7 +202,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
 
     const conflictEnable = execSkillbase(['enable', 'tdd', '--scope', 'workspace'], envOpts);
     expect(conflictEnable.exitCode).toBe(1);
-    expect(conflictEnable.stderr).toContain('SkillConflict');
+    expect(conflictEnable.stderr).toContain('SameNamespaceDuplicate');
 
     // Resolve conflict keeping active copy
     const resolveRes = execSkillbase(
@@ -210,15 +224,23 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(setNs.exitCode).toBe(0);
 
     // 5. Custom Skill Set workflow + imperative toggle
-    expect(execSkillbase(['set', 'create', 'frontend', '--scope', 'workspace'], envOpts).exitCode).toBe(0);
     expect(
-      execSkillbase(['set', 'add', 'frontend', 'react-compiler', 'tdd', '--scope', 'workspace'], envOpts)
-        .exitCode,
+      execSkillbase(['set', 'create', 'frontend', '--scope', 'workspace'], envOpts).exitCode,
     ).toBe(0);
-    expect(execSkillbase(['disable', '--set', 'frontend', '--scope', 'workspace'], envOpts).exitCode).toBe(0);
+    expect(
+      execSkillbase(
+        ['set', 'add', 'frontend', 'react-compiler', 'tdd', '--scope', 'workspace'],
+        envOpts,
+      ).exitCode,
+    ).toBe(0);
+    expect(
+      execSkillbase(['disable', '--set', 'frontend', '--scope', 'workspace'], envOpts).exitCode,
+    ).toBe(0);
     const setList = execSkillbase(['set', 'list', '--scope', 'workspace'], envOpts);
     expect(setList.stdout).toContain('[disabled] frontend (workspace) — 0/2 enabled');
-    expect(execSkillbase(['enable', '--set', 'frontend', '--scope', 'workspace'], envOpts).exitCode).toBe(0);
+    expect(
+      execSkillbase(['enable', '--set', 'frontend', '--scope', 'workspace'], envOpts).exitCode,
+    ).toBe(0);
 
     // 6. Gitignore helper (both .gitignore and --local .git/info/exclude, idempotent)
     expect(execSkillbase(['gitignore'], envOpts).exitCode).toBe(0);
@@ -390,7 +412,10 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(graphMermaid.stdout).toContain('grill_me["/grill-me"]');
 
     // Act — 2. explain --status reports missing and returns exact contentHash
-    const statusMissing = execSkillbase(['explain', '--status', '--scope', 'workspace', '--json'], envOpts);
+    const statusMissing = execSkillbase(
+      ['explain', '--status', '--scope', 'workspace', '--json'],
+      envOpts,
+    );
     expect(statusMissing.exitCode).toBe(0);
     const entry = (
       JSON.parse(statusMissing.stdout) as {
@@ -404,9 +429,9 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     await fs.writeFile(
       storePath,
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured design interview.',
             docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
             docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes agreed specs.' }],
@@ -434,8 +459,14 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     const explainNs = execSkillbase(['explain', 'mattpocock', '--scope', 'workspace'], envOpts);
 
     // Act — 4. Mutate SKILL.md to verify staleness detection
-    await fs.writeFile(skillPath, '---\nname: grill-me\ndisable-model-invocation: true\n---\nUpdated body\n');
-    const statusStale = execSkillbase(['explain', '--status', '--scope', 'workspace', '--json'], envOpts);
+    await fs.writeFile(
+      skillPath,
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\nUpdated body\n',
+    );
+    const statusStale = execSkillbase(
+      ['explain', '--status', '--scope', 'workspace', '--json'],
+      envOpts,
+    );
 
     // Assert
     expect(validateRes.exitCode).toBe(0);
@@ -448,9 +479,8 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(explainNs.exitCode).toBe(0);
     expect(explainNs.stdout).toContain('# Matt Pocock');
     expect(statusStale.exitCode).toBe(0);
-    const staleEntry = (
-      JSON.parse(statusStale.stdout) as { entries: Array<{ status: string }> }
-    ).entries[0]!;
+    const staleEntry = (JSON.parse(statusStale.stdout) as { entries: Array<{ status: string }> })
+      .entries[0]!;
     expect(staleEntry.status).toBe('stale');
   });
 
@@ -480,11 +510,13 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     );
     const envOpts = { cwd: repoDir, homeDir };
 
-    const statusRes = execSkillbase(['graph', '--status', '--scope', 'workspace', '--json'], envOpts);
+    const statusRes = execSkillbase(
+      ['graph', '--status', '--scope', 'workspace', '--json'],
+      envOpts,
+    );
     expect(statusRes.exitCode).toBe(0);
-    const sourceHash = (
-      JSON.parse(statusRes.stdout) as { entries: Array<{ sourceHash: string }> }
-    ).entries[0]!.sourceHash;
+    const sourceHash = (JSON.parse(statusRes.stdout) as { entries: Array<{ sourceHash: string }> })
+      .entries[0]!.sourceHash;
 
     const graphsPath = path.join(repoDir, '.agents', 'skillbase-graphs.json');
     await fs.writeFile(
@@ -593,9 +625,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(parsedJson.graph.journeys[0]?.steps[0]?.prompt).toBe(
       '/grill-me design the webhook handler',
     );
-    expect(parsedJson.graph.journeys[0]?.steps[1]?.prompt).toBe(
-      '/tdd write failing tests first',
-    );
+    expect(parsedJson.graph.journeys[0]?.steps[1]?.prompt).toBe('/tdd write failing tests first');
 
     expect(mermaidRes.exitCode).toBe(0);
     expect(mermaidRes.stdout).toContain('flowchart LR');
@@ -605,9 +635,9 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(invalidRes.stderr).toContain('steps[0].prompt must be a non-empty string.');
   });
 
-  it('Given an isolated home directory, when running compiled skillbase setup-skill twice, then skillbase-setup v2.0.0 installs and second run reports up-to-date', async () => {
+  it('Given an isolated home directory, when running compiled skillbase setup-skill twice, then skillbase-setup v3.0.0 installs and second run reports up-to-date', async () => {
     // Arrange
-    const sandboxRoot = await createTempDir('skillbase-e2e-setup-v2-');
+    const sandboxRoot = await createTempDir('skillbase-e2e-setup-v3-');
     const homeDir = path.join(sandboxRoot, 'home');
     const repoDir = path.join(sandboxRoot, 'workspace');
     await fs.mkdir(repoDir, { recursive: true });
@@ -625,10 +655,10 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
 
     // Assert
     expect(humanRes.exitCode).toBe(0);
-    expect(humanRes.stdout).toContain('Installed companion skill skillbase-setup v2.0.0');
+    expect(humanRes.stdout).toContain('Installed companion skill skillbase-setup v3.0.0');
     expect(setupMd).toContain('name: skillbase-setup');
     expect(setupMd).toContain('disable-model-invocation: true');
-    expect(setupMd).toContain('skillbase-companion-version: 2.0.0');
+    expect(setupMd).toContain('skillbase-companion-version: 3.0.0');
     expect(setupMd).toContain('"docsRead"');
     expect(setupMd).toContain('"docsWritten"');
     expect(setupMd).not.toContain('"produces"');
@@ -642,5 +672,58 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(secondJson.action).toBe('up-to-date');
     expect(secondJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
     expect('removedLegacySkills' in secondJson).toBe(false);
+  });
+
+  it('Given cross-namespace conflicts and same-namespace duplicates in an isolated workspace, when running compiled CLI swap, --skip-conflicts, and bulk namespace resolve, then disk and JSON outputs match end to end', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-ns-conflicts-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'tdd'), { recursive: true });
+    await fs.mkdir(
+      path.join(repoDir, '.agents', 'skills-disabled', 'backnotprop', 'pstack', 'tdd'),
+      { recursive: true },
+    );
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({ skills: { tdd: { source: 'mattpocock/skills', sourceType: 'github' } } }),
+    );
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\n---\nMatt TDD\n',
+    );
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'backnotprop', 'pstack', 'tdd', 'SKILL.md'),
+      '---\nname: tdd\n---\nPstack TDD\n',
+    );
+    const envOpts = { cwd: repoDir, homeDir };
+
+    // Act — swap via qualified ID, then disable both via --skip-conflicts
+    const swapRes = execSkillbase(
+      ['enable', 'backnotprop/pstack/tdd', '--scope', 'workspace'],
+      envOpts,
+    );
+    const skipRes = execSkillbase(
+      ['enable', 'mattpocock/skills/*', '--scope', 'workspace', '--skip-conflicts', '--json'],
+      envOpts,
+    );
+    const resolveRes = execSkillbase(
+      ['resolve', 'tdd', '--keep', 'mattpocock/skills', '--scope', 'workspace', '--json'],
+      envOpts,
+    );
+
+    // Assert
+    expect(swapRes.exitCode).toBe(0);
+    expect(swapRes.stdout).toContain('Enabled backnotprop/pstack/tdd');
+    expect(skipRes.exitCode).toBe(1);
+    const skipJson = JSON.parse(skipRes.stdout) as { warnings: string[] };
+    expect(skipJson.warnings.some((w) => w.includes('tdd'))).toBe(true);
+    expect(resolveRes.exitCode).toBe(0);
+    expect(
+      await fs
+        .access(path.join(repoDir, '.agents', 'skills-disabled', 'backnotprop', 'pstack', 'tdd'))
+        .then(() => true)
+        .catch(() => false),
+    ).toBe(false);
   });
 });

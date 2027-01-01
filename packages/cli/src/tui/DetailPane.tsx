@@ -14,7 +14,13 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
   if (row.kind === 'group') {
     if (row.groupType !== 'namespace') {
       return (
-        <Box flexDirection="column" borderStyle="round" borderColor="gray" paddingX={1} marginTop={1}>
+        <Box
+          flexDirection="column"
+          borderStyle="round"
+          borderColor="gray"
+          paddingX={1}
+          marginTop={1}
+        >
           <Text bold color="cyan">
             {row.label} ({row.enabledCount}/{row.totalCount} active)
           </Text>
@@ -45,7 +51,7 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
               <Box flexDirection="column" marginTop={1}>
                 <Text bold>Suggested Workflow:</Text>
                 {guide.suggestedWorkflow.map((step, index) => (
-                  <Text key={`${index}-${step}`}>  {step}</Text>
+                  <Text key={`${index}-${step}`}> {step}</Text>
                 ))}
               </Box>
             ) : null}
@@ -61,8 +67,17 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
       <Text bold color="cyan">
-        {skill.name} ({skill.namespace ?? 'unassigned'} • {skill.scopeLabel})
+        {skill.name} ({skill.namespace ?? 'unassigned'} • {skill.scopeLabel} • {skill.physicalState}
+        )
       </Text>
+      {skill.isConflicted ? (
+        <Text color="yellow">
+          Conflict ({skill.conflictKind ?? 'conflict'}):{' '}
+          {skill.conflictingPeerIds.length > 0
+            ? `competes with ${skill.conflictingPeerIds.join(', ')}`
+            : `duplicate copy (modified ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)})`}
+        </Text>
+      ) : null}
       {skill.explanationStatus === 'missing' || explanation === null ? (
         <>
           <Text color="yellow">

@@ -6,12 +6,15 @@ import {
   INVOCATION_FILTERS,
   isInvocationFilter,
   SkillBaseService,
+  type BatchToggleOptions,
   type CompanionSkillInstallResult,
   type ConflictResolution,
   type DeleteBatchResult,
   type ExplanationStatusEntry,
   type GraphStatusEntry,
   type InvocationFilter,
+  type ResolveBatchResult,
+  type ResolveOutcome,
   type Skill,
   type SkillSetSummary,
   type ToggleBatchResult,
@@ -32,6 +35,10 @@ export interface RunCliOptions {
   readonly isTTY?: boolean;
   readonly launchTui?: (service: SkillBaseService) => Promise<number>;
   readonly confirm?: (prompt: string) => Promise<boolean>;
+  readonly chooseConflict?: (
+    skillName: string,
+    candidates: readonly Skill[],
+  ) => Promise<string | 'skip'>;
 }
 
 const HELP_TEXT = `Usage: skillbase [command] [options]
@@ -43,7 +50,7 @@ Commands:
   enable <skill|namespace/*>               Enable a skill, namespace, or --set
   disable <skill|namespace/*>              Disable a skill, namespace, or --set
   delete|rm <skill|namespace/*>            Permanently delete skills (or --set / --scope --all)
-  resolve <skill> --keep active|disabled   Resolve an active/disabled conflict
+  resolve <skill|namespace/*> --keep <v>   Resolve conflicts (--keep <ns>|newer|older|active|disabled)
   namespace set <skill> <namespace>        Set a manual namespace override
   namespace clear <skill>                  Clear a manual namespace override
   set create|add|remove|delete|list        Manage custom skill sets
@@ -59,17 +66,18 @@ Commands:
 
 Options:
   --scope <scope>                          Filter or target a specific scope
-  --namespace <namespace>                  Filter or target skills by namespace
+  --namespace <namespace>                  Filter or target skills by namespace (or disambiguate)
   --set <name>                             Filter or target skills by skill set
   --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
-  --keep <active|disabled>                 Conflict resolution strategy
+  --skip-conflicts                         Disable competing copies on batch enable instead of swapping
+  --keep <ns|newer|older|active|disabled>  Conflict resolution strategy
   --local                                  Write gitignore entry to .git/info/exclude
   --status                                 Report freshness status for explain or graph
   --validate                               Validate and format metadata stores for explain or graph
   --mermaid                                Output a Mermaid flowchart for graph <namespace>
   --all                                    Target all skills in --scope for delete
-  --dry-run                                Preview deletions without modifying disk
-  -y, --yes                                Confirm permanent deletion without prompting
+  --dry-run                                Preview deletions/resolutions without modifying disk
+  -y, --yes                                Confirm permanent deletion/resolution without prompting
   --json                                   Output machine-readable JSON
   -h, --help                               Show help
   -v, --version                            Show version
@@ -97,7 +105,8 @@ function parseFlags(args: readonly string[]): {
       token === '--all' ||
       token === '--status' ||
       token === '--validate' ||
-      token === '--mermaid'
+      token === '--mermaid' ||
+      token === '--skip-conflicts'
     ) {
       flags[token.replace(/^-+/, '')] = true;
     } else if (token.startsWith('--')) {
@@ -117,14 +126,15 @@ function parseFlags(args: readonly string[]): {
   return { positionals, flags };
 }
 
-function formatStatusBadge(status: Skill['status']): string {
-  if (status === 'enabled') {
-    return '[enabled]';
+function formatStatusBadge(skill: Skill): string {
+  if (skill.isConflicted) {
+    return skill.physicalState === 'active' ? '[enabled | CONFLICT]' : '[disabled | CONFLICT]';
   }
-  if (status === 'disabled') {
-    return '[disabled]';
-  }
-  return '[CONFLICT]';
+  return skill.physicalState === 'active' ? '[enabled]' : '[disabled]';
+}
+
+function formatDateYmd(mtimeMs: number): string {
+  return new Date(mtimeMs).toISOString().slice(0, 10);
 }
 
 function formatSkillList(skills: readonly Skill[]): string {
@@ -135,7 +145,7 @@ function formatSkillList(skills: readonly Skill[]): string {
   const lines: string[] = [];
   for (const skill of skills) {
     const ns = skill.namespace ?? 'unassigned';
-    const badge = formatStatusBadge(skill.status);
+    const badge = formatStatusBadge(skill);
     const extras: string[] = [];
     if (skill.invocationMode !== 'both') {
       extras.push(skill.invocationMode);
@@ -145,6 +155,12 @@ function formatSkillList(skills: readonly Skill[]): string {
     }
     if (skill.shadowedBy !== null) {
       extras.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
+    }
+    if (skill.conflictKind === 'same-namespace' && skill.modifiedAtMs > 0) {
+      extras.push(`modified ${formatDateYmd(skill.modifiedAtMs)}`);
+    }
+    if (skill.conflictingPeerIds.length > 0) {
+      extras.push(`conflicts with ${skill.conflictingPeerIds.join(', ')}`);
     }
     const suffix = extras.length > 0 ? ` [${extras.join(' | ')}]` : '';
     lines.push(`${badge} ${ns}/${skill.name} (${skill.scopeLabel})${suffix}`);
@@ -157,10 +173,44 @@ function formatBatchSummary(batch: ToggleBatchResult, verb: string): string {
     `${verb}: ${batch.succeeded.length} changed, ${batch.skipped.length} skipped, ${batch.conflicts.length} conflicts.`,
   ];
   for (const item of batch.succeeded) {
-    lines.push(`  [${item.action}] ${item.skillName}`);
+    const swappedNote = item.swappedFrom !== undefined ? ` (disabled ${item.swappedFrom})` : '';
+    lines.push(`  [${item.action}] ${item.skillName}${swappedNote}`);
   }
+  const conflictReasons = new Set<string>();
   for (const conflict of batch.conflicts) {
-    lines.push(`  [CONFLICT] ${conflict.skillName}: ${conflict.reason ?? 'conflict'}`);
+    const reason = conflict.reason ?? 'conflict';
+    conflictReasons.add(reason);
+    lines.push(`  [CONFLICT] ${conflict.skillName}: ${reason}`);
+  }
+  for (const warning of batch.warnings) {
+    if (!conflictReasons.has(warning)) {
+      lines.push(`  [warning] ${warning}`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function formatResolveOutcomeLine(outcome: ResolveOutcome, dryRun: boolean): string {
+  const prefix = dryRun ? 'Would resolve' : 'Resolved';
+  const count = outcome.removedPaths.length;
+  return `${prefix} conflict for ${outcome.skillName} (kept ${outcome.keptQualifiedId}; ${dryRun ? 'would remove' : 'removed'} ${count} ${count === 1 ? 'copy' : 'copies'}).`;
+}
+
+function formatResolveBatchSummary(batch: ResolveBatchResult, heading: string): string {
+  if (batch.resolved.length === 0) {
+    return 'No matching conflicts to resolve.\n';
+  }
+  const lines: string[] = [
+    `${heading} (${batch.resolved.length} skill${batch.resolved.length === 1 ? '' : 's'}):`,
+  ];
+  for (const item of batch.resolved) {
+    lines.push(`  - ${formatResolveOutcomeLine(item, batch.dryRun)}`);
+    for (const removed of item.removedPaths) {
+      lines.push(`      remove: ${removed}`);
+    }
+  }
+  for (const warning of batch.warnings) {
+    lines.push(`  [warning] ${warning}`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -169,7 +219,9 @@ function formatDeletePreview(batch: DeleteBatchResult, heading: string): string 
   if (batch.deleted.length === 0) {
     return 'No matching skills to delete.\n';
   }
-  const lines: string[] = [`${heading} (${batch.deleted.length} skill${batch.deleted.length === 1 ? '' : 's'}):`];
+  const lines: string[] = [
+    `${heading} (${batch.deleted.length} skill${batch.deleted.length === 1 ? '' : 's'}):`,
+  ];
   for (const item of batch.deleted) {
     const notes: string[] = [item.scopeLabel];
     if (item.status === 'conflict') {
@@ -358,6 +410,10 @@ export async function runCli(
   }
 
   const targetOptions = scopeFilter !== undefined ? { scopeFilter } : {};
+  const singleTargetOptions = {
+    ...targetOptions,
+    ...(namespaceFilter !== undefined ? { namespaceFilter } : {}),
+  };
   const batchTargetOptions = {
     ...targetOptions,
     ...(invocationFilter !== undefined ? { invocationFilter } : {}),
@@ -383,10 +439,52 @@ export async function runCli(
   }
 
   if (command === 'enable' || command === 'disable') {
+    const skipConflicts = flags['skip-conflicts'] === true;
+
+    const buildEnableBatchOpts = async (discoverQuery: {
+      namespaceFilter?: string;
+      setFilter?: string;
+    }): Promise<BatchToggleOptions> => {
+      if (skipConflicts) {
+        return { ...batchTargetOptions, conflictStrategy: 'skip-conflicts' };
+      }
+      if (options.isTTY === true && !asJson && options.chooseConflict !== undefined) {
+        const [allRes, targetedRes] = await Promise.all([
+          service.discoverSkills(targetOptions),
+          service.discoverSkills({ ...batchTargetOptions, ...discoverQuery }),
+        ]);
+        if (allRes.ok && targetedRes.ok) {
+          const decisions: Record<string, string | 'skip'> = {};
+          const prompted = new Set<string>();
+          for (const targetSkill of targetedRes.value) {
+            if (prompted.has(targetSkill.name)) {
+              continue;
+            }
+            const peers = allRes.value.filter(
+              (s) => s.scopeId === targetSkill.scopeId && s.name === targetSkill.name,
+            );
+            const uniqueNamespaces = new Set(peers.map((p) => p.qualifiedId));
+            if (uniqueNamespaces.size > 1) {
+              prompted.add(targetSkill.name);
+              decisions[targetSkill.name] = await options.chooseConflict(targetSkill.name, peers);
+            }
+          }
+          if (Object.keys(decisions).length > 0) {
+            return {
+              ...batchTargetOptions,
+              conflictStrategy: 'per-skill-decisions',
+              conflictDecisions: decisions,
+            };
+          }
+        }
+      }
+      return { ...batchTargetOptions, conflictStrategy: 'prefer-target' };
+    };
+
     if (setFilter !== undefined) {
       const setBatch =
         command === 'enable'
-          ? await service.enableSet(setFilter, batchTargetOptions)
+          ? await service.enableSet(setFilter, await buildEnableBatchOpts({ setFilter }))
           : await service.disableSet(setFilter, batchTargetOptions);
 
       if (!setBatch.ok) {
@@ -404,13 +502,19 @@ export async function runCli(
 
     const target = positionals[1];
     const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
-    const batchNamespace =
-      namespaceFilter ?? (isNamespaceWildcard ? target.slice(0, -2) : undefined);
+    const batchNamespace = isNamespaceWildcard
+      ? target.slice(0, -2)
+      : target === undefined
+        ? namespaceFilter
+        : undefined;
 
     if (batchNamespace !== undefined) {
       const batchResult =
         command === 'enable'
-          ? await service.enableNamespace(batchNamespace, batchTargetOptions)
+          ? await service.enableNamespace(
+              batchNamespace,
+              await buildEnableBatchOpts({ namespaceFilter: batchNamespace }),
+            )
           : await service.disableNamespace(batchNamespace, batchTargetOptions);
 
       if (!batchResult.ok) {
@@ -437,8 +541,8 @@ export async function runCli(
 
     const singleResult =
       command === 'enable'
-        ? await service.enableSkill(target, targetOptions)
-        : await service.disableSkill(target, targetOptions);
+        ? await service.enableSkill(target, singleTargetOptions)
+        : await service.disableSkill(target, singleTargetOptions);
 
     if (!singleResult.ok) {
       io.stderr(`Error [${singleResult.error.code}]: ${singleResult.error.message}\n`);
@@ -449,6 +553,10 @@ export async function runCli(
       io.stdout(`${JSON.stringify({ outcome: singleResult.value }, null, 2)}\n`);
     } else if (singleResult.value.action === 'skipped') {
       io.stdout(`Skipped ${singleResult.value.skillName}: ${singleResult.value.reason}.\n`);
+    } else if (singleResult.value.swappedFrom !== undefined) {
+      io.stdout(
+        `Enabled ${singleResult.value.qualifiedId} (disabled ${singleResult.value.swappedFrom}).\n`,
+      );
     } else {
       io.stdout(
         `${singleResult.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${singleResult.value.skillName}.\n`,
@@ -463,8 +571,11 @@ export async function runCli(
     const autoYes = flags.yes === true || flags.y === true;
     const deleteAllInScope = flags.all === true;
     const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
-    const batchNamespace =
-      namespaceFilter ?? (isNamespaceWildcard ? target.slice(0, -2) : undefined);
+    const batchNamespace = isNamespaceWildcard
+      ? target.slice(0, -2)
+      : target === undefined
+        ? namespaceFilter
+        : undefined;
 
     const runDelete = async (isDryRun: boolean) => {
       if (setFilter !== undefined) {
@@ -480,7 +591,7 @@ export async function runCli(
         });
       }
       if (target !== undefined) {
-        return service.deleteSkill(target, { ...targetOptions, dryRun: isDryRun });
+        return service.deleteSkill(target, { ...singleTargetOptions, dryRun: isDryRun });
       }
       return null;
     };
@@ -508,7 +619,12 @@ export async function runCli(
 
     if (!autoYes) {
       if (options.isTTY !== true || options.confirm === undefined) {
-        io.stderr(formatDeletePreview(previewResult.value, 'Refusing to delete without --yes in non-interactive mode'));
+        io.stderr(
+          formatDeletePreview(
+            previewResult.value,
+            'Refusing to delete without --yes in non-interactive mode',
+          ),
+        );
         return 1;
       }
       io.stdout(formatDeletePreview(previewResult.value, 'Planned permanent deletion'));
@@ -525,7 +641,10 @@ export async function runCli(
 
     const finalResult = await runDelete(false);
     if (finalResult === null || !finalResult.ok) {
-      const error = finalResult === null ? { code: 'InvalidArgument', message: 'Invalid delete target.' } : finalResult.error;
+      const error =
+        finalResult === null
+          ? { code: 'InvalidArgument', message: 'Invalid delete target.' }
+          : finalResult.error;
       io.stderr(`Error [${error.code}]: ${error.message}\n`);
       return 1;
     }
@@ -539,24 +658,98 @@ export async function runCli(
   }
 
   if (command === 'resolve') {
-    const skillName = positionals[1];
-    const keepRaw = typeof flags.keep === 'string' ? flags.keep : undefined;
-    if (skillName === undefined || (keepRaw !== 'active' && keepRaw !== 'disabled')) {
-      io.stderr('Usage: skillbase resolve <skill> --keep active|disabled [--scope <scope>]\n');
+    const target = positionals[1];
+    const keepRaw = typeof flags.keep === 'string' ? flags.keep.trim() : '';
+    const dryRun = flags['dry-run'] === true;
+    const autoYes = flags.yes === true || flags.y === true;
+    const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
+    const bulkNamespace = isNamespaceWildcard
+      ? target.slice(0, -2)
+      : target === undefined
+        ? namespaceFilter
+        : undefined;
+
+    if (keepRaw.length === 0 || (target === undefined && bulkNamespace === undefined)) {
+      io.stderr(
+        'Usage: skillbase resolve <skill|namespace/*> --keep <namespace>|newer|older|active|disabled [--dry-run] [--yes] [--scope <scope>]\n',
+      );
       return 1;
     }
+
     const keep: ConflictResolution = keepRaw;
-    const result = await service.resolveConflict(skillName, keep, targetOptions);
+
+    if (bulkNamespace !== undefined) {
+      const preview = await service.resolveNamespaceConflicts(bulkNamespace, keep, {
+        ...targetOptions,
+        dryRun: true,
+      });
+      if (!preview.ok) {
+        io.stderr(`Error [${preview.error.code}]: ${preview.error.message}\n`);
+        return 1;
+      }
+
+      if (dryRun || preview.value.resolved.length === 0) {
+        if (asJson) {
+          io.stdout(`${JSON.stringify(preview.value, null, 2)}\n`);
+        } else {
+          io.stdout(
+            formatResolveBatchSummary(preview.value, 'Dry run — would resolve duplicate conflicts'),
+          );
+        }
+        return 0;
+      }
+
+      if (!autoYes) {
+        if (options.isTTY !== true || options.confirm === undefined) {
+          io.stderr(
+            formatResolveBatchSummary(
+              preview.value,
+              'Refusing to bulk-resolve without --yes in non-interactive mode',
+            ),
+          );
+          return 1;
+        }
+        io.stdout(formatResolveBatchSummary(preview.value, 'Planned conflict resolution'));
+        const confirmed = await options.confirm(
+          `Resolve ${preview.value.resolved.length} conflict(s) in "${bulkNamespace}" keeping ${keep}? [y/N] `,
+        );
+        if (!confirmed) {
+          io.stdout('Aborted.\n');
+          return 0;
+        }
+      }
+
+      const finalRes = await service.resolveNamespaceConflicts(bulkNamespace, keep, {
+        ...targetOptions,
+        dryRun: false,
+      });
+      if (!finalRes.ok) {
+        io.stderr(`Error [${finalRes.error.code}]: ${finalRes.error.message}\n`);
+        return 1;
+      }
+      if (asJson) {
+        io.stdout(`${JSON.stringify(finalRes.value, null, 2)}\n`);
+      } else {
+        io.stdout(formatResolveBatchSummary(finalRes.value, 'Resolved'));
+      }
+      return 0;
+    }
+
+    const result = await service.resolveConflict(target!, keep, {
+      ...singleTargetOptions,
+      dryRun,
+    });
     if (!result.ok) {
       io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
       return 1;
     }
     if (asJson) {
-      io.stdout(`${JSON.stringify({ skill: result.value }, null, 2)}\n`);
+      io.stdout(`${JSON.stringify({ outcome: result.value }, null, 2)}\n`);
     } else {
-      io.stdout(
-        `Resolved conflict for ${result.value.name} (kept ${keep}; status: ${result.value.status}).\n`,
-      );
+      io.stdout(`${formatResolveOutcomeLine(result.value, dryRun)}\n`);
+      if (result.value.reason !== undefined) {
+        io.stdout(`  [warning] ${result.value.reason}\n`);
+      }
     }
     return 0;
   }
@@ -571,7 +764,7 @@ export async function runCli(
         io.stderr('Usage: skillbase namespace set <skill> <namespace> [--scope <scope>]\n');
         return 1;
       }
-      const result = await service.setNamespace(skillName, namespaceValue, targetOptions);
+      const result = await service.setNamespace(skillName, namespaceValue, singleTargetOptions);
       if (!result.ok) {
         io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
         return 1;
@@ -591,7 +784,7 @@ export async function runCli(
         io.stderr('Usage: skillbase namespace clear <skill> [--scope <scope>]\n');
         return 1;
       }
-      const result = await service.clearNamespace(skillName, targetOptions);
+      const result = await service.clearNamespace(skillName, singleTargetOptions);
       if (!result.ok) {
         io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
         return 1;
@@ -912,7 +1105,7 @@ export async function runCli(
       return 1;
     }
 
-    const skillResult = await service.getSkillExplanation(target, targetOptions);
+    const skillResult = await service.getSkillExplanation(target, singleTargetOptions);
     if (skillResult.ok) {
       if (asJson) {
         io.stdout(`${JSON.stringify({ kind: 'skill', skill: skillResult.value }, null, 2)}\n`);

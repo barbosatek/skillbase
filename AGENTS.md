@@ -28,10 +28,10 @@ Required test levels for builds are defined in [build-levels.json](build-levels.
 
 ### Other Test Levels
 
-| Level | Command | Required for build |
-| --- | --- | --- |
-| Integration | `pnpm test:integration` | Yes |
-| E2E | `pnpm test:e2e` *(runs after `pnpm compile` against built CLI binary)* | No |
+| Level       | Command                                                                | Required for build |
+| ----------- | ---------------------------------------------------------------------- | ------------------ |
+| Integration | `pnpm test:integration`                                                | Yes                |
+| E2E         | `pnpm test:e2e` _(runs after `pnpm compile` against built CLI binary)_ | No                 |
 
 ## Communication
 
@@ -52,9 +52,10 @@ Required test levels for builds are defined in [build-levels.json](build-levels.
 Only include non-obvious rules the agent cannot infer from code or linters.
 If a rule can be enforced by a linter, typechecker, or test, put it there instead.
 -->
+
 - Never edit generated files (`dist/**`, `packages/*/dist/**`, `*.vsix`, `coverage/**`).
 - Never silently overwrite a skill when it exists in both the active directory and the disabled directory; flag a conflict instead.
-- Never delete or mutate skill files when disabling; move skills between `<skills-dir>` and `<skills-dir>-disabled` at the same directory depth so relative symlinks stay valid.
+- Never delete or mutate skill files when disabling; move skills between `<skills-dir>/<skill-name>` and `<skills-dir>-disabled/<namespace>/<skill-name>` (rewriting relative symlink targets across depths so symlinks stay valid; see ADR-0011).
 - Write `skillbase.json` with deterministic sorted keys so workspace manifests stay diff-friendly in Git.
 - Block the build until unit tests and all other required levels pass in order. Name each skipped or failed level. Never bypass a required level or retry automatically.
 - Follow [Required Tests for Builds](TESTING_STANDARDS.md#required-tests-for-builds). When scaffolding, enforce this rule in the native build command. Use that command locally and in CI.

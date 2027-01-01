@@ -60,6 +60,7 @@ export class NodeFileSystem implements FileSystem {
         isDirectory: info.isDirectory(),
         isFile: info.isFile(),
         isSymbolicLink: info.isSymbolicLink(),
+        mtimeMs: info.mtimeMs,
       };
     } catch (error) {
       if (isEnoent(error)) {
@@ -76,6 +77,7 @@ export class NodeFileSystem implements FileSystem {
         isDirectory: info.isDirectory(),
         isFile: info.isFile(),
         isSymbolicLink: info.isSymbolicLink(),
+        mtimeMs: info.mtimeMs,
       };
     } catch (error) {
       if (isEnoent(error)) {
@@ -116,6 +118,21 @@ export class NodeFileSystem implements FileSystem {
 
   async symlink(target: string, linkPath: string): Promise<void> {
     await fs.mkdir(path.dirname(linkPath), { recursive: true });
-    await fs.symlink(target, linkPath);
+    try {
+      await fs.symlink(target, linkPath);
+    } catch (error) {
+      if (
+        process.platform === 'win32' &&
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error as { code?: unknown }).code === 'EPERM'
+      ) {
+        const resolved = path.resolve(path.dirname(linkPath), target);
+        await fs.symlink(resolved, linkPath, 'junction');
+        return;
+      }
+      throw error;
+    }
   }
 }

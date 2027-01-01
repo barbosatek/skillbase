@@ -530,22 +530,41 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
   const { skill, rawMarkdown, shadowsLowerScopes, role, workspaceDocPresence = {}, nonce } = ctx;
   const defaultToRaw = skill.explanation === null;
   const explainCmd = `/skillbase-setup ${skill.name}`;
-  const stateKey = `${skill.scopeId}:${skill.name}`;
+  const stateKey = `${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`;
 
   const conflictBanner =
-    skill.status === 'conflict'
+    skill.conflictKind === 'cross-namespace'
       ? `<div class="banner banner-conflict">
           <div>
-            <strong>Active / Disabled Conflict</strong><br/>
-            <span>Active: <code>${escapeHtml(skill.activePath)}</code></span><br/>
-            <span>Disabled: <code>${escapeHtml(skill.disabledPath)}</code></span>
+            <strong>Cross-Namespace Skill Conflict</strong><br/>
+            <span>This copy (${escapeHtml(skill.qualifiedId)}, <code>${escapeHtml(skill.physicalState)}</code>) competes with: <code>${escapeHtml(skill.conflictingPeerIds.join(', '))}</code></span><br/>
+            <span>File: <code>${escapeHtml(skill.skillFilePath)}</code></span>
           </div>
           <div class="actions">
-            <button class="primary" data-action="resolveConflict" data-keep="active">Keep Active</button>
-            <button data-action="resolveConflict" data-keep="disabled">Keep Disabled</button>
+            ${
+              skill.physicalState === 'disabled'
+                ? `<button class="primary" data-action="toggleSkill">Enable (Swap Rival)</button>`
+                : `<button data-action="toggleSkill">Disable</button>`
+            }
+            <button data-action="resolveConflict" data-keep="${escapeHtml(skill.namespace ?? 'unassigned')}">Keep Only This Namespace</button>
           </div>
         </div>`
-      : '';
+      : skill.status === 'conflict'
+        ? `<div class="banner banner-conflict">
+            <div>
+              <strong>Same-Namespace Duplicate Conflict</strong><br/>
+              <span>Active: <code>${escapeHtml(skill.activePath)}</code></span><br/>
+              <span>Disabled: <code>${escapeHtml(skill.disabledPath)}</code></span><br/>
+              <span>Modified: <code>${escapeHtml(new Date(skill.modifiedAtMs).toISOString().slice(0, 10))}</code></span>
+            </div>
+            <div class="actions">
+              <button class="primary" data-action="resolveConflict" data-keep="newer">Keep Newer</button>
+              <button data-action="resolveConflict" data-keep="older">Keep Older</button>
+              <button data-action="resolveConflict" data-keep="active">Keep Active</button>
+              <button data-action="resolveConflict" data-keep="disabled">Keep Disabled</button>
+            </div>
+          </div>`
+        : '';
 
   const shadowedBanner =
     skill.shadowedBy !== null
@@ -657,9 +676,15 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         }`;
 
   const toggleBtn =
-    skill.status === 'conflict'
+    skill.conflictKind === 'same-namespace'
       ? `<button class="primary" data-action="resolveConflict" data-keep="active">Resolve Conflict</button>`
-      : `<button class="primary" data-action="toggleSkill">${skill.status === 'enabled' ? 'Disable' : 'Enable'}</button>`;
+      : `<button class="primary" data-action="toggleSkill">${
+          skill.physicalState === 'active'
+            ? 'Disable'
+            : skill.conflictKind === 'cross-namespace'
+              ? 'Enable (Swap)'
+              : 'Enable'
+        }</button>`;
 
   const trimmedRole = role?.trim() ?? '';
 

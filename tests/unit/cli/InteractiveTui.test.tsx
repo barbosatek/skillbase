@@ -25,12 +25,13 @@ describe('TUI model helpers', () => {
         skills: { tdd: { source: 'mattpocock/skills' } },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { core: ['tdd'], emptySet: [] },
+        activeProvenance: {},
+        sets: { core: ['mattpocock/skills/tdd'], emptySet: [] },
       }),
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
-      '/repo/.agents/skills-disabled/lone/SKILL.md': '---\nname: lone\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/lone/SKILL.md': '---\nname: lone\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const skillsRes = await service.discoverSkills();
@@ -68,13 +69,14 @@ describe('Interactive Ink TUI', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { core: ['tdd'] },
+        activeProvenance: {},
+        sets: { core: ['mattpocock/skills/tdd'] },
       }),
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md': '---\nname: dup\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const onExit = vi.fn();
@@ -89,18 +91,22 @@ describe('Interactive Ink TUI', () => {
     expect(initialFrame).toContain('CONFLICT');
     expect(initialFrame).toContain('shadowed by workspace');
 
-    // Row 0 is group "mattpocock/skills", Row 1 is conflicted "dup", Row 2 is "tdd"
-    instance.stdin.write('j'); // select dup (conflict)
+    // Row 0 is group "mattpocock/skills", Row 1 is active conflicted "dup", Row 2 is disabled conflicted "dup", Row 3 is "tdd"
+    instance.stdin.write('j'); // select active dup (same-namespace conflict)
     await flushUi();
     instance.stdin.write(' '); // try toggling conflicted skill
     await flushUi();
     expect(instance.lastFrame() ?? '').toContain('skillbase resolve dup');
 
+    instance.stdin.write('j'); // select disabled dup
+    await flushUi();
     instance.stdin.write('j'); // select tdd (enabled)
     await flushUi();
     instance.stdin.write(' '); // disable tdd
     await flushUi();
-    expect(await fs.exists('/repo/.agents/skills-disabled/tdd/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/tdd/SKILL.md')).toBe(
+      true,
+    );
     expect(instance.lastFrame() ?? '').toContain('Disabled tdd.');
 
     // Toggle tdd back on
@@ -127,7 +133,9 @@ describe('Interactive Ink TUI', () => {
     // Toggle set "core" header (row 0 when filtered to tdd in set view)
     instance.stdin.write(' ');
     await flushUi();
-    expect(await fs.exists('/repo/.agents/skills-disabled/tdd/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/tdd/SKILL.md')).toBe(
+      true,
+    );
 
     // Clear search with Esc, switch to scope ('3'), cycle with Tab, refresh ('r'), quit ('q')
     instance.stdin.write('\x1b');
@@ -197,15 +205,18 @@ describe('Interactive Ink TUI', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { workflow: ['grill-me', 'tdd'], backgroundOnly: ['internal'] },
+        activeProvenance: {},
+        sets: {
+          workflow: ['mattpocock/skills/grill-me', 'mattpocock/skills/tdd'],
+          backgroundOnly: ['poteto/internal'],
+        },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md':
         '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
-      '/repo/.agents/skills/internal/SKILL.md':
-        '---\nname: internal\nuser-invocable: false\n---\n',
+      '/repo/.agents/skills/internal/SKILL.md': '---\nname: internal\nuser-invocable: false\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const instance = render(<App service={service} />);
@@ -219,7 +230,9 @@ describe('Interactive Ink TUI', () => {
 
     instance.stdin.write(' '); // Toggle mattpocock/skills namespace header (only grill-me)
     await flushUi();
-    const grillDisabledAfterNs = await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md');
+    const grillDisabledAfterNs = await fs.exists(
+      '/repo/.agents/skills-disabled/mattpocock/skills/grill-me/SKILL.md',
+    );
     const tddActiveAfterNs = await fs.exists('/repo/.agents/skills/tdd/SKILL.md');
 
     // Switch to Skill Set view ('2') while User-only filter is active -> backgroundOnly hidden, workflow header re-enables ONLY grill-me
@@ -273,9 +286,10 @@ describe('Interactive Ink TUI', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { frontend: ['react'], core: ['tdd'] },
+        activeProvenance: {},
+        sets: { frontend: ['poteto/react'], core: ['mattpocock/skills/tdd'] },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md':
         '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
@@ -359,9 +373,9 @@ describe('Interactive Ink TUI', () => {
         '---\nname: missing-skill\ndescription: Missing skill frontmatter\n---\n',
       '/repo/.agents/skills/unexplained-ns/SKILL.md': '---\nname: unexplained-ns\n---\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured design interview.',
             whenToUse: ['Before writing a spec when design choices are open.'],
             howItWorks: ['Asks one question per branch.'],
@@ -374,7 +388,7 @@ describe('Interactive Ink TUI', () => {
             contentHash: grillHash,
             updatedAt: '2026-12-27T00:00:00Z',
           },
-          'stale-skill': {
+          'mattpocock/skills/stale-skill': {
             summary: 'Older summary text.',
             docsRead: [],
             docsWritten: [],
@@ -447,5 +461,72 @@ describe('Interactive Ink TUI', () => {
     expect(staleDetailFrame).toContain('Stale explanation');
     expect(scopeDetailFrame).toContain('Select an individual skill');
     expect(closedFrame).not.toContain('Select an individual skill');
+  });
+
+  it('Given cross-namespace conflicted skills and same-namespace duplicates in the TUI, when pressing Space on a disabled rival and pressing x on a namespace group, then swap and bulk resolve update disk cleanly', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nMatt TDD\n',
+      '/repo/.agents/skills-disabled/backnotprop/pstack/tdd/SKILL.md':
+        '---\nname: tdd\n---\nPstack TDD\n',
+    });
+    fs.setFileSync('/repo/.agents/skills/dup/SKILL.md', '---\nname: dup\n---\nOlder dup\n', 1_000);
+    fs.setFileSync(
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md',
+      '---\nname: dup\n---\nNewer dup\n',
+      5_000,
+    );
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const instance = render(<App service={service} />);
+    await flushUi();
+
+    // Row 0 = backnotprop/pstack, Row 1 = disabled tdd under backnotprop/pstack
+    instance.stdin.write('j'); // select backnotprop/pstack/tdd
+    await flushUi();
+    instance.stdin.write(' '); // auto-swap!
+    await flushUi();
+    const afterSwapFrame = instance.lastFrame() ?? '';
+
+    // Row 2 = mattpocock/skills group -> press x then n (keep newer)
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write('x');
+    await flushUi();
+    const resolvePromptFrame = instance.lastFrame() ?? '';
+    instance.stdin.write('n');
+    await flushUi();
+    const afterResolveFrame = instance.lastFrame() ?? '';
+
+    // Assert
+    expect(afterSwapFrame).toContain(
+      'Enabled backnotprop/pstack/tdd (disabled mattpocock/skills/tdd).',
+    );
+    expect(await fs.readFile('/repo/.agents/skills/tdd/SKILL.md')).toContain('Pstack TDD');
+    expect(resolvePromptFrame).toContain('[n] Keep newer');
+    expect(afterResolveFrame).toContain('Resolved 1 conflict(s) in "mattpocock/skills"');
+    expect(await fs.exists('/repo/.agents/skills/dup')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md')).toBe(
+      true,
+    );
+
+    // Also test cancelling resolve on a conflicted skill and pressing x on a non-conflicted row
+    instance.stdin.write('k'); // back to backnotprop/pstack/tdd (cross-namespace conflict)
+    await flushUi();
+    instance.stdin.write('x');
+    await flushUi();
+    instance.stdin.write('\x1b'); // cancel via Esc
+    await flushUi();
+    instance.stdin.write('x');
+    await flushUi();
+    instance.stdin.write('o'); // keep older on single conflicted skill
+    await flushUi();
+
+    instance.unmount();
   });
 });

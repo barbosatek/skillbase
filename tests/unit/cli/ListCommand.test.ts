@@ -25,9 +25,9 @@ describe('CLI list command', () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
-      '/repo/.agents/skills-disabled/old/SKILL.md': '---\nname: old\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/old/SKILL.md': '---\nname: old\n---\n',
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/dup/SKILL.md': '---\nname: dup\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const captured = createCapturedIo();
@@ -40,7 +40,8 @@ describe('CLI list command', () => {
     expect(captured.getStderr()).toBe('');
     expect(captured.getStdout()).toContain('[enabled] unassigned/tdd (workspace)');
     expect(captured.getStdout()).toContain('[disabled] unassigned/old (workspace)');
-    expect(captured.getStdout()).toContain('[CONFLICT] unassigned/dup (workspace)');
+    expect(captured.getStdout()).toContain('[enabled | CONFLICT] unassigned/dup (workspace)');
+    expect(captured.getStdout()).toContain('[disabled | CONFLICT] unassigned/dup (workspace)');
   });
 
   it('Given discovered skills, when `ls --json --scope global` runs, then it outputs valid JSON filtered to global scope', async () => {

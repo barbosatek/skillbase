@@ -9,6 +9,7 @@ export interface FileStat {
   readonly isDirectory: boolean;
   readonly isFile: boolean;
   readonly isSymbolicLink: boolean;
+  readonly mtimeMs?: number;
 }
 
 export interface FileSystem {

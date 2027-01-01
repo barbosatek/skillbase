@@ -23,9 +23,12 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
   }
 
   const { skill } = row;
-  const icon = skill.status === 'enabled' ? '●' : skill.status === 'disabled' ? '○' : '▲';
-  const iconColor =
-    skill.status === 'enabled' ? 'green' : skill.status === 'disabled' ? 'gray' : 'yellow';
+  const icon = skill.physicalState === 'active' ? '●' : '○';
+  const iconColor = skill.isConflicted
+    ? 'yellow'
+    : skill.physicalState === 'active'
+      ? 'green'
+      : 'gray';
 
   const badges: string[] = [skill.scopeLabel];
   if (skill.invocationMode !== 'both') {
@@ -40,14 +43,20 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
   if (skill.explanationStatus === 'stale') {
     badges.push('stale');
   }
-  if (skill.status === 'conflict') {
+  if (skill.isConflicted) {
+    if (skill.conflictKind === 'same-namespace' && skill.modifiedAtMs > 0) {
+      badges.push(`dup ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)}`);
+    }
     badges.push('CONFLICT');
   }
 
   return (
     <Box paddingX={1}>
-      <Text color={isSelected ? 'cyan' : undefined}>{cursor}   </Text>
-      <Text color={iconColor}>{icon} </Text>
+      <Text color={isSelected ? 'cyan' : undefined}>{cursor} </Text>
+      <Text color={iconColor}>
+        {icon}
+        {skill.isConflicted ? '▲ ' : ' '}
+      </Text>
       <Text bold={isSelected} color={isSelected ? 'cyan' : 'white'}>
         {skill.name}
       </Text>

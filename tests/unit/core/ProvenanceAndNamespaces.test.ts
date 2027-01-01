@@ -10,8 +10,12 @@ import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
 describe('ProvenanceResolver', () => {
   it('normalizeNamespace_WithGitHubUrlsAndSlugs_NormalizesCleanly', () => {
     // Arrange & Act & Assert
-    expect(normalizeNamespace('https://github.com/mattpocock/skills.git')).toBe('mattpocock/skills');
-    expect(normalizeNamespace('https://github.com/poteto/agent-skills')).toBe('poteto/agent-skills');
+    expect(normalizeNamespace('https://github.com/mattpocock/skills.git')).toBe(
+      'mattpocock/skills',
+    );
+    expect(normalizeNamespace('https://github.com/poteto/agent-skills')).toBe(
+      'poteto/agent-skills',
+    );
     expect(normalizeNamespace('  mattpocock/skills  ')).toBe('mattpocock/skills');
     expect(normalizeNamespace('/poteto/')).toBe('poteto');
     expect(normalizeNamespace('   ')).toBeNull();
@@ -35,8 +39,9 @@ describe('ProvenanceResolver', () => {
       b: { source: 'mattpocock/skills' },
     };
     const manifest = {
-      schemaVersion: 1 as const,
+      schemaVersion: 2 as const,
       namespaces: { a: 'custom-owner' },
+      activeProvenance: {},
       sets: {},
     };
     const frontmatter = {
@@ -100,8 +105,9 @@ describe('SkillBaseService provenance and manual namespaces', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: { 'grill-me': 'team/custom' },
+        activeProvenance: {},
         sets: {},
       }),
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',

@@ -58,9 +58,9 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
     await fs.writeFile(
       storePath,
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'unassigned/grill-me': {
             summary: 'Runs a structured interview.',
             docsRead: [
               { path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' },
@@ -74,7 +74,7 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
             contentHash: computeSkillContentHash(grillMd, openAiYaml),
             updatedAt: '2026-12-27T00:00:00Z',
           },
-          'alpha-skill': {
+          'unassigned/alpha-skill': {
             summary: 'Alpha helper.',
             docsRead: [],
             docsWritten: [],
@@ -108,8 +108,8 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
     expect(installRes.action).toBe('installed');
     expect(companionExists).toBe(true);
     expect(validateRes.ok && validateRes.value[0]?.valid).toBe(true);
-    expect(formattedDiskText.indexOf('"alpha-skill"')).toBeLessThan(
-      formattedDiskText.indexOf('"grill-me"'),
+    expect(formattedDiskText.indexOf('"unassigned/alpha-skill"')).toBeLessThan(
+      formattedDiskText.indexOf('"unassigned/grill-me"'),
     );
     expect(formattedDiskText.indexOf('"AGENTS.md"')).toBeLessThan(
       formattedDiskText.indexOf('"GLOSSARY.md"'),
@@ -129,7 +129,7 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
       const grill = discoveredStale.value.find((s) => s.name === 'grill-me');
       expect(grill?.explanationStatus).toBe('stale');
     }
-    expect(Object.keys(storeAfterDelete.skills)).toEqual(['alpha-skill']);
+    expect(Object.keys(storeAfterDelete.skills)).toEqual(['unassigned/alpha-skill']);
   });
 
   it('Given a disabled skillbase-setup copy on disk, when installAllCompanionSkills runs, then skillbase-setup updates in place without creating an active conflict copy', async () => {
@@ -138,7 +138,13 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
 
-    const disabledSetupDir = path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-setup');
+    const disabledSetupDir = path.join(
+      homeDir,
+      '.agents',
+      'skills-disabled',
+      'unassigned',
+      'skillbase-setup',
+    );
     await fs.mkdir(disabledSetupDir, { recursive: true });
     await fs.writeFile(
       path.join(disabledSetupDir, 'SKILL.md'),
@@ -198,13 +204,22 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
     await fs.writeFile(path.join(repoB, 'docs', 'adr', '0001-init.md'), '# ADR 1\n');
 
     await fs.writeFile(path.join(externalDir, 'secret.md'), '# External\n');
-    await fs.symlink(path.join(externalDir, 'secret.md'), path.join(repoA, 'docs', 'adr', 'linked.md'));
+    await fs.symlink(
+      path.join(externalDir, 'secret.md'),
+      path.join(repoA, 'docs', 'adr', 'linked.md'),
+    );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoA });
 
     // Act
     const presence = await service.resolveWorkspaceDocPresence(
-      ['GLOSSARY.md', 'docs/adr/*.md', 'docs/**/*.md', 'MISSING.md', '.agents/skills/demo/SKILL.md'],
+      [
+        'GLOSSARY.md',
+        'docs/adr/*.md',
+        'docs/**/*.md',
+        'MISSING.md',
+        '.agents/skills/demo/SKILL.md',
+      ],
       { workspaceRoots: [repoA, repoB] },
     );
     const emptyPresence = await service.resolveWorkspaceDocPresence(['GLOSSARY.md'], {
@@ -220,11 +235,7 @@ describe('Explanations, Workspace Doc Presence, & Companion Skill integration (r
       },
       'docs/**/*.md': {
         exists: true,
-        matches: [
-          'docs/adr/0001-init.md',
-          'docs/adr/0010-ux.md',
-          'docs/specs/nested/plan.md',
-        ],
+        matches: ['docs/adr/0001-init.md', 'docs/adr/0010-ux.md', 'docs/specs/nested/plan.md'],
       },
       'MISSING.md': { exists: false, matches: [] },
       '.agents/skills/demo/SKILL.md': { exists: false, matches: [] },

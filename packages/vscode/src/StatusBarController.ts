@@ -9,9 +9,11 @@ export class StatusBarController implements Disposable {
   }
 
   update(skills: readonly Skill[]): void {
-    const enabledCount = skills.filter((s) => s.status === 'enabled').length;
-    const disabledCount = skills.filter((s) => s.status === 'disabled').length;
-    const conflictCount = skills.filter((s) => s.status === 'conflict').length;
+    const enabledCount = skills.filter((s) => s.physicalState === 'active').length;
+    const disabledCount = skills.filter((s) => s.physicalState === 'disabled').length;
+    const conflictCount = new Set(
+      skills.filter((s) => s.isConflicted).map((s) => `${s.scopeId}\0${s.name}`),
+    ).size;
 
     if (conflictCount > 0) {
       this.item.setText(`$(warning) Skills: ${enabledCount} active (${conflictCount} conflict)`);
@@ -21,9 +23,7 @@ export class StatusBarController implements Disposable {
       this.item.setWarning(true);
     } else {
       this.item.setText(`$(extensions) Skills: ${enabledCount} active`);
-      this.item.setTooltip(
-        `SkillBase — ${enabledCount} enabled, ${disabledCount} disabled.`,
-      );
+      this.item.setTooltip(`SkillBase — ${enabledCount} enabled, ${disabledCount} disabled.`);
       this.item.setWarning(false);
     }
   }

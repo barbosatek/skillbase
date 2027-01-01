@@ -76,9 +76,9 @@ describe('CLI set, scope, and gitignore commands', () => {
 
     // Act
     const addScope = createCapturedIo();
-    expect(await runCli(['scope', 'add', 'team', '/team-skills'], { service, io: addScope.io })).toBe(
-      0,
-    );
+    expect(
+      await runCli(['scope', 'add', 'team', '/team-skills'], { service, io: addScope.io }),
+    ).toBe(0);
 
     const listScopes = createCapturedIo();
     expect(await runCli(['scope', 'list'], { service, io: listScopes.io })).toBe(0);
@@ -134,7 +134,7 @@ describe('CLI set, scope, and gitignore commands', () => {
     const fs = new InMemoryFileSystem({
       '/repo/.agents/skills/a/SKILL.md': '---\nname: a\n---\n',
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/dup/SKILL.md': '---\nname: dup\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
 

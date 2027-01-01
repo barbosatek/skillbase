@@ -1,6 +1,6 @@
 # ADR-0002: In-Place Disable via Sibling Directory
 
-- **Status:** Accepted
+- **Status:** Amended by [ADR-0011](0011-namespaced-disabled-directory-and-switchable-conflicts.md)
 - **Date:** 2026-12-27
 
 ## Context
@@ -16,12 +16,14 @@ We will store the scope's **Manifest** alongside the skills directory (for examp
 ## Consequences
 
 ### Positive
+
 - Placing the disabled directory as a sibling prevents harnesses that recursively scan `<skills-dir>/**` from loading disabled `SKILL.md` files.
 - Keeping the active and disabled directories at the exact same directory depth preserves relative symlinks without rewriting link targets.
 - Never mutating or deleting skill files keeps external installers and Git diffs predictable.
 - Deterministic `skillbase.json` lets teams commit metadata while optionally ignoring `skills-disabled/` via `.gitignore` or `.git/info/exclude`.
 
 ### Negative / Trade-offs
+
 - Moving an active skill that another harness symlinks to can leave a dangling symlink in that other harness until an adapter for that harness manages it.
 - Reinstalling a disabled skill through an external tool creates a **Conflict** (present in both active and disabled folders) that the user must resolve.
 

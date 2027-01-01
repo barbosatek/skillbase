@@ -4,6 +4,8 @@ import { AgentSkillsAdapter } from '../adapters/AgentSkillsAdapter.js';
 import type { HarnessAdapter, LockfileEntry } from '../adapters/HarnessAdapter.js';
 import { HarnessAdapterRegistry } from '../adapters/HarnessAdapter.js';
 import type {
+  ActiveProvenanceEntry,
+  BatchConflictStrategy,
   CompanionSkillInstallResult,
   CompanionSkillStatus,
   ConflictResolution,
@@ -23,9 +25,14 @@ import type {
   NamespaceGuide,
   NamespaceGuideResult,
   NamespaceSkillGraph,
+  NamespaceSource,
+  ResolveBatchResult,
+  ResolveOutcome,
   Result,
   Scope,
   Skill,
+  SkillConflictKind,
+  SkillPhysicalState,
   SkillSetStatus,
   SkillSetSummary,
   SkillStatus,
@@ -38,8 +45,11 @@ import type {
 import {
   deriveInvocationMode,
   err,
+  formatQualifiedSkillId,
   matchesInvocationFilter,
   ok,
+  parseQualifiedSkillId,
+  UNASSIGNED_NAMESPACE,
 } from '../domain/types.js';
 import { SkillDeleter } from '../delete/SkillDeleter.js';
 import {
@@ -57,10 +67,7 @@ import { WorkspaceDocResolver } from '../explanations/WorkspaceDocResolver.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
-import {
-  computeNamespaceGraphHash,
-  SkillGraphStore,
-} from '../graphs/SkillGraphStore.js';
+import { computeNamespaceGraphHash, SkillGraphStore } from '../graphs/SkillGraphStore.js';
 import { ManifestStore } from '../manifest/ManifestStore.js';
 import {
   DEFAULT_SKILL_FRONTMATTER,
@@ -68,12 +75,13 @@ import {
   type SkillFrontmatter,
 } from '../provenance/FrontmatterParser.js';
 import {
+  disabledSkillPath,
   matchesNamespace,
   normalizeNamespace,
   resolveProvenance,
 } from '../provenance/ProvenanceResolver.js';
 import { annotateShadowedSkills, ScopeDiscoverer } from '../scopes/ScopeDiscoverer.js';
-import { SkillToggler } from '../toggle/SkillToggler.js';
+import { moveSkillEntry, pruneEmptyParentDirs, SkillToggler } from '../toggle/SkillToggler.js';
 
 export interface SkillBaseServiceOptions {
   readonly fs?: FileSystem;
@@ -85,12 +93,16 @@ export interface SkillBaseServiceOptions {
 
 export interface ScopeTargetOptions {
   readonly scopeFilter?: string;
+  readonly namespaceFilter?: string;
+  readonly physicalState?: SkillPhysicalState;
   readonly workspaceRoots?: readonly string[];
   readonly includeNested?: boolean;
 }
 
 export interface BatchToggleOptions extends ScopeTargetOptions {
   readonly invocationFilter?: InvocationFilter;
+  readonly conflictStrategy?: BatchConflictStrategy;
+  readonly conflictDecisions?: Readonly<Record<string, string | 'skip'>>;
 }
 
 export interface DeleteSkillOptions extends ScopeTargetOptions {
@@ -99,6 +111,22 @@ export interface DeleteSkillOptions extends ScopeTargetOptions {
 
 export interface BatchDeleteOptions extends BatchToggleOptions {
   readonly dryRun?: boolean;
+}
+
+export interface ResolveConflictOptions extends ScopeTargetOptions {
+  readonly dryRun?: boolean;
+}
+
+export interface ResolveNamespaceOptions extends ScopeTargetOptions {
+  readonly dryRun?: boolean;
+}
+
+interface ScannedPhysicalCopy {
+  readonly name: string;
+  readonly physicalState: SkillPhysicalState;
+  readonly physicalDir: string;
+  readonly isSymlink: boolean;
+  readonly disabledNamespace: string | null;
 }
 
 function computeSetStatus(
@@ -136,14 +164,15 @@ export class SkillBaseService {
   protected readonly scopeDiscoverer: ScopeDiscoverer;
   protected readonly gitIgnoreHelper: GitIgnoreHelper;
   protected readonly workspaceDocResolver: WorkspaceDocResolver;
+  private readonly deleteEntry?: DeleteEntryFn;
 
   constructor(options: SkillBaseServiceOptions = {}) {
     this.fs = options.fs ?? new NodeFileSystem();
     this.homeDir = path.resolve(options.homeDir ?? os.homedir());
     this.cwd = path.resolve(options.cwd ?? process.cwd());
     this.userConfigPath = path.join(this.homeDir, '.skillbase', 'config.json');
-    this.registry =
-      options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
+    this.registry = options.registry ?? new HarnessAdapterRegistry([new AgentSkillsAdapter()]);
+    this.deleteEntry = options.deleteEntry;
     this.manifestStore = new ManifestStore(this.fs);
     this.explanationStore = new ExplanationStore(this.fs);
     this.graphStore = new SkillGraphStore(this.fs);
@@ -161,7 +190,10 @@ export class SkillBaseService {
   }
 
   async listScopes(
-    options: Pick<DiscoverOptions, 'workspaceRoots' | 'scopeFilter' | 'includeNested' | 'signal'> = {},
+    options: Pick<
+      DiscoverOptions,
+      'workspaceRoots' | 'scopeFilter' | 'includeNested' | 'signal'
+    > = {},
   ): Promise<Result<readonly Scope[], DomainError>> {
     const configResult = await this.manifestStore.readUserConfig(this.userConfigPath);
     if (!configResult.ok) {
@@ -190,8 +222,9 @@ export class SkillBaseService {
     return ok(filtered);
   }
 
-  async discoverSkills(options: DiscoverOptions = {}): Promise<Result<readonly Skill[], DomainError>> {
-    // Discover across all scopes first so shadowing indicators remain accurate when scopeFilter is applied.
+  async discoverSkills(
+    options: DiscoverOptions = {},
+  ): Promise<Result<readonly Skill[], DomainError>> {
     const allScopesResult = await this.listScopes({
       workspaceRoots: options.workspaceRoots,
       includeNested: options.includeNested,
@@ -254,14 +287,24 @@ export class SkillBaseService {
       if (scopeCompare !== 0) {
         return scopeCompare;
       }
-      return a.name.localeCompare(b.name);
+      const nameCompare = a.name.localeCompare(b.name);
+      if (nameCompare !== 0) {
+        return nameCompare;
+      }
+      const nsCompare = (a.namespace ?? UNASSIGNED_NAMESPACE).localeCompare(
+        b.namespace ?? UNASSIGNED_NAMESPACE,
+      );
+      if (nsCompare !== 0) {
+        return nsCompare;
+      }
+      return a.physicalState === b.physicalState ? 0 : a.physicalState === 'active' ? -1 : 1;
     });
 
     return ok(filtered);
   }
 
   async setNamespace(
-    skillName: string,
+    skillIdentifier: string,
     namespace: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<Skill, DomainError>> {
@@ -273,90 +316,191 @@ export class SkillBaseService {
       });
     }
 
-    const located = await this.locateSkillAndScope(skillName, options);
+    const located = await this.locateSkillAndScope(skillIdentifier, options);
     if (!located.ok) {
       return located;
     }
 
-    const { scope } = located.value;
+    const { skill, scope } = located.value;
     const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
     if (!manifestResult.ok) {
       return manifestResult;
     }
 
+    const newQualifiedId = formatQualifiedSkillId(
+      normalizedNs === UNASSIGNED_NAMESPACE ? null : normalizedNs,
+      skill.name,
+    );
+
+    if (skill.physicalState === 'disabled') {
+      const targetDisabledPath = disabledSkillPath(
+        scope.disabledDir,
+        normalizedNs === UNASSIGNED_NAMESPACE ? null : normalizedNs,
+        skill.name,
+      );
+      if (path.resolve(targetDisabledPath) !== path.resolve(skill.disabledPath)) {
+        if (await this.fs.exists(targetDisabledPath)) {
+          return err({
+            code: 'SameNamespaceDuplicate',
+            message: `Cannot move disabled skill "${skill.qualifiedId}" to "${newQualifiedId}": target already exists.`,
+            details: { skillName: skill.name, targetPath: targetDisabledPath },
+          });
+        }
+        await moveSkillEntry(this.fs, skill.disabledPath, targetDisabledPath);
+        await pruneEmptyParentDirs(this.fs, skill.disabledPath, scope.disabledDir);
+      }
+
+      const updatedManifest = this.rewriteSetMemberId(
+        manifestResult.value,
+        skill.qualifiedId,
+        newQualifiedId,
+      );
+      if (updatedManifest !== manifestResult.value) {
+        await this.manifestStore.writeManifest(scope.manifestPath, updatedManifest);
+      }
+
+      const refreshed = await this.locateSkillAndScope(newQualifiedId, {
+        ...options,
+        scopeFilter: scope.id,
+        physicalState: 'disabled',
+      });
+      return refreshed.ok ? ok(refreshed.value.skill) : refreshed;
+    }
+
+    const nextSets = this.rewriteSetMemberId(
+      manifestResult.value,
+      skill.qualifiedId,
+      newQualifiedId,
+    ).sets;
     const updatedManifest: Manifest = {
       ...manifestResult.value,
       namespaces: {
         ...manifestResult.value.namespaces,
-        [skillName]: normalizedNs,
+        [skill.name]: normalizedNs,
       },
+      sets: nextSets,
     };
     await this.manifestStore.writeManifest(scope.manifestPath, updatedManifest);
 
-    const refreshed = await this.locateSkillAndScope(skillName, {
+    const refreshed = await this.locateSkillAndScope(newQualifiedId, {
       ...options,
       scopeFilter: scope.id,
+      physicalState: 'active',
     });
-    if (!refreshed.ok) {
-      return refreshed;
-    }
-    return ok(refreshed.value.skill);
+    return refreshed.ok ? ok(refreshed.value.skill) : refreshed;
   }
 
   async clearNamespace(
-    skillName: string,
+    skillIdentifier: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<Skill, DomainError>> {
-    const located = await this.locateSkillAndScope(skillName, options);
+    const located = await this.locateSkillAndScope(skillIdentifier, options);
     if (!located.ok) {
       return located;
     }
 
-    const { scope } = located.value;
+    const { skill, scope } = located.value;
     const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
     if (!manifestResult.ok) {
       return manifestResult;
     }
 
+    if (skill.physicalState === 'disabled') {
+      const targetDisabledPath = disabledSkillPath(scope.disabledDir, null, skill.name);
+      if (path.resolve(targetDisabledPath) !== path.resolve(skill.disabledPath)) {
+        if (await this.fs.exists(targetDisabledPath)) {
+          return err({
+            code: 'SameNamespaceDuplicate',
+            message: `Cannot clear namespace for disabled skill "${skill.qualifiedId}": unassigned copy already exists.`,
+          });
+        }
+        await moveSkillEntry(this.fs, skill.disabledPath, targetDisabledPath);
+        await pruneEmptyParentDirs(this.fs, skill.disabledPath, scope.disabledDir);
+      }
+      const refreshed = await this.locateSkillAndScope(formatQualifiedSkillId(null, skill.name), {
+        ...options,
+        scopeFilter: scope.id,
+        physicalState: 'disabled',
+      });
+      return refreshed.ok ? ok(refreshed.value.skill) : refreshed;
+    }
+
     const nextNamespaces = { ...manifestResult.value.namespaces };
-    delete nextNamespaces[skillName];
+    delete nextNamespaces[skill.name];
+    const nextActiveProv = { ...manifestResult.value.activeProvenance };
+    delete nextActiveProv[skill.name];
 
     const updatedManifest: Manifest = {
       ...manifestResult.value,
       namespaces: nextNamespaces,
+      activeProvenance: nextActiveProv,
     };
     await this.manifestStore.writeManifest(scope.manifestPath, updatedManifest);
 
-    const refreshed = await this.locateSkillAndScope(skillName, {
+    const refreshed = await this.locateSkillAndScope(skill.name, {
       ...options,
       scopeFilter: scope.id,
+      physicalState: 'active',
     });
-    if (!refreshed.ok) {
-      return refreshed;
-    }
-    return ok(refreshed.value.skill);
+    return refreshed.ok ? ok(refreshed.value.skill) : refreshed;
   }
 
   async enableSkill(
-    skillName: string,
+    skillIdentifier: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<ToggleOutcome, DomainError>> {
-    const located = await this.locateSkillAndScope(skillName, options);
+    const located = await this.locateSkillAndScope(skillIdentifier, options);
     if (!located.ok) {
       return located;
     }
-    return this.toggler.enableSkill(located.value.skill);
+
+    const { skill, scope } = located.value;
+    const scopeSkills = await this.discoverSkills({
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+      scopeFilter: scope.id,
+    });
+    const activeRival = scopeSkills.ok
+      ? scopeSkills.value.find(
+          (candidate) =>
+            candidate.name === skill.name &&
+            candidate.physicalState === 'active' &&
+            candidate.skillFilePath !== skill.skillFilePath,
+        )
+      : undefined;
+
+    const outcome = await this.toggler.enableSkill(skill, scope.disabledDir, activeRival);
+    if (!outcome.ok) {
+      return outcome;
+    }
+
+    if (outcome.value.action === 'enabled') {
+      await this.recordActiveProvenance(scope, skill.name, skill.namespace, skill.contentHash);
+    }
+
+    return outcome;
   }
 
   async disableSkill(
-    skillName: string,
+    skillIdentifier: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<ToggleOutcome, DomainError>> {
-    const located = await this.locateSkillAndScope(skillName, options);
+    const located = await this.locateSkillAndScope(skillIdentifier, options);
     if (!located.ok) {
       return located;
     }
-    return this.toggler.disableSkill(located.value.skill);
+
+    const { skill, scope } = located.value;
+    const outcome = await this.toggler.disableSkill(skill);
+    if (!outcome.ok) {
+      return outcome;
+    }
+
+    if (outcome.value.action === 'disabled') {
+      await this.clearActiveProvenance(scope, skill.name);
+    }
+
+    return outcome;
   }
 
   async enableNamespace(
@@ -374,28 +518,130 @@ export class SkillBaseService {
   }
 
   async resolveConflict(
-    skillName: string,
+    skillIdentifier: string,
     keep: ConflictResolution,
-    options: ScopeTargetOptions = {},
-  ): Promise<Result<Skill, DomainError>> {
-    const located = await this.locateSkillAndScope(skillName, options);
-    if (!located.ok) {
-      return located;
-    }
+    options: ResolveConflictOptions = {},
+  ): Promise<Result<ResolveOutcome, DomainError>> {
+    const parsed = parseQualifiedSkillId(skillIdentifier);
+    const bareName = parsed?.skillName ?? skillIdentifier;
 
-    const resolveResult = await this.toggler.resolveConflict(located.value.skill, keep);
-    if (!resolveResult.ok) {
-      return resolveResult;
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
     }
-
-    const refreshed = await this.locateSkillAndScope(skillName, {
-      ...options,
-      scopeFilter: located.value.scope.id,
+    const allSkillsResult = await this.discoverSkills({
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+      scopeFilter: options.scopeFilter,
     });
-    if (!refreshed.ok) {
-      return refreshed;
+    if (!allSkillsResult.ok) {
+      return allSkillsResult;
     }
-    return ok(refreshed.value.skill);
+
+    const copiesByScope = new Map<string, Skill[]>();
+    for (const skill of allSkillsResult.value) {
+      if (skill.name !== bareName) {
+        continue;
+      }
+      if (
+        options.namespaceFilter !== undefined &&
+        !matchesNamespace(skill.namespace, options.namespaceFilter)
+      ) {
+        continue;
+      }
+      const list = copiesByScope.get(skill.scopeId) ?? [];
+      list.push(skill);
+      copiesByScope.set(skill.scopeId, list);
+    }
+
+    const targetGroup = [...copiesByScope.entries()].find(([, copies]) => copies.length >= 2);
+    if (targetGroup === undefined) {
+      const anyFound = copiesByScope.size > 0;
+      return err({
+        code: anyFound ? 'InvalidArgument' : 'SkillNotFound',
+        message: anyFound
+          ? `Skill "${bareName}" is not in conflict.`
+          : `Skill "${bareName}" was not found.`,
+        details: { skillName: bareName },
+      });
+    }
+
+    const [scopeId, copies] = targetGroup;
+    const scope = scopesResult.value.find((s) => s.id === scopeId);
+    if (scope === undefined) {
+      return err({ code: 'ScopeNotFound', message: `Scope "${scopeId}" was not found.` });
+    }
+
+    return this.resolveCopyGroup(scope, copies, keep, options.dryRun ?? false);
+  }
+
+  async resolveNamespaceConflicts(
+    namespace: string,
+    keep: ConflictResolution,
+    options: ResolveNamespaceOptions = {},
+  ): Promise<Result<ResolveBatchResult, DomainError>> {
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    const skillsResult = await this.discoverSkills({
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+      scopeFilter: options.scopeFilter,
+      namespaceFilter: namespace,
+    });
+    if (!skillsResult.ok) {
+      return skillsResult;
+    }
+    if (skillsResult.value.length === 0) {
+      return err({
+        code: 'NamespaceNotFound',
+        message: `No skills found matching namespace "${namespace}".`,
+        details: { namespace },
+      });
+    }
+
+    const groups = new Map<string, { scope: Scope; copies: Skill[] }>();
+    const scopeMap = new Map(scopesResult.value.map((s) => [s.id, s]));
+    for (const skill of skillsResult.value) {
+      const scope = scopeMap.get(skill.scopeId);
+      if (scope === undefined) {
+        continue;
+      }
+      const key = `${skill.scopeId}\0${skill.name}`;
+      const entry = groups.get(key);
+      if (entry !== undefined) {
+        entry.copies.push(skill);
+      } else {
+        groups.set(key, { scope, copies: [skill] });
+      }
+    }
+
+    const resolved: ResolveOutcome[] = [];
+    const skipped: ResolveOutcome[] = [];
+    const warnings: string[] = [];
+    const dryRun = options.dryRun ?? false;
+
+    for (const { scope, copies } of groups.values()) {
+      if (copies.length < 2) {
+        continue;
+      }
+      const res = await this.resolveCopyGroup(scope, copies, keep, dryRun);
+      if (res.ok) {
+        if (res.value.action === 'resolved') {
+          resolved.push(res.value);
+        } else {
+          skipped.push(res.value);
+        }
+        if (res.value.reason !== undefined) {
+          warnings.push(res.value.reason);
+        }
+      } else {
+        warnings.push(res.error.message);
+      }
+    }
+
+    return ok({ dryRun, resolved, skipped, warnings });
   }
 
   async createSet(
@@ -417,7 +663,6 @@ export class SkillBaseService {
     if (!manifestResult.ok) {
       return manifestResult;
     }
-
     if (manifestResult.value.sets[trimmed] !== undefined) {
       return err({
         code: 'SetAlreadyExists',
@@ -449,11 +694,11 @@ export class SkillBaseService {
 
   async addToSet(
     setName: string,
-    skillNames: readonly string[],
+    skillIdentifiers: readonly string[],
     options: ScopeTargetOptions = {},
   ): Promise<Result<SkillSetSummary, DomainError>> {
     const trimmed = setName.trim();
-    if (skillNames.length === 0) {
+    if (skillIdentifiers.length === 0) {
       return err({ code: 'InvalidArgument', message: 'Provide at least one skill name.' });
     }
 
@@ -477,7 +722,28 @@ export class SkillBaseService {
       });
     }
 
-    const nextSkills = [...new Set([...existing, ...skillNames])].sort((a, b) =>
+    const scopeSkills = await this.discoverSkills({ ...options, scopeFilter: scope.id });
+    const resolvedIds: string[] = [];
+    for (const rawId of skillIdentifiers) {
+      if (parseQualifiedSkillId(rawId) !== null) {
+        resolvedIds.push(rawId.trim());
+        continue;
+      }
+      const matches = scopeSkills.ok
+        ? scopeSkills.value.filter((s) => s.name === rawId.trim())
+        : [];
+      const distinctIds = [...new Set(matches.map((m) => m.qualifiedId))];
+      if (distinctIds.length > 1) {
+        return err({
+          code: 'AmbiguousSkill',
+          message: `Skill "${rawId}" is ambiguous across namespaces (${distinctIds.join(', ')}). Pass <namespace>/<skill-name>.`,
+          details: { skillName: rawId },
+        });
+      }
+      resolvedIds.push(distinctIds[0] ?? formatQualifiedSkillId(null, rawId.trim()));
+    }
+
+    const nextSkills = [...new Set([...existing, ...resolvedIds])].sort((a, b) =>
       a.localeCompare(b),
     );
     const updatedManifest: Manifest = {
@@ -493,7 +759,9 @@ export class SkillBaseService {
     if (!summaries.ok) {
       return summaries;
     }
-    const found = summaries.value.find((item) => item.name === trimmed && item.scopeId === scope.id);
+    const found = summaries.value.find(
+      (item) => item.name === trimmed && item.scopeId === scope.id,
+    );
     if (found === undefined) {
       return err({ code: 'SetNotFound', message: `Skill set "${trimmed}" was not found.` });
     }
@@ -502,11 +770,11 @@ export class SkillBaseService {
 
   async removeFromSet(
     setName: string,
-    skillNames: readonly string[],
+    skillIdentifiers: readonly string[],
     options: ScopeTargetOptions = {},
   ): Promise<Result<SkillSetSummary, DomainError>> {
     const trimmed = setName.trim();
-    if (skillNames.length === 0) {
+    if (skillIdentifiers.length === 0) {
       return err({ code: 'InvalidArgument', message: 'Provide at least one skill name.' });
     }
 
@@ -530,8 +798,18 @@ export class SkillBaseService {
       });
     }
 
-    const toRemove = new Set(skillNames);
-    const nextSkills = existing.filter((skill) => !toRemove.has(skill));
+    const toRemove = new Set(skillIdentifiers);
+    const nextSkills = existing.filter((member) => {
+      if (toRemove.has(member)) {
+        return false;
+      }
+      const parsed = parseQualifiedSkillId(member);
+      if (parsed !== null && toRemove.has(parsed.skillName)) {
+        return false;
+      }
+      return true;
+    });
+
     const updatedManifest: Manifest = {
       ...manifestResult.value,
       sets: {
@@ -545,7 +823,9 @@ export class SkillBaseService {
     if (!summaries.ok) {
       return summaries;
     }
-    const found = summaries.value.find((item) => item.name === trimmed && item.scopeId === scope.id);
+    const found = summaries.value.find(
+      (item) => item.name === trimmed && item.scopeId === scope.id,
+    );
     if (found === undefined) {
       return err({ code: 'SetNotFound', message: `Skill set "${trimmed}" was not found.` });
     }
@@ -606,11 +886,7 @@ export class SkillBaseService {
         return manifestResult;
       }
 
-      const scopeSkills = new Map(
-        skillsResult.value
-          .filter((skill) => skill.scopeId === scope.id)
-          .map((skill) => [skill.name, skill]),
-      );
+      const scopeSkills = skillsResult.value.filter((skill) => skill.scopeId === scope.id);
 
       for (const setName of Object.keys(manifestResult.value.sets).sort((a, b) =>
         a.localeCompare(b),
@@ -621,20 +897,23 @@ export class SkillBaseService {
         let conflictCount = 0;
 
         for (const member of members) {
-          const skill = scopeSkills.get(member);
-          if (skill === undefined) {
+          const matched = scopeSkills.filter((skill) => skill.qualifiedId === member);
+          if (matched.length === 0) {
             continue;
           }
-          if (skill.status === 'enabled') {
-            enabledCount += 1;
-          } else if (skill.status === 'disabled') {
-            disabledCount += 1;
-          } else {
-            conflictCount += 1;
+          for (const skill of matched) {
+            if (skill.physicalState === 'active') {
+              enabledCount += 1;
+            } else {
+              disabledCount += 1;
+            }
+            if (skill.isConflicted) {
+              conflictCount += 1;
+            }
           }
         }
 
-        const presentTotal = enabledCount + disabledCount + conflictCount;
+        const presentTotal = enabledCount + disabledCount;
         summaries.push({
           name: setName,
           scopeId: scope.id,
@@ -666,10 +945,10 @@ export class SkillBaseService {
   }
 
   async deleteSkill(
-    skillName: string,
+    skillIdentifier: string,
     options: DeleteSkillOptions = {},
   ): Promise<Result<DeleteBatchResult, DomainError>> {
-    const located = await this.locateSkillAndScope(skillName, options);
+    const located = await this.locateSkillAndScope(skillIdentifier, options);
     if (!located.ok) {
       return located;
     }
@@ -934,15 +1213,19 @@ export class SkillBaseService {
   ): Promise<CompanionSkillStatus> {
     const def = this.resolveBundledCompanionSkill(skillName);
     const activePath = path.join(this.homeDir, '.agents', 'skills', def.name, 'SKILL.md');
-    const disabledPath = path.join(
-      this.homeDir,
-      '.agents',
-      'skills-disabled',
-      def.name,
-      'SKILL.md',
-    );
+    const disabledRoot = path.join(this.homeDir, '.agents', 'skills-disabled');
+    const defaultDisabledPath = path.join(disabledRoot, UNASSIGNED_NAMESPACE, def.name, 'SKILL.md');
     const activeExists = await this.fs.exists(activePath);
-    const disabledExists = !activeExists && (await this.fs.exists(disabledPath));
+    let disabledPath = defaultDisabledPath;
+    let disabledExists = !activeExists && (await this.fs.exists(defaultDisabledPath));
+    if (!activeExists && !disabledExists && (await this.fs.exists(disabledRoot))) {
+      const scanned = await this.scanDisabledSkillDirectory(disabledRoot, 'SKILL.md');
+      const match = scanned.find((entry) => entry.name === def.name);
+      if (match !== undefined) {
+        disabledPath = path.join(match.physicalDir, 'SKILL.md');
+        disabledExists = true;
+      }
+    }
     const installPath = disabledExists ? disabledPath : activePath;
 
     if (!activeExists && !disabledExists) {
@@ -1042,6 +1325,7 @@ export class SkillBaseService {
     const scopeMap = new Map(scopesResult.value.map((s) => [s.id, s]));
     const entries: ExplanationStatusEntry[] = skillsResult.value.map((skill) => ({
       skillName: skill.name,
+      qualifiedId: skill.qualifiedId,
       scopeId: skill.scopeId,
       scopeLabel: skill.scopeLabel,
       namespace: skill.namespace,
@@ -1055,10 +1339,10 @@ export class SkillBaseService {
   }
 
   async getSkillExplanation(
-    skillName: string,
+    skillIdentifier: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<Skill, DomainError>> {
-    const located = await this.locateSkillAndScope(skillName, options);
+    const located = await this.locateSkillAndScope(skillIdentifier, options);
     if (!located.ok) {
       return located;
     }
@@ -1192,7 +1476,13 @@ export class SkillBaseService {
       const key = `${scope.id}\0${skill.namespace}`;
       const existing = grouped.get(key);
       if (existing !== undefined) {
-        existing.skills.push(skill);
+        // Deduplicate same-namespace duplicates by skill name (prefer active copy)
+        const existingIdx = existing.skills.findIndex((s) => s.name === skill.name);
+        if (existingIdx === -1) {
+          existing.skills.push(skill);
+        } else if (skill.physicalState === 'active') {
+          existing.skills[existingIdx] = skill;
+        }
       } else {
         grouped.set(key, { scope, namespace: skill.namespace, skills: [skill] });
       }
@@ -1288,20 +1578,21 @@ export class SkillBaseService {
     }
 
     const hashScopeId = foundScope?.id ?? primaryScopeId;
-    const scopedSkills =
+    const scopedRaw =
       hashScopeId !== undefined
         ? skillsResult.value.filter((s) => s.scopeId === hashScopeId)
         : skillsResult.value;
-    const sourceHash = computeNamespaceGraphHash(
-      scopedSkills.length > 0 ? scopedSkills : skillsResult.value,
-    );
+    const dedupedByName = new Map<string, Skill>();
+    for (const skill of scopedRaw.length > 0 ? scopedRaw : skillsResult.value) {
+      const existing = dedupedByName.get(skill.name);
+      if (existing === undefined || skill.physicalState === 'active') {
+        dedupedByName.set(skill.name, skill);
+      }
+    }
+    const sourceHash = computeNamespaceGraphHash([...dedupedByName.values()]);
 
     const status: ExplanationStatus =
-      foundGraph === null
-        ? 'missing'
-        : foundGraph.sourceHash === sourceHash
-          ? 'fresh'
-          : 'stale';
+      foundGraph === null ? 'missing' : foundGraph.sourceHash === sourceHash ? 'fresh' : 'stale';
 
     return ok({
       namespace: canonicalNamespace,
@@ -1338,6 +1629,105 @@ export class SkillBaseService {
     return ok(results);
   }
 
+  private async resolveCopyGroup(
+    scope: Scope,
+    copies: readonly Skill[],
+    keep: ConflictResolution,
+    dryRun: boolean,
+  ): Promise<Result<ResolveOutcome, DomainError>> {
+    const skillName = copies[0]!.name;
+    let winner: Skill | undefined;
+    let tieWarning: string | undefined;
+
+    if (keep === 'active') {
+      winner = copies.find((c) => c.physicalState === 'active');
+    } else if (keep === 'disabled') {
+      const disabledCopies = copies.filter((c) => c.physicalState === 'disabled');
+      if (disabledCopies.length === 1) {
+        winner = disabledCopies[0];
+      } else if (disabledCopies.length > 1) {
+        return err({
+          code: 'AmbiguousSkill',
+          message: `Multiple disabled copies exist for "${skillName}" (${disabledCopies.map((c) => c.qualifiedId).join(', ')}). Specify --keep <namespace>, newer, or older.`,
+        });
+      }
+    } else if (keep === 'newer' || keep === 'older') {
+      const sorted = [...copies].sort((a, b) => {
+        const diff =
+          keep === 'newer' ? b.modifiedAtMs - a.modifiedAtMs : a.modifiedAtMs - b.modifiedAtMs;
+        if (diff !== 0) {
+          return diff;
+        }
+        return a.physicalState === 'active' ? -1 : 1;
+      });
+      if (sorted.length >= 2 && sorted[0]!.modifiedAtMs === sorted[1]!.modifiedAtMs) {
+        tieWarning = `Modified timestamps for "${skillName}" are equal; kept ${sorted[0]!.qualifiedId} (${sorted[0]!.physicalState}).`;
+      }
+      winner = sorted[0];
+    } else {
+      const normalizedTarget = normalizeNamespace(keep);
+      winner = copies.find(
+        (c) =>
+          c.qualifiedId === keep ||
+          (normalizedTarget !== null && matchesNamespace(c.namespace, normalizedTarget)),
+      );
+    }
+
+    if (winner === undefined) {
+      return err({
+        code: 'InvalidArgument',
+        message: `Could not match --keep "${keep}" against copies of "${skillName}" (${copies.map((c) => c.qualifiedId).join(', ')}).`,
+      });
+    }
+
+    const losers = copies.filter((c) => c.skillFilePath !== winner!.skillFilePath);
+    const removedPaths: string[] = [];
+
+    for (const loser of losers) {
+      const targetPath = loser.physicalState === 'active' ? loser.activePath : loser.disabledPath;
+      const stat = await this.fs.lstat(targetPath);
+      if (stat === null) {
+        continue;
+      }
+      removedPaths.push(targetPath);
+      if (!dryRun) {
+        if (this.deleteEntry !== undefined) {
+          await this.deleteEntry(targetPath, { isSymbolicLink: stat.isSymbolicLink });
+        } else if (stat.isSymbolicLink) {
+          await this.fs.rm(targetPath, { recursive: false, force: true });
+        } else {
+          await this.fs.rm(targetPath, { recursive: true, force: true });
+        }
+        if (loser.physicalState === 'disabled') {
+          await pruneEmptyParentDirs(this.fs, targetPath, scope.disabledDir);
+        } else {
+          await this.clearActiveProvenance(scope, loser.name);
+        }
+      }
+    }
+
+    if (!dryRun) {
+      const loserUniqueIds = new Set(
+        losers.map((l) => l.qualifiedId).filter((id) => id !== winner!.qualifiedId),
+      );
+      if (loserUniqueIds.size > 0) {
+        await this.explanationStore.pruneSkills(scope.explanationsPath, loserUniqueIds, []);
+      }
+    }
+
+    const keptPath = winner.physicalState === 'active' ? winner.activePath : winner.disabledPath;
+    return ok({
+      skillName,
+      scopeId: scope.id,
+      scopeLabel: scope.label,
+      keptQualifiedId: winner.qualifiedId,
+      keptPath,
+      removedPaths,
+      action: removedPaths.length > 0 ? 'resolved' : 'skipped',
+      ...(tieWarning !== undefined ? { reason: tieWarning } : {}),
+    });
+  }
+
   private async toggleNamespace(
     namespace: string,
     mode: 'enable' | 'disable',
@@ -1368,8 +1758,8 @@ export class SkillBaseService {
             matchesInvocationFilter(skill, options.invocationFilter!),
           )
         : allInNamespace.value;
-    const batch = await this.toggler.toggleBatch(matching, mode);
-    return ok(batch);
+
+    return this.executeBatchToggle(matching, mode, options);
   }
 
   private async toggleSet(
@@ -1400,8 +1790,331 @@ export class SkillBaseService {
       return skillsResult;
     }
 
-    const batch = await this.toggler.toggleBatch(skillsResult.value, mode);
-    return ok(batch);
+    return this.executeBatchToggle(skillsResult.value, mode, options);
+  }
+
+  private async executeBatchToggle(
+    targets: readonly Skill[],
+    mode: 'enable' | 'disable',
+    options: BatchToggleOptions,
+  ): Promise<Result<ToggleBatchResult, DomainError>> {
+    const scopesResult = await this.listScopes(options);
+    if (!scopesResult.ok) {
+      return scopesResult;
+    }
+    const scopeMap = new Map(scopesResult.value.map((s) => [s.id, s]));
+
+    if (mode === 'disable') {
+      const succeeded: ToggleOutcome[] = [];
+      const skipped: ToggleOutcome[] = [];
+      const conflicts: ToggleOutcome[] = [];
+      const warnings: string[] = [];
+
+      const reportedSameNsConflict = new Set<string>();
+      for (const skill of targets) {
+        const scope = scopeMap.get(skill.scopeId);
+        if (scope === undefined) {
+          continue;
+        }
+        const dupKey = `${skill.scopeId}\0${skill.qualifiedId}`;
+        if (
+          skill.physicalState === 'disabled' &&
+          skill.conflictKind === 'same-namespace' &&
+          reportedSameNsConflict.has(dupKey)
+        ) {
+          continue;
+        }
+        const res = await this.toggler.disableSkill(skill);
+        if (res.ok) {
+          if (res.value.action === 'skipped') {
+            skipped.push(res.value);
+          } else {
+            await this.clearActiveProvenance(scope, skill.name);
+            succeeded.push(res.value);
+          }
+        } else if (
+          res.error.code === 'SkillConflict' ||
+          res.error.code === 'SameNamespaceDuplicate'
+        ) {
+          reportedSameNsConflict.add(dupKey);
+          conflicts.push({
+            skillName: skill.name,
+            qualifiedId: skill.qualifiedId,
+            scopeId: skill.scopeId,
+            action: 'conflict',
+            reason: res.error.message,
+          });
+          warnings.push(res.error.message);
+        } else {
+          skipped.push({
+            skillName: skill.name,
+            qualifiedId: skill.qualifiedId,
+            scopeId: skill.scopeId,
+            action: 'skipped',
+            reason: res.error.message,
+          });
+        }
+      }
+      return ok({ succeeded, skipped, conflicts, warnings });
+    }
+
+    // Batch enable with conflict strategy
+    const strategy: BatchConflictStrategy = options.conflictStrategy ?? 'prefer-target';
+    const decisions = options.conflictDecisions ?? {};
+    const allSkillsRes = await this.discoverSkills({
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+      scopeFilter: options.scopeFilter,
+    });
+    if (!allSkillsRes.ok) {
+      return allSkillsRes;
+    }
+
+    const targetsByScopeAndName = new Map<string, Skill[]>();
+    for (const target of targets) {
+      const key = `${target.scopeId}\0${target.name}`;
+      const list = targetsByScopeAndName.get(key) ?? [];
+      list.push(target);
+      targetsByScopeAndName.set(key, list);
+    }
+
+    const succeeded: ToggleOutcome[] = [];
+    const skipped: ToggleOutcome[] = [];
+    const conflicts: ToggleOutcome[] = [];
+    const warnings: string[] = [];
+
+    for (const [groupKey, groupTargets] of targetsByScopeAndName.entries()) {
+      const [scopeId, skillName] = groupKey.split('\0') as [string, string];
+      const scope = scopeMap.get(scopeId);
+      if (scope === undefined) {
+        continue;
+      }
+
+      const allCopiesForName = allSkillsRes.value.filter(
+        (s) => s.scopeId === scopeId && s.name === skillName,
+      );
+      const activeCopy = allCopiesForName.find((s) => s.physicalState === 'active');
+
+      // Case 1: per-skill-decisions explicitly provided (VS Code / TUI / interactive TTY CLI)
+      if (strategy === 'per-skill-decisions' && decisions[skillName] !== undefined) {
+        const chosen = decisions[skillName]!;
+        if (chosen === 'skip') {
+          skipped.push({
+            skillName,
+            qualifiedId: groupTargets[0]!.qualifiedId,
+            scopeId,
+            action: 'skipped',
+            reason: 'Skipped by user conflict choice',
+          });
+          continue;
+        }
+        const chosenCopy = allCopiesForName.find((s) => s.qualifiedId === chosen);
+        if (chosenCopy === undefined) {
+          skipped.push({
+            skillName,
+            qualifiedId: chosen,
+            scopeId,
+            action: 'skipped',
+            reason: `Chosen skill "${chosen}" not found.`,
+          });
+          continue;
+        }
+        const rival =
+          activeCopy !== undefined && activeCopy.skillFilePath !== chosenCopy.skillFilePath
+            ? activeCopy
+            : undefined;
+        const en = await this.toggler.enableSkill(chosenCopy, scope.disabledDir, rival);
+        if (en.ok) {
+          if (en.value.action === 'enabled') {
+            await this.recordActiveProvenance(
+              scope,
+              chosenCopy.name,
+              chosenCopy.namespace,
+              chosenCopy.contentHash,
+            );
+            succeeded.push(en.value);
+            if (en.value.swappedFrom !== undefined) {
+              warnings.push(
+                `Swapped ${skillName}: enabled ${chosenCopy.qualifiedId}, disabled ${en.value.swappedFrom}.`,
+              );
+            }
+          } else {
+            skipped.push(en.value);
+          }
+        } else {
+          conflicts.push({
+            skillName,
+            qualifiedId: chosenCopy.qualifiedId,
+            scopeId,
+            action: 'conflict',
+            reason: en.error.message,
+          });
+          warnings.push(en.error.message);
+        }
+        continue;
+      }
+
+      // Case 2a: Same-namespace duplicate inside this target group (active + disabled for same qualifiedId)
+      const uniqueTargetQualifiedIds = new Set(groupTargets.map((t) => t.qualifiedId));
+      const isSameNamespaceDuplicate =
+        uniqueTargetQualifiedIds.size === 1 &&
+        groupTargets.some((t) => t.conflictKind === 'same-namespace');
+      if (isSameNamespaceDuplicate) {
+        const sample = groupTargets[0]!;
+        const reason = `Same-namespace duplicate conflict for "${sample.qualifiedId}" in ${sample.scopeLabel}: exists in both active and disabled directories. Run "skillbase resolve ${sample.name} --keep newer|older|active|disabled".`;
+        conflicts.push({
+          skillName,
+          qualifiedId: sample.qualifiedId,
+          scopeId,
+          action: 'conflict',
+          reason,
+        });
+        warnings.push(reason);
+        continue;
+      }
+
+      // Case 2b: Intra-batch tie (e.g., Skill Set contains 2 different namespaces for same name)
+      // OR --skip-conflicts on any conflicted skill -> disable active copy so 0 remain active + warn!
+      const isIntraBatchTie = uniqueTargetQualifiedIds.size > 1;
+      const hasExternalConflict = allCopiesForName.length > 1;
+
+      if (isIntraBatchTie || (strategy === 'skip-conflicts' && hasExternalConflict)) {
+        const disabledPeers: string[] = [];
+        if (activeCopy !== undefined) {
+          const dis = await this.toggler.disableSkill(activeCopy);
+          if (dis.ok && dis.value.action === 'disabled') {
+            await this.clearActiveProvenance(scope, activeCopy.name);
+            disabledPeers.push(activeCopy.qualifiedId);
+          } else if (!dis.ok) {
+            warnings.push(dis.error.message);
+          }
+        }
+        const candidates = [...new Set(allCopiesForName.map((c) => c.qualifiedId))].sort();
+        const reason = isIntraBatchTie
+          ? `Ambiguous conflict for "${skillName}" in batch (${candidates.join(', ')}); disabled conflicting copies so you can choose explicitly.`
+          : `Skipped conflicted skill "${skillName}" (${candidates.join(', ')}); disabled active copy so you can choose explicitly.`;
+        conflicts.push({
+          skillName,
+          qualifiedId: groupTargets[0]!.qualifiedId,
+          scopeId,
+          action: 'conflict',
+          reason,
+          disabledPeers,
+        });
+        warnings.push(reason);
+        continue;
+      }
+
+      // Case 3: Single unambiguous target in this batch -> prefer-target (swap active rival if cross-namespace)
+      const target = groupTargets[0]!;
+      const rival =
+        activeCopy !== undefined && activeCopy.skillFilePath !== target.skillFilePath
+          ? activeCopy
+          : undefined;
+      const en = await this.toggler.enableSkill(target, scope.disabledDir, rival);
+      if (en.ok) {
+        if (en.value.action === 'enabled') {
+          await this.recordActiveProvenance(
+            scope,
+            target.name,
+            target.namespace,
+            target.contentHash,
+          );
+          succeeded.push(en.value);
+          if (en.value.swappedFrom !== undefined) {
+            warnings.push(
+              `Swapped ${skillName}: enabled ${target.qualifiedId}, disabled ${en.value.swappedFrom}.`,
+            );
+          }
+        } else {
+          skipped.push(en.value);
+        }
+      } else if (en.error.code === 'SkillConflict' || en.error.code === 'SameNamespaceDuplicate') {
+        conflicts.push({
+          skillName: target.name,
+          qualifiedId: target.qualifiedId,
+          scopeId: target.scopeId,
+          action: 'conflict',
+          reason: en.error.message,
+        });
+        warnings.push(en.error.message);
+      } else {
+        skipped.push({
+          skillName: target.name,
+          qualifiedId: target.qualifiedId,
+          scopeId: target.scopeId,
+          action: 'skipped',
+          reason: en.error.message,
+        });
+      }
+    }
+
+    return ok({ succeeded, skipped, conflicts, warnings });
+  }
+
+  private async recordActiveProvenance(
+    scope: Scope,
+    skillName: string,
+    namespace: string | null,
+    contentHash: string,
+  ): Promise<void> {
+    const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
+    if (!manifestResult.ok) {
+      return;
+    }
+    const entry: ActiveProvenanceEntry = {
+      namespace: namespace ?? UNASSIGNED_NAMESPACE,
+      contentHash,
+    };
+    const updated: Manifest = {
+      ...manifestResult.value,
+      activeProvenance: {
+        ...manifestResult.value.activeProvenance,
+        [skillName]: entry,
+      },
+    };
+    await this.manifestStore.writeManifest(scope.manifestPath, updated);
+  }
+
+  private async clearActiveProvenance(scope: Scope, skillName: string): Promise<void> {
+    if (!(await this.fs.exists(scope.manifestPath))) {
+      return;
+    }
+    const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
+    if (!manifestResult.ok) {
+      return;
+    }
+    if (manifestResult.value.activeProvenance[skillName] === undefined) {
+      return;
+    }
+    const nextActiveProv = { ...manifestResult.value.activeProvenance };
+    delete nextActiveProv[skillName];
+    await this.manifestStore.writeManifest(scope.manifestPath, {
+      ...manifestResult.value,
+      activeProvenance: nextActiveProv,
+    });
+  }
+
+  private rewriteSetMemberId(manifest: Manifest, oldId: string, newId: string): Manifest {
+    if (oldId === newId) {
+      return manifest;
+    }
+    let changed = false;
+    const nextSets: Record<string, string[]> = {};
+    for (const [setName, members] of Object.entries(manifest.sets)) {
+      if (members.includes(oldId)) {
+        changed = true;
+        nextSets[setName] = [...new Set(members.map((m) => (m === oldId ? newId : m)))].sort(
+          (a, b) => a.localeCompare(b),
+        );
+      } else {
+        nextSets[setName] = [...members];
+      }
+    }
+    if (!changed) {
+      return manifest;
+    }
+    return { ...manifest, sets: nextSets };
   }
 
   private async resolvePrimaryScope(
@@ -1424,7 +2137,7 @@ export class SkillBaseService {
   }
 
   protected async locateSkillAndScope(
-    skillName: string,
+    skillIdentifier: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<{ readonly skill: Skill; readonly scope: Scope }, DomainError>> {
     const scopesResult = await this.listScopes(options);
@@ -1439,20 +2152,78 @@ export class SkillBaseService {
       });
     }
 
-    const skillsResult = await this.discoverSkills(options);
+    const skillsResult = await this.discoverSkills({
+      workspaceRoots: options.workspaceRoots,
+      includeNested: options.includeNested,
+      scopeFilter: options.scopeFilter,
+    });
     if (!skillsResult.ok) {
       return skillsResult;
     }
 
-    const match = skillsResult.value.find((skill) => skill.name === skillName);
-    if (match === undefined) {
+    const parsed = parseQualifiedSkillId(skillIdentifier);
+    let matches = skillsResult.value.filter((skill) => {
+      if (parsed !== null) {
+        const expectedNs = parsed.namespace === UNASSIGNED_NAMESPACE ? null : parsed.namespace;
+        const nsMatches =
+          expectedNs === null
+            ? skill.namespace === null
+            : skill.namespace !== null &&
+              skill.namespace.toLowerCase() === expectedNs.toLowerCase();
+        return skill.name === parsed.skillName && nsMatches;
+      }
+      if (skill.name !== skillIdentifier) {
+        return false;
+      }
+      if (
+        options.namespaceFilter !== undefined &&
+        !matchesNamespace(skill.namespace, options.namespaceFilter)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (options.physicalState !== undefined) {
+      matches = matches.filter((skill) => skill.physicalState === options.physicalState);
+    }
+
+    if (matches.length === 0) {
       return err({
         code: 'SkillNotFound',
-        message: `Skill "${skillName}" was not found.`,
-        details: { skillName },
+        message: `Skill "${skillIdentifier}" was not found.`,
+        details: { skillName: skillIdentifier },
       });
     }
 
+    // Group by primary matched scope (preserving prior behavior where first scope wins if same skill exists across scopes)
+    const primaryScopeId = matches[0]!.scopeId;
+    const inPrimaryScope = matches.filter((m) => m.scopeId === primaryScopeId);
+    if (inPrimaryScope.length > 1) {
+      const uniqueQualifiedIds = new Set(inPrimaryScope.map((m) => m.qualifiedId));
+      if (uniqueQualifiedIds.size === 1) {
+        const sample = inPrimaryScope[0]!;
+        return err({
+          code: 'SameNamespaceDuplicate',
+          message: `Same-namespace duplicate conflict for "${sample.qualifiedId}" in ${sample.scopeLabel}: exists in both active and disabled directories. Run "skillbase resolve ${sample.name} --keep newer|older|active|disabled".`,
+          details: {
+            skillName: sample.name,
+            qualifiedId: sample.qualifiedId,
+            scopeId: sample.scopeId,
+          },
+        });
+      }
+      const optionsList = inPrimaryScope
+        .map((m) => `${m.qualifiedId} (${m.physicalState})`)
+        .join(', ');
+      return err({
+        code: 'AmbiguousSkill',
+        message: `Skill "${skillIdentifier}" matches multiple copies in ${inPrimaryScope[0]!.scopeLabel}: ${optionsList}. Specify <namespace>/<skill-name> or --namespace.`,
+        details: { skillName: skillIdentifier },
+      });
+    }
+
+    const match = inPrimaryScope[0]!;
     const scope = scopesResult.value.find((candidate) => candidate.id === match.scopeId);
     if (scope === undefined) {
       return err({
@@ -1514,35 +2285,35 @@ export class SkillBaseService {
     );
     const lockfileEntries = await this.readLockfiles(scope, adapter);
 
-    const activeEntries = await this.scanSkillDirectory(scope.activeDir, adapter.skillFileName);
-    const disabledEntries = await this.scanSkillDirectory(scope.disabledDir, adapter.skillFileName);
+    const activeCopies = await this.scanActiveSkillDirectory(
+      scope.activeDir,
+      adapter.skillFileName,
+    );
+    const disabledCopies = await this.scanDisabledSkillDirectory(
+      scope.disabledDir,
+      adapter.skillFileName,
+    );
+    const allCopies = [...activeCopies, ...disabledCopies];
 
-    const names = new Set([...activeEntries.keys(), ...disabledEntries.keys()]);
-    const skills: Skill[] = [];
+    interface RawSkillRecord {
+      readonly copy: ScannedPhysicalCopy;
+      readonly namespace: string | null;
+      readonly namespaceSource: NamespaceSource;
+      readonly qualifiedId: string;
+      readonly frontmatter: SkillFrontmatter;
+      readonly disableModelInvocation: boolean;
+      readonly contentHash: string;
+      readonly modifiedAtMs: number;
+      readonly skillFilePath: string;
+    }
 
-    for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
-      const activeEntry = activeEntries.get(name);
-      const disabledEntry = disabledEntries.get(name);
-
-      let status: SkillStatus;
-      if (activeEntry !== undefined && disabledEntry !== undefined) {
-        status = 'conflict';
-      } else if (activeEntry !== undefined) {
-        status = 'enabled';
-      } else {
-        status = 'disabled';
-      }
-
-      const primaryEntry = activeEntry ?? disabledEntry!;
-      const activePath = path.join(scope.activeDir, name);
-      const disabledPath = path.join(scope.disabledDir, name);
-      const skillFilePath = path.join(
-        status === 'disabled' ? disabledPath : activePath,
-        adapter.skillFileName,
-      );
-
+    const rawRecords: RawSkillRecord[] = [];
+    for (const copy of allCopies) {
+      const skillFilePath = path.join(copy.physicalDir, adapter.skillFileName);
       let skillMarkdown = '';
       let frontmatter: SkillFrontmatter = DEFAULT_SKILL_FRONTMATTER;
+      let modifiedAtMs = 0;
+
       if (await this.fs.exists(skillFilePath)) {
         try {
           skillMarkdown = await this.fs.readFile(skillFilePath);
@@ -1550,10 +2321,15 @@ export class SkillBaseService {
         } catch {
           // Keep empty frontmatter when file cannot be read.
         }
+        try {
+          const fileStat = await this.fs.stat(skillFilePath);
+          modifiedAtMs = fileStat?.mtimeMs ?? 0;
+        } catch {
+          modifiedAtMs = 0;
+        }
       }
 
-      const skillDir = status === 'disabled' ? disabledPath : activePath;
-      const openaiYamlPath = path.join(skillDir, 'agents', 'openai.yaml');
+      const openaiYamlPath = path.join(copy.physicalDir, 'agents', 'openai.yaml');
       let openaiYaml: string | null = null;
       let allowImplicitInvocation: boolean | null = null;
       if (await this.fs.exists(openaiYamlPath)) {
@@ -1568,46 +2344,119 @@ export class SkillBaseService {
       const disableModelInvocation =
         frontmatter.disableModelInvocation || allowImplicitInvocation === false;
       const contentHash = computeSkillContentHash(skillMarkdown, openaiYaml);
-      const explanation = explanationsDoc.skills[name] ?? null;
+
+      let namespace: string | null;
+      let namespaceSource: NamespaceSource;
+      if (copy.physicalState === 'disabled') {
+        namespace = copy.disabledNamespace;
+        namespaceSource = copy.disabledNamespace !== null ? 'directory' : 'unassigned';
+      } else {
+        const provenance = resolveProvenance({
+          skillName: copy.name,
+          manifest,
+          lockfileEntries,
+          frontmatter,
+          contentHash,
+        });
+        namespace = provenance.namespace;
+        namespaceSource = provenance.source;
+      }
+
+      const qualifiedId = formatQualifiedSkillId(namespace, copy.name);
+      rawRecords.push({
+        copy,
+        namespace,
+        namespaceSource,
+        qualifiedId,
+        frontmatter,
+        disableModelInvocation,
+        contentHash,
+        modifiedAtMs,
+        skillFilePath,
+      });
+    }
+
+    // Group by skill name within this scope to compute conflict metadata across all copies.
+    const byName = new Map<string, RawSkillRecord[]>();
+    for (const rec of rawRecords) {
+      const list = byName.get(rec.copy.name) ?? [];
+      list.push(rec);
+      byName.set(rec.copy.name, list);
+    }
+
+    const skills: Skill[] = [];
+    for (const rec of rawRecords) {
+      const group = byName.get(rec.copy.name) ?? [rec];
+      const peers = group.filter((other) => other !== rec);
+      const isConflicted = peers.length > 0;
+      const hasSameNamespacePeer = peers.some((other) => other.namespace === rec.namespace);
+      const conflictKind: SkillConflictKind | null = !isConflicted
+        ? null
+        : hasSameNamespacePeer
+          ? 'same-namespace'
+          : 'cross-namespace';
+      const conflictingPeerIds = peers
+        .map((other) =>
+          other.qualifiedId === rec.qualifiedId
+            ? `${other.qualifiedId} (${other.copy.physicalState})`
+            : other.qualifiedId,
+        )
+        .sort((a, b) => a.localeCompare(b));
+
+      const status: SkillStatus = isConflicted
+        ? 'conflict'
+        : rec.copy.physicalState === 'active'
+          ? 'enabled'
+          : 'disabled';
+
+      const activePath = path.join(scope.activeDir, rec.copy.name);
+      const disabledPath =
+        rec.copy.physicalState === 'disabled'
+          ? rec.copy.physicalDir
+          : disabledSkillPath(scope.disabledDir, rec.namespace, rec.copy.name);
+
+      const explanation = explanationsDoc.skills[rec.qualifiedId] ?? null;
       const explanationStatus: ExplanationStatus =
         explanation === null
           ? 'missing'
-          : explanation.contentHash === contentHash
+          : explanation.contentHash === rec.contentHash
             ? 'fresh'
             : 'stale';
 
-      const provenance = resolveProvenance({
-        skillName: name,
-        manifest,
-        lockfileEntries,
-        frontmatter,
-      });
-
       const memberSets = Object.entries(manifest.sets)
-        .filter(([, members]) => members.includes(name))
+        .filter(([, members]) => members.includes(rec.qualifiedId))
         .map(([setName]) => setName)
         .sort((a, b) => a.localeCompare(b));
 
       skills.push({
-        name,
-        description: frontmatter.description,
+        name: rec.copy.name,
+        qualifiedId: rec.qualifiedId,
+        description: rec.frontmatter.description,
         status,
+        physicalState: rec.copy.physicalState,
+        isConflicted,
+        conflictKind,
+        conflictingPeerIds,
+        modifiedAtMs: rec.modifiedAtMs,
         scopeId: scope.id,
         scopeKind: scope.kind,
         scopeLabel: scope.label,
         harnessId: scope.harnessId,
-        namespace: provenance.namespace,
-        namespaceSource: provenance.source,
-        userInvocable: frontmatter.userInvocable,
-        disableModelInvocation,
-        invocationMode: deriveInvocationMode(frontmatter.userInvocable, disableModelInvocation),
+        namespace: rec.namespace,
+        namespaceSource: rec.namespaceSource,
+        userInvocable: rec.frontmatter.userInvocable,
+        disableModelInvocation: rec.disableModelInvocation,
+        invocationMode: deriveInvocationMode(
+          rec.frontmatter.userInvocable,
+          rec.disableModelInvocation,
+        ),
         sets: memberSets,
         activePath,
         disabledPath,
-        skillFilePath,
-        isSymlink: primaryEntry.isSymlink,
+        skillFilePath: rec.skillFilePath,
+        isSymlink: rec.copy.isSymlink,
         shadowedBy: null,
-        contentHash,
+        contentHash: rec.contentHash,
         explanation,
         explanationStatus,
       });
@@ -1616,12 +2465,12 @@ export class SkillBaseService {
     return ok(skills);
   }
 
-  private async scanSkillDirectory(
+  private async scanActiveSkillDirectory(
     dirPath: string,
     skillFileName: string,
-  ): Promise<Map<string, { isSymlink: boolean }>> {
+  ): Promise<ScannedPhysicalCopy[]> {
     const entries = await this.fs.readdir(dirPath);
-    const found = new Map<string, { isSymlink: boolean }>();
+    const found: ScannedPhysicalCopy[] = [];
 
     for (const entry of entries) {
       if (entry.name.startsWith('.')) {
@@ -1636,9 +2485,74 @@ export class SkillBaseService {
       if (!(await this.fs.exists(skillFile))) {
         continue;
       }
-      found.set(entry.name, { isSymlink: entry.isSymbolicLink });
+      found.push({
+        name: entry.name,
+        physicalState: 'active',
+        physicalDir: entryPath,
+        isSymlink: entry.isSymbolicLink,
+        disabledNamespace: null,
+      });
     }
 
+    return found;
+  }
+
+  private async scanDisabledSkillDirectory(
+    disabledRootDir: string,
+    skillFileName: string,
+  ): Promise<ScannedPhysicalCopy[]> {
+    const found: ScannedPhysicalCopy[] = [];
+    const rootResolved = path.resolve(disabledRootDir);
+
+    const walk = async (currentDir: string, depth: number): Promise<void> => {
+      if (depth > 8) {
+        return;
+      }
+      const entries = await this.fs.readdir(currentDir);
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) {
+          continue;
+        }
+        const entryPath = path.join(currentDir, entry.name);
+        const lstat = await this.fs.lstat(entryPath);
+        if (lstat === null) {
+          continue;
+        }
+        const resolvedStat = await this.fs.stat(entryPath);
+        const isDirOrSymlink = lstat.isSymbolicLink || (resolvedStat?.isDirectory ?? false);
+        if (!isDirOrSymlink) {
+          continue;
+        }
+
+        const skillFile = path.join(entryPath, skillFileName);
+        if (await this.fs.exists(skillFile)) {
+          const relParent = path
+            .relative(rootResolved, currentDir)
+            .replace(/\\/g, '/')
+            .replace(/^\/+|\/+$/g, '');
+          // Require nested namespace segment (skills-disabled/<namespace>/<skill-name>).
+          if (relParent.length === 0) {
+            continue;
+          }
+          const disabledNamespace = relParent === UNASSIGNED_NAMESPACE ? null : relParent;
+          found.push({
+            name: entry.name,
+            physicalState: 'disabled',
+            physicalDir: entryPath,
+            isSymlink: entry.isSymbolicLink,
+            disabledNamespace,
+          });
+          // Do not recurse inside a skill directory's internal folders.
+          continue;
+        }
+
+        if (!lstat.isSymbolicLink && (resolvedStat?.isDirectory ?? false)) {
+          await walk(entryPath, depth + 1);
+        }
+      }
+    };
+
+    await walk(rootResolved, 0);
     return found;
   }
 }

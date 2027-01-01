@@ -104,9 +104,13 @@ describe('ManifestStore', () => {
   it('serializeManifest_UnsortedKeysAndDuplicateSkills_ProducesDeterministicSortedJson', () => {
     // Arrange
     const manifest = {
-      schemaVersion: 1 as const,
+      schemaVersion: 2 as const,
       namespaces: { zebra: 'poteto', alpha: 'mattpocock' },
-      sets: { work: ['z-skill', 'a-skill', 'a-skill'], frontend: ['react'] },
+      activeProvenance: {},
+      sets: {
+        work: ['poteto/z-skill', 'mattpocock/a-skill', 'mattpocock/a-skill'],
+        frontend: ['unassigned/react'],
+      },
     };
 
     // Act
@@ -116,9 +120,13 @@ describe('ManifestStore', () => {
     expect(serialized).toBe(
       `${JSON.stringify(
         {
-          schemaVersion: 1,
+          schemaVersion: 2,
           namespaces: { alpha: 'mattpocock', zebra: 'poteto' },
-          sets: { frontend: ['react'], work: ['a-skill', 'z-skill'] },
+          activeProvenance: {},
+          sets: {
+            frontend: ['unassigned/react'],
+            work: ['mattpocock/a-skill', 'poteto/z-skill'],
+          },
         },
         null,
         2,
@@ -137,7 +145,7 @@ describe('ManifestStore', () => {
     // Assert
     expect(result).toEqual({
       ok: true,
-      value: { schemaVersion: 1, namespaces: {}, sets: {} },
+      value: { schemaVersion: 2, namespaces: {}, activeProvenance: {}, sets: {} },
     });
   });
 
@@ -169,9 +177,10 @@ describe('ManifestStore', () => {
 
     // Act
     await store.writeManifest('/repo/.agents/skillbase.json', {
-      schemaVersion: 1,
+      schemaVersion: 2,
       namespaces: { tdd: 'mattpocock' },
-      sets: { core: ['tdd'] },
+      activeProvenance: { tdd: { namespace: 'mattpocock', contentHash: 'abc' } },
+      sets: { core: ['mattpocock/tdd'] },
     });
     const result = await store.readManifest('/repo/.agents/skillbase.json');
 
@@ -179,9 +188,10 @@ describe('ManifestStore', () => {
     expect(result).toEqual({
       ok: true,
       value: {
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: { tdd: 'mattpocock' },
-        sets: { core: ['tdd'] },
+        activeProvenance: { tdd: { namespace: 'mattpocock', contentHash: 'abc' } },
+        sets: { core: ['mattpocock/tdd'] },
       },
     });
   });
@@ -207,7 +217,10 @@ describe('ManifestStore', () => {
     const goodRes = await store.readUserConfig('/good.json');
     const serialized = serializeUserConfig({
       schemaVersion: 1,
-      customScopes: [{ name: 'b', path: '/b' }, { name: 'a', path: '/a' }],
+      customScopes: [
+        { name: 'b', path: '/b' },
+        { name: 'a', path: '/a' },
+      ],
     });
 
     // Assert
@@ -276,15 +289,20 @@ describe('SkillBaseService discovery', () => {
   it('Given active, disabled, conflicted, and symlinked skills across Workspace and Global scopes, when discoverSkills runs, then it reports accurate statuses and paths', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
-      '/home/dev/.agents/skills/global-skill/SKILL.md': '---\nname: global-skill\ndescription: Global helper\n---\n',
+      '/home/dev/.agents/skills/global-skill/SKILL.md':
+        '---\nname: global-skill\ndescription: Global helper\n---\n',
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\ndescription: TDD workflow\n---\n',
-      '/repo/.agents/skills-disabled/old-skill/SKILL.md': '---\nname: old-skill\ndescription: Disabled skill\n---\n',
-      '/repo/.agents/skills/dup-skill/SKILL.md': '---\nname: dup-skill\ndescription: Active copy\n---\n',
-      '/repo/.agents/skills-disabled/dup-skill/SKILL.md': '---\nname: dup-skill\ndescription: Disabled copy\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/old-skill/SKILL.md':
+        '---\nname: old-skill\ndescription: Disabled skill\n---\n',
+      '/repo/.agents/skills/dup-skill/SKILL.md':
+        '---\nname: dup-skill\ndescription: Active copy\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/dup-skill/SKILL.md':
+        '---\nname: dup-skill\ndescription: Disabled copy\n---\n',
       '/repo/.agents/skills/.hidden/SKILL.md': '---\nname: hidden\n---\n',
       '/repo/.agents/skills/not-a-skill/README.md': '# Missing SKILL.md',
       '/repo/.agents/skills/plain-file.txt': 'ignored',
-      '/repo/shared/linked-target/SKILL.md': '---\nname: linked-skill\ndescription: Linked via relative symlink\n---\n',
+      '/repo/shared/linked-target/SKILL.md':
+        '---\nname: linked-skill\ndescription: Linked via relative symlink\n---\n',
     });
     fs.setSymlinkSync('../../shared/linked-target', '/repo/.agents/skills/linked-skill');
 
@@ -303,16 +321,21 @@ describe('SkillBaseService discovery', () => {
       return;
     }
 
-    const byKey = new Map(result.value.map((s) => [`${s.scopeKind}:${s.name}`, s]));
-    expect(byKey.size).toBe(5);
+    const byKey = new Map(
+      result.value.map((s) => [`${s.scopeKind}:${s.name}:${s.physicalState}`, s]),
+    );
+    expect(byKey.size).toBe(6);
 
-    expect(byKey.get('global:global-skill')?.status).toBe('enabled');
-    expect(byKey.get('global:global-skill')?.description).toBe('Global helper');
-    expect(byKey.get('workspace:tdd')?.status).toBe('enabled');
-    expect(byKey.get('workspace:old-skill')?.status).toBe('disabled');
-    expect(byKey.get('workspace:dup-skill')?.status).toBe('conflict');
-    expect(byKey.get('workspace:linked-skill')?.isSymlink).toBe(true);
-    expect(byKey.get('workspace:linked-skill')?.description).toBe('Linked via relative symlink');
+    expect(byKey.get('global:global-skill:active')?.status).toBe('enabled');
+    expect(byKey.get('global:global-skill:active')?.description).toBe('Global helper');
+    expect(byKey.get('workspace:tdd:active')?.status).toBe('enabled');
+    expect(byKey.get('workspace:old-skill:disabled')?.status).toBe('disabled');
+    expect(byKey.get('workspace:dup-skill:active')?.status).toBe('conflict');
+    expect(byKey.get('workspace:dup-skill:disabled')?.status).toBe('conflict');
+    expect(byKey.get('workspace:linked-skill:active')?.isSymlink).toBe(true);
+    expect(byKey.get('workspace:linked-skill:active')?.description).toBe(
+      'Linked via relative symlink',
+    );
   });
 
   it('Given scopeFilter is global, when discoverSkills runs, then only global skills are returned', async () => {

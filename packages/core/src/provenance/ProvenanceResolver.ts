@@ -1,10 +1,21 @@
+import path from 'node:path';
 import type { LockfileEntry } from '../adapters/HarnessAdapter.js';
-import type { Manifest, NamespaceSource } from '../domain/types.js';
+import { UNASSIGNED_NAMESPACE, type Manifest, type NamespaceSource } from '../domain/types.js';
 import type { SkillFrontmatter } from './FrontmatterParser.js';
 
 export interface ResolvedProvenance {
   readonly namespace: string | null;
   readonly source: NamespaceSource;
+}
+
+export function disabledSkillPath(
+  disabledDir: string,
+  namespace: string | null,
+  skillName: string,
+): string {
+  const ns =
+    namespace !== null && namespace.trim().length > 0 ? namespace.trim() : UNASSIGNED_NAMESPACE;
+  return path.join(disabledDir, ...ns.split('/'), skillName);
 }
 
 export function normalizeNamespace(raw: string): string | null {
@@ -41,12 +52,28 @@ export function resolveProvenance(params: {
   readonly manifest: Manifest;
   readonly lockfileEntries: Readonly<Record<string, LockfileEntry>>;
   readonly frontmatter: SkillFrontmatter;
+  readonly contentHash?: string;
 }): ResolvedProvenance {
   const manifestOverride = params.manifest.namespaces[params.skillName];
   if (manifestOverride !== undefined) {
     const normalized = normalizeNamespace(manifestOverride);
     if (normalized !== null) {
       return { namespace: normalized, source: 'manifest' };
+    }
+  }
+
+  const activeProv = params.manifest.activeProvenance?.[params.skillName];
+  if (
+    activeProv !== undefined &&
+    params.contentHash !== undefined &&
+    activeProv.contentHash === params.contentHash
+  ) {
+    if (activeProv.namespace === UNASSIGNED_NAMESPACE) {
+      return { namespace: null, source: 'active-provenance' };
+    }
+    const normalized = normalizeNamespace(activeProv.namespace);
+    if (normalized !== null) {
+      return { namespace: normalized, source: 'active-provenance' };
     }
   }
 

@@ -1,12 +1,20 @@
 import path from 'node:path';
-import type { CustomScopeConfig, DomainError, Manifest, Result, UserConfig } from '../domain/types.js';
+import type {
+  ActiveProvenanceEntry,
+  CustomScopeConfig,
+  DomainError,
+  Manifest,
+  Result,
+  UserConfig,
+} from '../domain/types.js';
 import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
 export function createEmptyManifest(): Manifest {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     namespaces: {},
+    activeProvenance: {},
     sets: {},
   };
 }
@@ -31,6 +39,18 @@ export function serializeManifest(manifest: Manifest): string {
     }
   }
 
+  const sortedActiveProvenance: Record<string, ActiveProvenanceEntry> = {};
+  const rawActiveProvenance = manifest.activeProvenance ?? {};
+  for (const key of Object.keys(rawActiveProvenance).sort((a, b) => a.localeCompare(b))) {
+    const val = rawActiveProvenance[key];
+    if (val !== undefined && val.namespace.trim().length > 0 && val.contentHash.trim().length > 0) {
+      sortedActiveProvenance[key] = {
+        namespace: val.namespace.trim(),
+        contentHash: val.contentHash.trim(),
+      };
+    }
+  }
+
   const sortedSets: Record<string, string[]> = {};
   for (const setName of Object.keys(manifest.sets).sort((a, b) => a.localeCompare(b))) {
     const rawSkills = manifest.sets[setName] ?? [];
@@ -38,8 +58,9 @@ export function serializeManifest(manifest: Manifest): string {
   }
 
   const normalized: Manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     namespaces: sortedNamespaces,
+    activeProvenance: sortedActiveProvenance,
     sets: sortedSets,
   };
 
@@ -116,6 +137,36 @@ export class ManifestStore {
       }
     }
 
+    const activeProvenance: Record<string, ActiveProvenanceEntry> = {};
+    if (parsed.activeProvenance !== undefined) {
+      if (!isRecord(parsed.activeProvenance)) {
+        return err({
+          code: 'InvalidManifest',
+          message: `Manifest field "activeProvenance" at ${manifestPath} must be an object.`,
+          details: { path: manifestPath },
+        });
+      }
+      for (const [skillName, rawEntry] of Object.entries(parsed.activeProvenance)) {
+        if (
+          !isRecord(rawEntry) ||
+          typeof rawEntry.namespace !== 'string' ||
+          rawEntry.namespace.trim().length === 0 ||
+          typeof rawEntry.contentHash !== 'string' ||
+          rawEntry.contentHash.trim().length === 0
+        ) {
+          return err({
+            code: 'InvalidManifest',
+            message: `Manifest field "activeProvenance.${skillName}" at ${manifestPath} must contain non-empty namespace and contentHash strings.`,
+            details: { path: manifestPath, skillName },
+          });
+        }
+        activeProvenance[skillName] = {
+          namespace: rawEntry.namespace.trim(),
+          contentHash: rawEntry.contentHash.trim(),
+        };
+      }
+    }
+
     const sets: Record<string, string[]> = {};
     if (parsed.sets !== undefined) {
       if (!isRecord(parsed.sets)) {
@@ -138,8 +189,9 @@ export class ManifestStore {
     }
 
     return ok({
-      schemaVersion: 1,
+      schemaVersion: 2,
       namespaces,
+      activeProvenance,
       sets,
     });
   }

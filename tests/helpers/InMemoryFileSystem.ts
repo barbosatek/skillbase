@@ -2,9 +2,9 @@ import path from 'node:path';
 import type { DirEntry, FileStat, FileSystem } from '../../packages/core/src/fs/FileSystem.js';
 
 type NodeEntry =
-  | { kind: 'dir' }
-  | { kind: 'file'; content: string }
-  | { kind: 'symlink'; target: string };
+  | { kind: 'dir'; mtimeMs: number }
+  | { kind: 'file'; content: string; mtimeMs: number }
+  | { kind: 'symlink'; target: string; mtimeMs: number };
 
 function normalizePath(targetPath: string): string {
   return path.resolve(targetPath);
@@ -12,40 +12,49 @@ function normalizePath(targetPath: string): string {
 
 export class InMemoryFileSystem implements FileSystem {
   private readonly nodes = new Map<string, NodeEntry>();
+  private clockMs = 1_700_000_000_000;
 
   constructor(initialFiles: Record<string, string> = {}) {
-    this.nodes.set(path.parse(path.resolve('/')).root, { kind: 'dir' });
+    this.nodes.set(path.parse(path.resolve('/')).root, { kind: 'dir', mtimeMs: this.clockMs });
     for (const [filePath, content] of Object.entries(initialFiles)) {
       this.setFileSync(filePath, content);
     }
   }
 
+  private nextTime(): number {
+    this.clockMs += 1000;
+    return this.clockMs;
+  }
+
   setDirSync(dirPath: string): void {
     const normalized = normalizePath(dirPath);
-    const parts = normalized.split(path.sep);
-    let current = path.parse(normalized).root;
-    this.nodes.set(current, { kind: 'dir' });
+    const root = path.parse(normalized).root;
+    const parts = normalized.slice(root.length).split(path.sep);
+    let current = root;
+    if (!this.nodes.has(current)) {
+      this.nodes.set(current, { kind: 'dir', mtimeMs: this.nextTime() });
+    }
     for (const part of parts) {
       if (part.length === 0) {
         continue;
       }
       current = path.join(current, part);
       if (!this.nodes.has(current)) {
-        this.nodes.set(current, { kind: 'dir' });
+        this.nodes.set(current, { kind: 'dir', mtimeMs: this.nextTime() });
       }
     }
   }
 
-  setFileSync(filePath: string, content: string): void {
+  setFileSync(filePath: string, content: string, mtimeMs?: number): void {
     const normalized = normalizePath(filePath);
     this.setDirSync(path.dirname(normalized));
-    this.nodes.set(normalized, { kind: 'file', content });
+    this.nodes.set(normalized, { kind: 'file', content, mtimeMs: mtimeMs ?? this.nextTime() });
   }
 
-  setSymlinkSync(target: string, linkPath: string): void {
+  setSymlinkSync(target: string, linkPath: string, mtimeMs?: number): void {
     const normalized = normalizePath(linkPath);
     this.setDirSync(path.dirname(normalized));
-    this.nodes.set(normalized, { kind: 'symlink', target });
+    this.nodes.set(normalized, { kind: 'symlink', target, mtimeMs: mtimeMs ?? this.nextTime() });
   }
 
   private resolveTarget(targetPath: string, depth = 0): { path: string; node: NodeEntry } | null {
@@ -69,7 +78,10 @@ export class InMemoryFileSystem implements FileSystem {
     if (parent !== normalized) {
       const resolvedParent = this.resolveTarget(parent, depth + 1);
       if (resolvedParent !== null && resolvedParent.path !== parent) {
-        return this.resolveTarget(path.join(resolvedParent.path, path.basename(normalized)), depth + 1);
+        return this.resolveTarget(
+          path.join(resolvedParent.path, path.basename(normalized)),
+          depth + 1,
+        );
       }
     }
 
@@ -127,6 +139,7 @@ export class InMemoryFileSystem implements FileSystem {
         isDirectory: direct.kind === 'dir',
         isFile: direct.kind === 'file',
         isSymbolicLink: direct.kind === 'symlink',
+        mtimeMs: direct.mtimeMs,
       };
     }
 
@@ -150,6 +163,7 @@ export class InMemoryFileSystem implements FileSystem {
       isDirectory: resolved.node.kind === 'dir',
       isFile: resolved.node.kind === 'file',
       isSymbolicLink: false,
+      mtimeMs: resolved.node.mtimeMs,
     };
   }
 

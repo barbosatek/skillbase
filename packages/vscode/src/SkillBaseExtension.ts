@@ -112,6 +112,7 @@ interface OpenInspectorEntry {
   readonly kind: 'skill';
   readonly scopeId: string;
   readonly skillName: string;
+  readonly qualifiedId: string;
   readonly panel: WebviewPanelHandle;
 }
 
@@ -173,7 +174,9 @@ function buildSkillsStatusUpdatedMessage(
     status: skill.status,
     sets: [...skill.sets],
   }));
-  const enabledCount = guideResult.skills.filter((skill) => skill.status === 'enabled').length;
+  const enabledCount = guideResult.skills.filter(
+    (skill) => skill.physicalState === 'active',
+  ).length;
   return {
     type: 'skillsStatusUpdated',
     namespace: guideResult.namespace,
@@ -339,9 +342,10 @@ export function activateSkillBaseExtension(
         return;
       }
       if (entry.kind === 'skill') {
-        const latest = allSkills.find(
-          (s) => s.scopeId === entry.scopeId && s.name === entry.skillName,
-        );
+        const latest =
+          allSkills.find(
+            (s) => s.scopeId === entry.scopeId && s.qualifiedId === entry.qualifiedId,
+          ) ?? allSkills.find((s) => s.scopeId === entry.scopeId && s.name === entry.skillName);
         if (latest === undefined) {
           entry.panel.dispose();
           openPanels.delete(panelId);
@@ -419,7 +423,9 @@ export function activateSkillBaseExtension(
     decorationProvider.update(snapshot.skills);
     statusBar.update(snapshot.skills);
 
-    const conflictCount = snapshot.skills.filter((s) => s.status === 'conflict').length;
+    const conflictCount = new Set(
+      snapshot.skills.filter((s) => s.isConflicted).map((s) => `${s.scopeId}\0${s.name}`),
+    ).size;
     const staleCount = snapshot.skills.filter((s) => s.explanationStatus === 'stale').length;
     const attentionCount = conflictCount + staleCount;
     if (attentionCount > 0) {
@@ -442,24 +448,29 @@ export function activateSkillBaseExtension(
   };
 
   const toggleSingleSkill = async (skill: Skill): Promise<void> => {
-    if (skill.status === 'conflict') {
+    if (skill.conflictKind === 'same-namespace') {
       host.showWarningMessage(
-        `SkillBase: "${skill.name}" has a conflict. Use "Resolve Skill Conflict" to choose active or disabled.`,
+        `SkillBase: "${skill.qualifiedId}" has a same-namespace duplicate conflict. Use "Resolve Skill Conflict" to choose which copy to keep.`,
       );
       return;
     }
 
     const targetOpts = {
       scopeFilter: skill.scopeId,
+      physicalState: skill.physicalState,
       ...getWorkspaceOpts(),
     };
     const result =
-      skill.status === 'enabled'
-        ? await service.disableSkill(skill.name, targetOpts)
-        : await service.enableSkill(skill.name, targetOpts);
+      skill.physicalState === 'active'
+        ? await service.disableSkill(skill.qualifiedId, targetOpts)
+        : await service.enableSkill(skill.qualifiedId, targetOpts);
 
     if (!result.ok) {
       host.showErrorMessage(`SkillBase: ${result.error.message}`);
+    } else if (result.value.swappedFrom !== undefined) {
+      host.showInformationMessage(
+        `SkillBase: Enabled ${skill.qualifiedId} (disabled ${result.value.swappedFrom}).`,
+      );
     } else {
       host.showInformationMessage(
         `SkillBase: ${result.value.action === 'enabled' ? 'Enabled' : 'Disabled'} ${skill.name}.`,
@@ -474,10 +485,20 @@ export function activateSkillBaseExtension(
   ): Promise<void> => {
     let keep: ConflictResolution | undefined = explicitKeep;
     if (keep === undefined) {
-      const choice = await host.showQuickPick(['active', 'disabled'], {
+      const peers = treeProvider
+        .getSnapshot()
+        .skills.filter((s) => s.scopeId === skill.scopeId && s.name === skill.name);
+      const uniqueIds = [...new Set(peers.map((p) => p.qualifiedId))].sort((a, b) =>
+        a.localeCompare(b),
+      );
+      const choices =
+        skill.conflictKind === 'cross-namespace' && uniqueIds.length > 1
+          ? [...uniqueIds, 'newer', 'older']
+          : ['active', 'disabled', 'newer', 'older'];
+      const choice = await host.showQuickPick(choices, {
         placeHolder: `Conflict on "${skill.name}" — which copy should be kept?`,
       });
-      if (choice !== 'active' && choice !== 'disabled') {
+      if (choice === undefined || choice.trim().length === 0) {
         return;
       }
       keep = choice;
@@ -490,7 +511,67 @@ export function activateSkillBaseExtension(
       host.showErrorMessage(`SkillBase: ${result.error.message}`);
     } else {
       host.showInformationMessage(
-        `SkillBase: Resolved conflict for "${skill.name}" (kept ${keep}).`,
+        `SkillBase: Resolved conflict for "${skill.name}" (kept ${result.value.keptQualifiedId}).`,
+      );
+    }
+    await refresh();
+  };
+
+  const resolveNamespaceConflictsForGroup = async (namespaceKey: string): Promise<void> => {
+    const keepMap: Readonly<Record<string, ConflictResolution>> = {
+      'Keep Newer': 'newer',
+      'Keep Older': 'older',
+      'Keep Active': 'active',
+      'Keep Disabled': 'disabled',
+    };
+    const picked = await host.showQuickPick(Object.keys(keepMap), {
+      placeHolder: `Resolve duplicate conflicts in "${namespaceKey}" — which copies should be kept?`,
+    });
+    if (picked === undefined) {
+      return;
+    }
+    const keep = keepMap[picked];
+    if (keep === undefined) {
+      return;
+    }
+
+    const workspaceOpts = getWorkspaceOpts();
+    const preview = await service.resolveNamespaceConflicts(namespaceKey, keep, {
+      ...workspaceOpts,
+      dryRun: true,
+    });
+    if (!preview.ok) {
+      host.showErrorMessage(`SkillBase: ${preview.error.message}`);
+      return;
+    }
+    if (preview.value.resolved.length === 0) {
+      host.showInformationMessage(
+        `SkillBase: No duplicate conflicts to resolve in "${namespaceKey}".`,
+      );
+      return;
+    }
+
+    const count = preview.value.resolved.length;
+    const confirmed = await host.showWarningModal(
+      `Resolve ${count} duplicate conflict${count === 1 ? '' : 's'} in "${namespaceKey}" (${picked})?`,
+      `Discarded copies will be moved to Trash:\n${preview.value.resolved
+        .map((r) => `• ${r.skillName} (keep ${r.keptQualifiedId})`)
+        .join('\n')}`,
+      ['Resolve Conflicts'],
+    );
+    if (confirmed !== 'Resolve Conflicts') {
+      return;
+    }
+
+    const finalRes = await service.resolveNamespaceConflicts(namespaceKey, keep, {
+      ...workspaceOpts,
+      dryRun: false,
+    });
+    if (!finalRes.ok) {
+      host.showErrorMessage(`SkillBase: ${finalRes.error.message}`);
+    } else {
+      host.showInformationMessage(
+        `SkillBase: Resolved ${finalRes.value.resolved.length} conflict(s) in "${namespaceKey}" (${picked}).`,
       );
     }
     await refresh();
@@ -508,12 +589,13 @@ export function activateSkillBaseExtension(
 
     const targetOpts = {
       scopeFilter: skill.scopeId,
+      physicalState: skill.physicalState,
       ...getWorkspaceOpts(),
     };
     const result =
       input.trim().length === 0
-        ? await service.clearNamespace(skill.name, targetOpts)
-        : await service.setNamespace(skill.name, input, targetOpts);
+        ? await service.clearNamespace(skill.qualifiedId, targetOpts)
+        : await service.setNamespace(skill.qualifiedId, input, targetOpts);
 
     if (!result.ok) {
       host.showErrorMessage(`SkillBase: ${result.error.message}`);
@@ -571,13 +653,13 @@ export function activateSkillBaseExtension(
     const toRemove = skill.sets.filter((name) => !selectedSetNames.has(name));
 
     for (const setName of toAdd) {
-      const res = await service.addToSet(setName, [skill.name], targetOpts);
+      const res = await service.addToSet(setName, [skill.qualifiedId], targetOpts);
       if (!res.ok) {
         host.showErrorMessage(`SkillBase: ${res.error.message}`);
       }
     }
     for (const setName of toRemove) {
-      const res = await service.removeFromSet(setName, [skill.name], targetOpts);
+      const res = await service.removeFromSet(setName, [skill.qualifiedId], targetOpts);
       if (!res.ok) {
         host.showErrorMessage(`SkillBase: ${res.error.message}`);
       }
@@ -593,9 +675,10 @@ export function activateSkillBaseExtension(
 
   const deleteSingleSkill = async (skill: Skill): Promise<void> => {
     const detailLines = [`Scope: ${skill.scopeLabel}`];
-    if (skill.status === 'conflict') {
+    if (skill.isConflicted) {
+      const copyPath = skill.physicalState === 'active' ? skill.activePath : skill.disabledPath;
       detailLines.push(
-        `Conflict: both copies will be moved to Trash:\n• ${skill.activePath}\n• ${skill.disabledPath}`,
+        `Only this copy (${skill.qualifiedId}, ${skill.physicalState}) will be moved to Trash:\n• ${copyPath}`,
       );
     } else if (skill.isSymlink) {
       detailLines.push('Symlink: only the symlink entry will be removed; target stays intact.');
@@ -611,8 +694,9 @@ export function activateSkillBaseExtension(
       return;
     }
 
-    const result = await service.deleteSkill(skill.name, {
+    const result = await service.deleteSkill(skill.qualifiedId, {
       scopeFilter: skill.scopeId,
+      physicalState: skill.physicalState,
       ...getWorkspaceOpts(),
     });
     if (!result.ok) {
@@ -623,15 +707,66 @@ export function activateSkillBaseExtension(
     await refresh();
   };
 
+  const collectBatchEnableConflictOptions = async (
+    targetSkills: readonly Skill[],
+    baseOpts: BatchToggleOptions,
+  ): Promise<BatchToggleOptions | 'cancelled'> => {
+    const allSkills = treeProvider.getSnapshot().skills;
+    const decisions: Record<string, string | 'skip'> = {};
+    const prompted = new Set<string>();
+
+    for (const target of targetSkills) {
+      if (prompted.has(target.name)) {
+        continue;
+      }
+      const peers = allSkills.filter((s) => s.scopeId === target.scopeId && s.name === target.name);
+      const uniqueIds = [...new Set(peers.map((p) => p.qualifiedId))].sort((a, b) =>
+        a.localeCompare(b),
+      );
+      if (uniqueIds.length <= 1) {
+        continue;
+      }
+      prompted.add(target.name);
+      const skipLabel = 'Skip (leave disabled)';
+      const chosen = await host.showQuickPick([...uniqueIds, skipLabel], {
+        placeHolder: `Conflict on "${target.name}" — choose which copy to enable`,
+      });
+      if (chosen === undefined) {
+        return 'cancelled';
+      }
+      decisions[target.name] = chosen === skipLabel ? 'skip' : chosen;
+    }
+
+    if (Object.keys(decisions).length > 0) {
+      return {
+        ...baseOpts,
+        conflictStrategy: 'per-skill-decisions',
+        conflictDecisions: decisions,
+      };
+    }
+    return baseOpts;
+  };
+
   const toggleNamespaceByKey = async (
     namespaceKey: string,
     mode: 'enable' | 'disable',
   ): Promise<void> => {
     const invocationFilter = treeProvider.getInvocationFilter();
-    const targetOpts: BatchToggleOptions = {
+    const baseOpts: BatchToggleOptions = {
       ...getWorkspaceOpts(),
       ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
     };
+    let targetOpts: BatchToggleOptions = baseOpts;
+    if (mode === 'enable') {
+      const targeted = treeProvider
+        .getSnapshot()
+        .skills.filter((s) => (s.namespace ?? 'unassigned') === namespaceKey);
+      const resolved = await collectBatchEnableConflictOptions(targeted, baseOpts);
+      if (resolved === 'cancelled') {
+        return;
+      }
+      targetOpts = resolved;
+    }
     const result =
       mode === 'enable'
         ? await service.enableNamespace(namespaceKey, targetOpts)
@@ -743,12 +878,22 @@ export function activateSkillBaseExtension(
   };
 
   const openSkillInspectorPanel = async (skill: Skill, revealInTree = false): Promise<void> => {
-    const panelId = `skill:${skill.scopeId}:${skill.name}`;
+    const panelId =
+      skill.conflictKind === 'cross-namespace'
+        ? `skill:${skill.scopeId}:${skill.qualifiedId}`
+        : skill.conflictKind === 'same-namespace' && skill.physicalState === 'disabled'
+          ? `skill:${skill.scopeId}:${skill.name}:disabled`
+          : `skill:${skill.scopeId}:${skill.name}`;
     const allSkills = treeProvider.getSnapshot().skills;
     const rendered = await renderSkillPanelContent(skill, allSkills);
 
     if (revealInTree) {
-      const node = treeProvider.findSkillNode(skill.scopeId, skill.name);
+      const node = treeProvider.findSkillNode(
+        skill.scopeId,
+        skill.name,
+        skill.qualifiedId,
+        skill.physicalState,
+      );
       if (node !== undefined) {
         await treeView.reveal(node);
       }
@@ -769,7 +914,13 @@ export function activateSkillBaseExtension(
         const latest =
           treeProvider
             .getSnapshot()
-            .skills.find((s) => s.scopeId === skill.scopeId && s.name === skill.name) ?? skill;
+            .skills.find(
+              (s) => s.scopeId === skill.scopeId && s.qualifiedId === skill.qualifiedId,
+            ) ??
+          treeProvider
+            .getSnapshot()
+            .skills.find((s) => s.scopeId === skill.scopeId && s.name === skill.name) ??
+          skill;
         await handleWebviewMessage(rawMessage, latest);
       },
     );
@@ -780,6 +931,7 @@ export function activateSkillBaseExtension(
       kind: 'skill',
       scopeId: skill.scopeId,
       skillName: skill.name,
+      qualifiedId: skill.qualifiedId,
       panel,
     });
   };
@@ -858,7 +1010,8 @@ export function activateSkillBaseExtension(
     }
 
     if (type === 'resolveConflict') {
-      const keep = msg.keep === 'active' || msg.keep === 'disabled' ? msg.keep : undefined;
+      const keep =
+        typeof msg.keep === 'string' && msg.keep.trim().length > 0 ? msg.keep : undefined;
       await resolveConflictForSkill(contextSkill, keep);
     } else if (type === 'manageSets') {
       await manageSetsForSkill(contextSkill);
@@ -873,12 +1026,20 @@ export function activateSkillBaseExtension(
 
   const handleGroupToggle = async (mode: 'enable' | 'disable', arg: unknown): Promise<void> => {
     const invocationFilter = treeProvider.getInvocationFilter();
-    const targetOpts: BatchToggleOptions = {
+    const baseOpts: BatchToggleOptions = {
       ...getWorkspaceOpts(),
       ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
     };
 
     if (isSetRootNode(arg)) {
+      let targetOpts = baseOpts;
+      if (mode === 'enable') {
+        const resolved = await collectBatchEnableConflictOptions(arg.visibleSkills, baseOpts);
+        if (resolved === 'cancelled') {
+          return;
+        }
+        targetOpts = resolved;
+      }
       const result =
         mode === 'enable'
           ? await service.enableSet(arg.set.name, targetOpts)
@@ -897,6 +1058,14 @@ export function activateSkillBaseExtension(
 
     if (!isGroupNode(arg)) {
       return;
+    }
+    let targetOpts = baseOpts;
+    if (mode === 'enable' && (arg.groupType === 'namespace' || arg.groupType === 'set')) {
+      const resolved = await collectBatchEnableConflictOptions(arg.skills, baseOpts);
+      if (resolved === 'cancelled') {
+        return;
+      }
+      targetOpts = resolved;
     }
     const result =
       arg.groupType === 'namespace'
@@ -964,7 +1133,7 @@ export function activateSkillBaseExtension(
           }
           let addedCount = 0;
           for (const item of dragged) {
-            const res = await service.addToSet(targetSetName, [item.name], {
+            const res = await service.addToSet(targetSetName, [item.qualifiedId ?? item.name], {
               scopeFilter: item.scopeId,
               ...getWorkspaceOpts(),
             });
@@ -994,7 +1163,7 @@ export function activateSkillBaseExtension(
         if (change.node.kind !== 'skill') {
           continue;
         }
-        if (change.node.skill.status === 'conflict') {
+        if (change.node.skill.conflictKind === 'same-namespace') {
           await resolveConflictForSkill(change.node.skill);
           continue;
         }
@@ -1205,10 +1374,37 @@ export function activateSkillBaseExtension(
     }),
 
     host.registerCommand('skillbase.resolveConflict', async (arg: unknown) => {
-      const skill = await resolveSkillFromArgOrPick(arg, (s) => s.status === 'conflict');
+      const skill = await resolveSkillFromArgOrPick(arg, (s) => s.isConflicted);
       if (skill !== undefined) {
         await resolveConflictForSkill(skill);
       }
+    }),
+
+    host.registerCommand('skillbase.resolveNamespaceConflicts', async (arg: unknown) => {
+      let namespaceKey: string | undefined;
+      if (isGroupNode(arg) && arg.groupType === 'namespace') {
+        namespaceKey = arg.groupKey;
+      } else {
+        const namespaces = [
+          ...new Set(
+            treeProvider
+              .getSnapshot()
+              .skills.filter((s) => s.isConflicted)
+              .map((s) => s.namespace ?? 'unassigned'),
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+        if (namespaces.length === 0) {
+          host.showInformationMessage('SkillBase: No conflicted namespaces found.');
+          return;
+        }
+        namespaceKey = await host.showQuickPick(namespaces, {
+          placeHolder: 'Select a namespace to resolve duplicate conflicts',
+        });
+      }
+      if (namespaceKey === undefined) {
+        return;
+      }
+      await resolveNamespaceConflictsForGroup(namespaceKey);
     }),
 
     host.registerCommand('skillbase.deleteSkill', async (arg: unknown) => {

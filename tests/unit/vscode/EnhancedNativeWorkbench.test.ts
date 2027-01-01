@@ -1,3 +1,4 @@
+import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -251,18 +252,18 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
       '/repo/.agents/skills/stale-one/SKILL.md': '---\nname: stale-one\n---\nChanged\n',
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/dup/SKILL.md': '---\nname: dup\n---\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'stale-one': {
+          'unassigned/stale-one': {
             summary: 'Old',
             docsRead: [],
             docsWritten: [],
             contentHash: '0'.repeat(64),
             updatedAt: '2026-12-27T00:00:00Z',
           },
-          dup: {
+          'unassigned/dup': {
             summary: 'Also stale',
             docsRead: [],
             docsWritten: [],
@@ -327,11 +328,12 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
-      '/repo/.agents/skills-disabled/grill-me-plus/SKILL.md': '---\nname: grill-me-plus\n---\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/grill-me-plus/SKILL.md':
+        '---\nname: grill-me-plus\n---\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs an interview for <teams> & "devs".',
             whenToUse: ['When requirements feel ambiguous before coding.'],
             howItWorks: ['Walks each decision branch.', 'Outputs shared decisions.'],
@@ -428,18 +430,20 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { planning: ['grill-me'], emptySet: [] },
+        activeProvenance: {},
+        sets: { planning: ['mattpocock/skills/grill-me'], emptySet: [] },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\nDisabled\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md':
+        '---\nname: dup\n---\nDisabled\n',
       '/repo/.agents/skills/stale-one/SKILL.md': '---\nname: stale-one\n---\nUpdated\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured interview.',
             docsRead: [],
             docsWritten: [],
@@ -450,7 +454,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-27T00:00:00Z',
           },
-          'stale-one': {
+          'mattpocock/skills/stale-one': {
             summary: 'Stale summary',
             docsRead: [],
             docsWritten: [],
@@ -481,7 +485,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     const mpGroup = groups[0]!;
     const children = await ext.treeProvider.getChildren(mpGroup);
     const grillNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
-    const dupNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'dup')!;
+    const dupNode = children.find(
+      (c) => c.kind === 'skill' && c.skill.name === 'dup' && c.skill.physicalState === 'disabled',
+    )!;
     const staleNode = children.find((c) => c.kind === 'skill' && c.skill.name === 'stale-one')!;
 
     expect(ext.treeProvider.getTreeItem(grillNode).checkboxState).toBe('checked');
@@ -493,14 +499,18 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     await fake.emitCheckbox<SkillBaseTreeNode>('skillbase.skillsView', [
       { node: grillNode, checked: false },
     ]);
-    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
+    expect(
+      await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/grill-me/SKILL.md'),
+    ).toBe(true);
 
-    // 2. Checking a conflicted skill intercepts and resolves conflict safely
+    // 2. Checking a same-namespace duplicate intercepts and resolves conflict safely
     fake.quickPickQueue.push('active');
     await fake.emitCheckbox<SkillBaseTreeNode>('skillbase.skillsView', [
       { node: dupNode, checked: true },
     ]);
-    expect(await fs.exists('/repo/.agents/skills-disabled/dup/SKILL.md')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md')).toBe(
+      false,
+    );
     // Badge drops from 2 -> 1 (only stale-one left)
     expect(fake.treeViews.get('skillbase.skillsView')?.badge?.value).toBe(1);
 
@@ -557,7 +567,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(fake.clipboardHistory).toContain('/skillbase-setup stale-one');
 
     await stalePanel!.sendMessage({ type: 'toggleSkill' });
-    expect(await fs.exists('/repo/.agents/skills-disabled/stale-one/SKILL.md')).toBe(true);
+    expect(
+      await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/stale-one/SKILL.md'),
+    ).toBe(true);
 
     // Open Namespace Guide from Inspector badge
     await stalePanel!.sendMessage({ type: 'openNamespaceGuide', namespace: 'mattpocock/skills' });
@@ -591,7 +603,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
 
     // Open raw file from Inspector
     await grillPanel!.sendMessage({ type: 'openRawSkillFile' });
-    expect(fake.openedPreviews.some((p) => p.includes('grill-me/SKILL.md'))).toBe(true);
+    expect(
+      fake.openedPreviews.some((p) => p === path.resolve('/repo/.agents/skills/grill-me/SKILL.md')),
+    ).toBe(true);
 
     // Delete stale-one from Inspector -> disposes stalePanel cleanly!
     fake.modalQueue.push('Move to Trash');
@@ -624,14 +638,14 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
-      '/repo/.agents/skills-disabled/tdd/SKILL.md': tddMd,
+      '/repo/.agents/skills-disabled/mattpocock/skills/tdd/SKILL.md': tddMd,
       '/repo/.agents/skills/hidden-helper/SKILL.md': hiddenMd,
       '/repo/.agents/skills/dup-skill/SKILL.md': dupMd,
-      '/repo/.agents/skills-disabled/dup-skill/SKILL.md': dupMd,
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup-skill/SKILL.md': dupMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured interview.',
             docsRead: [],
             docsWritten: [],
@@ -640,7 +654,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
-          tdd: {
+          'mattpocock/skills/tdd': {
             summary: 'Drives red-green-refactor loops.',
             docsRead: [],
             docsWritten: [],
@@ -649,7 +663,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             contentHash: computeSkillContentHash(tddMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
-          'hidden-helper': {
+          'mattpocock/skills/hidden-helper': {
             summary: 'Model-only background helper.',
             docsRead: [],
             docsWritten: [],
@@ -658,7 +672,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             contentHash: computeSkillContentHash(hiddenMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
-          'dup-skill': {
+          'mattpocock/skills/dup-skill': {
             summary: 'Exists in both active and disabled directories.',
             docsRead: [],
             docsWritten: [],
@@ -779,18 +793,19 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(htmlWithJourneys).toContain('class="sk-card-produces" title="Planning">Planning<');
     expect(htmlWithJourneys).toContain('Inspect →');
     // Enabled and disabled skills toggle in place
+    const wsScopeId = `workspace:agent-skills:${path.resolve('/repo')}`;
     expect(htmlWithJourneys).toContain(
-      'data-action="toggleSkill" data-scope-id="workspace:agent-skills:/repo" data-skill-name="grill-me"',
+      `data-action="toggleSkill" data-scope-id="${wsScopeId}" data-skill-name="grill-me"`,
     );
     expect(htmlWithJourneys).toContain(
-      'data-action="toggleSkill" data-scope-id="workspace:agent-skills:/repo" data-skill-name="tdd"',
+      `data-action="toggleSkill" data-scope-id="${wsScopeId}" data-skill-name="tdd"`,
     );
     // Conflict pill opens Skill Inspector and NEVER sends toggleSkill
     expect(htmlWithJourneys).toContain(
-      'class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="workspace:agent-skills:/repo" data-skill-name="dup-skill"',
+      `class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="${wsScopeId}" data-skill-name="dup-skill"`,
     );
     expect(htmlWithJourneys).not.toContain(
-      'data-action="toggleSkill" data-scope-id="workspace:agent-skills:/repo" data-skill-name="dup-skill"',
+      `data-action="toggleSkill" data-scope-id="${wsScopeId}" data-skill-name="dup-skill"`,
     );
 
     // Assert: client script persists state, supports Clear filters, compiles cleanly with vm.Script, zero inline handlers
@@ -820,7 +835,8 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n# Grill\n',
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive copy\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\nDisabled copy\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md':
+        '---\nname: dup\n---\nDisabled copy\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     const fake = createEnhancedFakeHost(fs, ['/repo']);
@@ -848,13 +864,17 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     });
 
     // Assert
-    expect(await fs.exists('/repo/.agents/skills-disabled/grill-me/SKILL.md')).toBe(true);
+    expect(
+      await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/grill-me/SKILL.md'),
+    ).toBe(true);
     expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(false);
     expect(await fs.exists('/repo/.agents/skills/dup/SKILL.md')).toBe(true);
-    expect(await fs.exists('/repo/.agents/skills-disabled/dup/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md')).toBe(
+      true,
+    );
     const dupInspector = fake.webviewPanels.get(`skill:${dupSkill.scopeId}:dup`);
     expect(dupInspector).toBeDefined();
-    expect(dupInspector?.html).toContain('Active / Disabled Conflict');
+    expect(dupInspector?.html).toContain('Same-Namespace Duplicate Conflict');
 
     ext.dispose();
   });
@@ -872,24 +892,25 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       '/home/dev/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nGlobal\n',
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive changed\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\nDisabled\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md':
+        '---\nname: dup\n---\nDisabled\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured interview before writing code.',
             whenToUse: ['Before writing a spec or PRD.'],
             howItWorks: ['Walks each decision branch systematically.'],
             docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
             docsWritten: [],
             taskGroup: 'Planning',
-            platformLimits: ['Manual slash only'],
+            platformLimits: ['Manual only'],
             differences: ['Interactive grilling instead of passive summary'],
             examples: ['/grill-me design billing checkout'],
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-30T00:00:00Z',
           },
-          dup: {
+          'mattpocock/skills/dup': {
             summary: 'Stale conflicted skill summary.',
             docsRead: [],
             docsWritten: [{ path: 'docs/specs/file.md', purpose: 'Writes draft spec.' }],
@@ -957,7 +978,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(freshHtml).toContain('data-action="deleteSkill"');
 
     // Assert: conflict, shadow, stale banners & external write warning pill preserved
-    expect(conflictShadowHtml).toContain('Active / Disabled Conflict');
+    expect(conflictShadowHtml).toContain('Same-Namespace Duplicate Conflict');
     expect(conflictShadowHtml).toContain('data-action="resolveConflict" data-keep="active"');
     expect(conflictShadowHtml).toContain('data-action="resolveConflict" data-keep="disabled"');
     expect(conflictShadowHtml).toContain('Jump to Active Copy');
@@ -1220,9 +1241,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       '/repo/.agents/skills/beta/SKILL.md': bMd,
       '/repo/.agents/skills/gamma/SKILL.md': cMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          alpha: {
+          'unassigned/alpha': {
             summary: 'Alpha',
             docsRead: [
               { path: 'GLOSSARY.md', purpose: 'Terms' },
@@ -1232,7 +1253,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             contentHash: computeSkillContentHash(aMd, null),
             updatedAt: '2026-12-31T00:00:00Z',
           },
-          beta: {
+          'unassigned/beta': {
             summary: 'Beta',
             docsRead: [{ path: 'docs/adr/*.md', purpose: 'Checks ADRs' }],
             docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Specs' }],
@@ -1265,16 +1286,20 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { planning: ['grill-me'], architecture: ['grill-me'] },
+        activeProvenance: {},
+        sets: {
+          planning: ['mattpocock/skills/grill-me'],
+          architecture: ['mattpocock/skills/grill-me'],
+        },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/plain-model/SKILL.md': noDocsMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Walks `AGENTS.md` decisions and rejects <script>x</script> assumptions.',
             whenToUse: ['Before writing `docs/specs/*.md` specs.'],
             howItWorks: ['Reads `GLOSSARY.md` terms first.'],
@@ -1292,7 +1317,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-31T00:00:00Z',
           },
-          'plain-model': {
+          'unassigned/plain-model': {
             summary: 'Background helper with no workspace docs.',
             docsRead: [],
             docsWritten: [],
@@ -1411,8 +1436,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     const clickListeners: Array<(ev: unknown) => void> = [];
     const postedMessages: unknown[] = [];
     const docPillBtn = {
-      getAttribute: (name: string) =>
-        name === 'data-open-md-doc' ? 'docs/adr/*.md' : null,
+      getAttribute: (name: string) => (name === 'data-open-md-doc' ? 'docs/adr/*.md' : null),
       closest: (selector: string) => (selector === 'button' ? docPillBtn : null),
     };
     const sandbox: Record<string, unknown> = {
@@ -1461,9 +1485,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Reads `GLOSSARY.md` and `docs/adr/*.md`.',
             docsRead: [
               { path: 'GLOSSARY.md', purpose: 'Loads glossary.' },
@@ -1513,9 +1537,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     // Assert
     expect(fake.infoMessages).toContain('"MISSING.md" is not in this workspace yet.');
     expect(fake.openedFiles).toEqual([
-      '/repo/GLOSSARY.md',
-      '/repo2/CONSTRAINTS.md',
-      '/repo/docs/adr/0002-second.md',
+      path.resolve('/repo/GLOSSARY.md'),
+      path.resolve('/repo2/CONSTRAINTS.md'),
+      path.resolve('/repo/docs/adr/0002-second.md'),
     ]);
     expect(fake.quickPickCalls).toHaveLength(2);
     expect(fake.quickPickCalls[0]!.items).toEqual([

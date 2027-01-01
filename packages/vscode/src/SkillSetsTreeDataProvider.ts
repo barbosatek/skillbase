@@ -5,11 +5,7 @@ import {
   type SkillSetSummary,
 } from '@skillbase/core';
 import { buildSkillResourceUri } from './SkillDecorationProvider.js';
-import type {
-  Disposable,
-  TreeDataProviderLike,
-  TreeItemDescriptor,
-} from './vscodeApi.js';
+import type { Disposable, TreeDataProviderLike, TreeItemDescriptor } from './vscodeApi.js';
 
 export const SKILL_DRAG_MIME = 'application/vnd.code.tree.skillbase.skills';
 
@@ -31,10 +27,17 @@ export type SkillSetTreeNode = SetRootTreeNode | SetMemberSkillNode;
 export interface DraggedSkillPayload {
   readonly scopeId: string;
   readonly name: string;
+  readonly qualifiedId?: string;
 }
 
-export function serializeDraggedSkills(skills: readonly Pick<Skill, 'scopeId' | 'name'>[]): string {
-  const entries: DraggedSkillPayload[] = skills.map((s) => ({ scopeId: s.scopeId, name: s.name }));
+export function serializeDraggedSkills(
+  skills: readonly (Pick<Skill, 'scopeId' | 'name'> & { readonly qualifiedId?: string })[],
+): string {
+  const entries: DraggedSkillPayload[] = skills.map((s) => ({
+    scopeId: s.scopeId,
+    name: s.name,
+    ...(s.qualifiedId !== undefined ? { qualifiedId: s.qualifiedId } : {}),
+  }));
   return JSON.stringify(entries);
 }
 
@@ -120,7 +123,7 @@ export class SkillSetsTreeDataProvider implements TreeDataProviderLike<SkillSetT
   getTreeItem(element: SkillSetTreeNode): TreeItemDescriptor {
     if (element.kind === 'set-group') {
       const { set, visibleSkills, totalMemberCount } = element;
-      const enabledCount = visibleSkills.filter((s) => s.status === 'enabled').length;
+      const enabledCount = visibleSkills.filter((s) => s.physicalState === 'active').length;
       const total = visibleSkills.length;
       const isChecked = total > 0 && enabledCount === total;
       const isPartial = enabledCount > 0 && enabledCount < total;
@@ -151,18 +154,17 @@ export class SkillSetsTreeDataProvider implements TreeDataProviderLike<SkillSetT
 
     const { skill, setName } = element;
     return {
-      id: `sets-view:skill:${setName}:${skill.scopeId}:${skill.name}`,
+      id: `sets-view:skill:${setName}:${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`,
       label: skill.name,
       description: skill.scopeLabel,
       tooltip: `${skill.namespace ?? 'unassigned'}/${skill.name} [${skill.status}]`,
       contextValue: `setview:skill:${skill.status}`,
       collapsibleState: 'none',
-      iconId:
-        skill.status === 'enabled'
+      iconId: skill.isConflicted
+        ? 'warning'
+        : skill.physicalState === 'active'
           ? 'check'
-          : skill.status === 'disabled'
-            ? 'circle-outline'
-            : 'warning',
+          : 'circle-outline',
       resourceUri: buildSkillResourceUri(skill),
       command: {
         command: 'skillbase.openSkillFile',

@@ -22,22 +22,30 @@ import {
 
 function makeSkill(overrides: Partial<Skill> = {}): Skill {
   const name = overrides.name ?? 'grill-me';
+  const namespace = overrides.namespace !== undefined ? overrides.namespace : 'mattpocock/skills';
+  const status = overrides.status ?? 'enabled';
   return {
     name,
+    qualifiedId: `${namespace ?? 'unassigned'}/${name}`,
     description: `Description for ${name}`,
-    status: 'enabled',
+    status,
+    physicalState: status === 'disabled' ? 'disabled' : 'active',
+    isConflicted: status === 'conflict',
+    conflictKind: status === 'conflict' ? 'same-namespace' : null,
+    conflictingPeerIds: [],
+    modifiedAtMs: 1_700_000_000_000,
     scopeId: 'workspace:agent-skills:/repo',
     scopeKind: 'workspace',
     scopeLabel: 'workspace',
     harnessId: 'agent-skills',
-    namespace: 'mattpocock/skills',
+    namespace,
     namespaceSource: 'lockfile',
     userInvocable: true,
     disableModelInvocation: true,
     invocationMode: 'user-only',
     sets: [],
     activePath: `/repo/.agents/skills/${name}`,
-    disabledPath: `/repo/.agents/skills-disabled/${name}`,
+    disabledPath: `/repo/.agents/skills-disabled/${namespace ?? 'unassigned'}/${name}`,
     skillFilePath: `/repo/.agents/skills/${name}/SKILL.md`,
     isSymlink: false,
     shadowedBy: null,

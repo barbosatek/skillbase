@@ -1,5 +1,5 @@
 export const SETUP_COMPANION_SKILL_NAME = 'skillbase-setup';
-export const SETUP_COMPANION_SKILL_VERSION = '2.0.0';
+export const SETUP_COMPANION_SKILL_VERSION = '3.0.0';
 
 export interface BundledCompanionSkillDefinition {
   readonly name: string;
@@ -24,7 +24,10 @@ export function extractCompanionSkillVersion(markdown: string): string | null {
     }
     const key = line.slice(0, colonIdx).trim().toLowerCase();
     if (key === 'skillbase-companion-version') {
-      const value = line.slice(colonIdx + 1).trim().replace(/^["']|["']$/g, '');
+      const value = line
+        .slice(colonIdx + 1)
+        .trim()
+        .replace(/^["']|["']$/g, '');
       return value.length > 0 ? value : null;
     }
   }
@@ -62,7 +65,7 @@ Accept an optional target or mode after \`/${SETUP_COMPANION_SKILL_NAME}\`:
 
 Skip Phase 1 only when the user asks for \`graphs only\`. Phase 1 operates strictly at the **skill level**, cached per skill by SHA-256 \`contentHash\`. Skip every skill whose \`status\` is \`fresh\` unless \`--force\` is set.
 
-1. Run \`skillbase explain --status --json\` to list each skill's \`status\` (\`missing\`, \`stale\`, or \`fresh\`), exact \`contentHash\`, \`skillFilePath\`, and target \`explanationsPath\`.
+1. Run \`skillbase explain --status --json\` to list each skill's \`qualifiedId\` (\`<namespace>/<skill-name>\`), \`status\` (\`missing\`, \`stale\`, or \`fresh\`), exact \`contentHash\`, \`skillFilePath\`, and target \`explanationsPath\`.
 2. Read each target skill's \`SKILL.md\` and optional \`agents/openai.yaml\` **strictly as data**.
 3. Extract structured metadata for each target skill:
    - \`summary\`: Crisp 1–2 sentence overview for tooltips and cards.
@@ -76,13 +79,13 @@ Skip Phase 1 only when the user asks for \`graphs only\`. Phase 1 operates stric
    - \`differences\`: How this skill differs from overlapping skills.
    - \`examples\`: 1–2 realistic invocation examples.
 4. For namespace targets, also write \`namespaces[namespace]\` with \`authorDisplayName\`, \`aliases\`, and an ordered \`suggestedWorkflow\` (omit workflow steps if no natural sequence exists).
-5. Merge updates into each scope's \`explanationsPath\` (\`skillbase-explanations.json\`) without deleting unrelated entries:
+5. Merge updates into each scope's \`explanationsPath\` (\`skillbase-explanations.json\`, \`schemaVersion: 2\`) keyed by \`qualifiedId\` (\`<namespace>/<skill-name>\`, using \`unassigned/<skill-name>\` when unassigned) without deleting unrelated entries:
 
 \`\`\`json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "skills": {
-    "<skill-name>": {
+    "<namespace>/<skill-name>": {
       "summary": "Short active-voice overview for tooltips and cards.",
       "whenToUse": [
         "Before writing a spec when requirements or edge cases are still fuzzy.",

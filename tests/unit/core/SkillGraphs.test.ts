@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   BUNDLED_COMPANION_SKILLS,
@@ -179,7 +180,9 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
         ['mattpocock/skills', 'fresh', 3],
         ['poteto', 'missing', 1],
       ]);
-      expect(statusFresh.value[0]?.graphsPath).toBe('/repo/.agents/skillbase-graphs.json');
+      expect(statusFresh.value[0]?.graphsPath).toBe(
+        path.resolve('/repo/.agents/skillbase-graphs.json'),
+      );
     }
 
     expect(mpGraphRes.ok).toBe(true);
@@ -301,7 +304,7 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
   it('Given a disabled skillbase-setup copy, when installAllCompanionSkills runs, then skillbase-setup updates in place without creating an active conflict copy', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
-      [`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`]:
+      [`/home/dev/.agents/skills-disabled/unassigned/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`]:
         '---\nname: skillbase-setup\nskillbase-companion-version: 1.0.0\n---\nold',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
@@ -321,7 +324,9 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       false,
     );
     expect(
-      await fs.readFile(`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
+      await fs.readFile(
+        `/home/dev/.agents/skills-disabled/unassigned/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`,
+      ),
     ).toContain(`skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`);
   });
 

@@ -58,9 +58,9 @@ describe('CLI setup-skill and explain commands', () => {
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured design interview.',
             docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
             docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes agreed specs.' }],
@@ -186,10 +186,13 @@ describe('CLI setup-skill and explain commands', () => {
     });
 
     const validateJsonIo = createCapturedIo();
-    const validateJsonCode = await runCli(['explain', '--validate', '--scope', 'workspace', '--json'], {
-      service,
-      io: validateJsonIo.io,
-    });
+    const validateJsonCode = await runCli(
+      ['explain', '--validate', '--scope', 'workspace', '--json'],
+      {
+        service,
+        io: validateJsonIo.io,
+      },
+    );
 
     const unknownIo = createCapturedIo();
     const unknownCode = await runCli(['explain', 'nonexistent-target', '--scope', 'workspace'], {
@@ -209,7 +212,9 @@ describe('CLI setup-skill and explain commands', () => {
     expect(nsJsonCode).toBe(0);
     expect((JSON.parse(nsJsonIo.getStdout()) as { kind: string }).kind).toBe('namespace');
     expect(validateJsonCode).toBe(0);
-    expect((JSON.parse(validateJsonIo.getStdout()) as { results: unknown[] }).results).toHaveLength(1);
+    expect((JSON.parse(validateJsonIo.getStdout()) as { results: unknown[] }).results).toHaveLength(
+      1,
+    );
     expect(unknownCode).toBe(1);
     expect(unknownIo.getStderr()).toContain('SkillNotFound');
   });

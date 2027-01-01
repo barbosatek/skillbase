@@ -27,10 +27,15 @@ describe('Skill deletion integration (real filesystem, symlinks, manifest, and l
     const repoDir = path.join(root, 'repo');
 
     await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'dup'), { recursive: true });
-    await fs.writeFile(path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'), '---\nname: dup\n---\n');
-    await fs.mkdir(path.join(repoDir, '.agents', 'skills-disabled', 'dup'), { recursive: true });
     await fs.writeFile(
-      path.join(repoDir, '.agents', 'skills-disabled', 'dup', 'SKILL.md'),
+      path.join(repoDir, '.agents', 'skills', 'dup', 'SKILL.md'),
+      '---\nname: dup\n---\n',
+    );
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills-disabled', 'custom', 'dup'), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills-disabled', 'custom', 'dup', 'SKILL.md'),
       '---\nname: dup\n---\n',
     );
 
@@ -56,9 +61,10 @@ describe('Skill deletion integration (real filesystem, symlinks, manifest, and l
     await fs.writeFile(
       path.join(repoDir, '.agents', 'skillbase.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: { dup: 'custom' },
-        sets: { core: ['dup', 'linked'] },
+        activeProvenance: {},
+        sets: { core: ['custom/dup', 'mattpocock/skills/linked'] },
       }),
     );
 
@@ -87,13 +93,18 @@ describe('Skill deletion integration (real filesystem, symlinks, manifest, and l
     // External symlink target was NOT touched!
     expect(targetContent).toContain('keep-target');
     expect(Object.keys(lockContent.skills)).toEqual(['dup']);
-    expect(manifestContent.sets.core).toEqual(['dup']);
+    expect(manifestContent.sets.core).toEqual(['custom/dup']);
 
-    // Now delete conflicted 'dup' (both active & disabled copies removed)
-    const delDup = await service.deleteSkill('dup', { scopeFilter: 'workspace' });
-    expect(delDup.ok).toBe(true);
-    if (delDup.ok) {
-      expect(delDup.value.pathsRemoved).toHaveLength(2);
-    }
+    // Now delete both physical copies of same-namespace duplicate 'dup'
+    const delDupActive = await service.deleteSkill('dup', {
+      scopeFilter: 'workspace',
+      physicalState: 'active',
+    });
+    const delDupDisabled = await service.deleteSkill('dup', {
+      scopeFilter: 'workspace',
+      physicalState: 'disabled',
+    });
+    expect(delDupActive.ok).toBe(true);
+    expect(delDupDisabled.ok).toBe(true);
   });
 });

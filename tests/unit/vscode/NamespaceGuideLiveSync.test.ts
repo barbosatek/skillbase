@@ -1,3 +1,4 @@
+import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
@@ -255,9 +256,10 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { core: ['grill-me'] },
+        activeProvenance: {},
+        sets: { core: ['mattpocock/skills/grill-me'] },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/tdd/SKILL.md': tddMd,
@@ -381,9 +383,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/tdd/SKILL.md': tddMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Original interview summary.',
             docsRead: [],
             docsWritten: [],
@@ -447,9 +449,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     await fs.writeFile(
       '/repo/.agents/skillbase-explanations.json',
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Refreshed interview explanation summary.',
             docsRead: [],
             docsWritten: [],
@@ -564,9 +566,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skills/tdd/SKILL.md': tddMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Runs a structured interview.',
             docsRead: [],
             docsWritten: [],
@@ -575,7 +577,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
             contentHash: computeSkillContentHash(grillMd, null),
             updatedAt: '2026-12-30T00:00:00.000Z',
           },
-          tdd: {
+          'mattpocock/skills/tdd': {
             summary: 'Drives red-green-refactor loops.',
             docsRead: [],
             docsWritten: [],
@@ -896,7 +898,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       new FakeElement('div', { id: 'sg-ins-body' }),
     );
 
-    const scopeId = 'workspace:agent-skills:/repo';
+    const scopeId = `workspace:agent-skills:${path.resolve('/repo')}`;
     const panelSkills = new FakeElement('section', {
       id: 'ns-panel-skills',
       class: 'ns-panel hidden',
@@ -1255,9 +1257,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Clarifies decisions.',
             docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
             docsWritten: [{ path: 'docs/adr/*.md', purpose: 'Records decisions.' }],
@@ -1325,9 +1327,9 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       }),
       '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Clarifies decisions.',
             docsRead: [{ path: 'GLOSSARY.md', purpose: 'Canonical terms.' }],
             docsWritten: [
@@ -1373,7 +1375,10 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
 
     // Assert
     expect(fake.infoMessages).toContain('"CONSTRAINTS.md" is not in this workspace yet.');
-    expect(fake.openedFiles).toEqual(['/repo/GLOSSARY.md', '/repo/docs/adr/0001-a.md']);
+    expect(fake.openedFiles).toEqual([
+      path.resolve('/repo/GLOSSARY.md'),
+      path.resolve('/repo/docs/adr/0001-a.md'),
+    ]);
     expect(fake.quickPickCalls[0]?.items).toEqual(['docs/adr/0001-a.md', 'docs/adr/0002-b.md']);
     expect(nsPanel.htmlAssignCount).toBe(2);
     expect(nsPanel.html).toContain('"CONSTRAINTS.md":{"exists":true,"matches":["CONSTRAINTS.md"]}');

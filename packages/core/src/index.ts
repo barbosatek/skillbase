@@ -1,7 +1,4 @@
-export {
-  AGENT_SKILLS_ADAPTER_ID,
-  AgentSkillsAdapter,
-} from './adapters/AgentSkillsAdapter.js';
+export { AGENT_SKILLS_ADAPTER_ID, AgentSkillsAdapter } from './adapters/AgentSkillsAdapter.js';
 export {
   HarnessAdapterRegistry,
   type HarnessAdapter,
@@ -12,11 +9,16 @@ export {
   deriveInvocationMode,
   err,
   formatInvocationFilterLabel,
+  formatQualifiedSkillId,
   INVOCATION_FILTER_LABELS,
   INVOCATION_FILTERS,
   isInvocationFilter,
   matchesInvocationFilter,
   ok,
+  parseQualifiedSkillId,
+  UNASSIGNED_NAMESPACE,
+  type ActiveProvenanceEntry,
+  type BatchConflictStrategy,
   type CompanionSkillInstallResult,
   type CompanionSkillStatus,
   type ConflictResolution,
@@ -42,11 +44,14 @@ export {
   type NamespaceGuideResult,
   type NamespaceSkillGraph,
   type NamespaceSource,
+  type ResolveBatchResult,
+  type ResolveOutcome,
   type Result,
   type Scope,
   type ScopeKind,
   type ShadowInfo,
   type Skill,
+  type SkillConflictKind,
   type SkillExplanation,
   type SkillGraphBand,
   type SkillGraphEdge,
@@ -57,6 +62,7 @@ export {
   type SkillGraphMentalModel,
   type SkillGraphNode,
   type SkillGraphsDocument,
+  type SkillPhysicalState,
   type SkillSetStatus,
   type SkillSetSummary,
   type SkillStatus,
@@ -91,11 +97,7 @@ export {
   EXCLUDED_WORKSPACE_DOC_DIRS,
   WorkspaceDocResolver,
 } from './explanations/WorkspaceDocResolver.js';
-export type {
-  DirEntry,
-  FileStat,
-  FileSystem,
-} from './fs/FileSystem.js';
+export type { DirEntry, FileStat, FileSystem } from './fs/FileSystem.js';
 export { NodeFileSystem } from './fs/NodeFileSystem.js';
 export { GitIgnoreHelper } from './git/GitIgnoreHelper.js';
 export {
@@ -123,6 +125,7 @@ export {
   type SkillFrontmatter,
 } from './provenance/FrontmatterParser.js';
 export {
+  disabledSkillPath,
   matchesNamespace,
   normalizeNamespace,
   resolveProvenance,
@@ -138,7 +141,9 @@ export {
   type BatchDeleteOptions,
   type BatchToggleOptions,
   type DeleteSkillOptions,
+  type ResolveConflictOptions,
+  type ResolveNamespaceOptions,
   type ScopeTargetOptions,
   type SkillBaseServiceOptions,
 } from './service/SkillBaseService.js';
-export { SkillToggler } from './toggle/SkillToggler.js';
+export { pruneEmptyParentDirs, SkillToggler } from './toggle/SkillToggler.js';

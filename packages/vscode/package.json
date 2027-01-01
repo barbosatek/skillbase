@@ -12,8 +12,12 @@
   "engines": {
     "vscode": "^1.90.0"
   },
-  "categories": ["Other"],
-  "activationEvents": ["onStartupFinished"],
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "configuration": {
@@ -150,6 +154,11 @@
         "icon": "$(warning)"
       },
       {
+        "command": "skillbase.resolveNamespaceConflicts",
+        "title": "SkillBase: Resolve Duplicate Conflicts in Namespace",
+        "icon": "$(warning)"
+      },
+      {
         "command": "skillbase.deleteSkill",
         "title": "SkillBase: Delete Skill",
         "icon": "$(trash)"
@@ -225,13 +234,18 @@
           "group": "inline@0"
         },
         {
+          "command": "skillbase.resolveNamespaceConflicts",
+          "when": "view == skillbase.skillsView && viewItem == group:namespace",
+          "group": "skillbase@3"
+        },
+        {
           "command": "skillbase.assignNamespace",
-          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled || viewItem == skill:conflict)",
           "group": "skillbase@1"
         },
         {
           "command": "skillbase.manageSets",
-          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
+          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled || viewItem == skill:conflict)",
           "group": "skillbase@2"
         },
         {

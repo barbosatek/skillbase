@@ -2,6 +2,34 @@ export type ScopeKind = 'global' | 'workspace' | 'nested' | 'custom';
 
 export type SkillStatus = 'enabled' | 'disabled' | 'conflict';
 
+export type SkillPhysicalState = 'active' | 'disabled';
+
+export type SkillConflictKind = 'cross-namespace' | 'same-namespace';
+
+export const UNASSIGNED_NAMESPACE = 'unassigned';
+
+export function formatQualifiedSkillId(namespace: string | null, skillName: string): string {
+  const ns =
+    namespace !== null && namespace.trim().length > 0 ? namespace.trim() : UNASSIGNED_NAMESPACE;
+  return `${ns}/${skillName}`;
+}
+
+export function parseQualifiedSkillId(
+  raw: string,
+): { readonly namespace: string; readonly skillName: string } | null {
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, '');
+  const lastSlash = trimmed.lastIndexOf('/');
+  if (lastSlash <= 0 || lastSlash === trimmed.length - 1) {
+    return null;
+  }
+  const namespace = trimmed.slice(0, lastSlash);
+  const skillName = trimmed.slice(lastSlash + 1);
+  if (namespace.length === 0 || skillName.length === 0) {
+    return null;
+  }
+  return { namespace, skillName };
+}
+
 export type InvocationMode = 'both' | 'user-only' | 'model-only' | 'none';
 
 export type InvocationFilter = 'all' | 'user-only' | 'user-invocable' | 'model-invocable';
@@ -60,11 +88,14 @@ export function matchesInvocationFilter(
   }
 }
 
-export type NamespaceSource = 'manifest' | 'lockfile' | 'frontmatter' | 'unassigned';
+export type NamespaceSource =
+  'manifest' | 'active-provenance' | 'directory' | 'lockfile' | 'frontmatter' | 'unassigned';
 
 export type SkillSetStatus = 'enabled' | 'partial' | 'disabled' | 'empty';
 
-export type ConflictResolution = 'active' | 'disabled';
+export type ConflictResolution = 'active' | 'disabled' | 'newer' | 'older' | (string & {});
+
+export type BatchConflictStrategy = 'prefer-target' | 'skip-conflicts' | 'per-skill-decisions';
 
 export type GitIgnoreMode = 'gitignore' | 'local';
 
@@ -102,7 +133,7 @@ export interface NamespaceGuide {
 }
 
 export interface ExplanationsDocument {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly skills: Readonly<Record<string, SkillExplanation>>;
   readonly namespaces: Readonly<Record<string, NamespaceGuide>>;
 }
@@ -110,11 +141,7 @@ export interface ExplanationsDocument {
 export type SkillGraphBand = 'top' | 'left' | 'spine' | 'bottom' | 'satellite';
 
 export type SkillGraphEdgeKind =
-  | 'flows-into'
-  | 'invokes'
-  | 'detour'
-  | 'requires'
-  | 'alternative-to';
+  'flows-into' | 'invokes' | 'detour' | 'requires' | 'alternative-to';
 
 export interface SkillGraphMentalModel {
   readonly headline: string;
@@ -235,6 +262,7 @@ export interface CompanionSkillInstallResult {
 
 export interface ExplanationStatusEntry {
   readonly skillName: string;
+  readonly qualifiedId: string;
   readonly scopeId: string;
   readonly scopeLabel: string;
   readonly namespace: string | null;
@@ -282,8 +310,14 @@ export interface ShadowInfo {
 
 export interface Skill {
   readonly name: string;
+  readonly qualifiedId: string;
   readonly description: string | null;
   readonly status: SkillStatus;
+  readonly physicalState: SkillPhysicalState;
+  readonly isConflicted: boolean;
+  readonly conflictKind: SkillConflictKind | null;
+  readonly conflictingPeerIds: readonly string[];
+  readonly modifiedAtMs: number;
   readonly scopeId: string;
   readonly scopeKind: ScopeKind;
   readonly scopeLabel: string;
@@ -315,9 +349,15 @@ export interface SkillSetSummary {
   readonly status: SkillSetStatus;
 }
 
+export interface ActiveProvenanceEntry {
+  readonly namespace: string;
+  readonly contentHash: string;
+}
+
 export interface Manifest {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly namespaces: Readonly<Record<string, string>>;
+  readonly activeProvenance: Readonly<Record<string, ActiveProvenanceEntry>>;
   readonly sets: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -333,8 +373,10 @@ export interface UserConfig {
 
 export type DomainErrorCode =
   | 'SkillNotFound'
+  | 'AmbiguousSkill'
   | 'ScopeNotFound'
   | 'SkillConflict'
+  | 'SameNamespaceDuplicate'
   | 'InvalidManifest'
   | 'InvalidConfig'
   | 'SetNotFound'
@@ -350,8 +392,7 @@ export interface DomainError {
 }
 
 export type Result<T, E = DomainError> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: E };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 
 export function ok<T>(value: T): Result<T, never> {
   return { ok: true, value };
@@ -363,15 +404,37 @@ export function err<E = DomainError>(error: E): Result<never, E> {
 
 export interface ToggleOutcome {
   readonly skillName: string;
+  readonly qualifiedId: string;
   readonly scopeId: string;
   readonly action: 'enabled' | 'disabled' | 'skipped' | 'conflict';
   readonly reason?: string;
+  readonly swappedFrom?: string;
+  readonly disabledPeers?: readonly string[];
 }
 
 export interface ToggleBatchResult {
   readonly succeeded: readonly ToggleOutcome[];
   readonly skipped: readonly ToggleOutcome[];
   readonly conflicts: readonly ToggleOutcome[];
+  readonly warnings: readonly string[];
+}
+
+export interface ResolveOutcome {
+  readonly skillName: string;
+  readonly scopeId: string;
+  readonly scopeLabel: string;
+  readonly keptQualifiedId: string;
+  readonly keptPath: string;
+  readonly removedPaths: readonly string[];
+  readonly action: 'resolved' | 'skipped';
+  readonly reason?: string;
+}
+
+export interface ResolveBatchResult {
+  readonly dryRun: boolean;
+  readonly resolved: readonly ResolveOutcome[];
+  readonly skipped: readonly ResolveOutcome[];
+  readonly warnings: readonly string[];
 }
 
 export type DeleteEntryFn = (
@@ -381,6 +444,7 @@ export type DeleteEntryFn = (
 
 export interface DeleteOutcome {
   readonly skillName: string;
+  readonly qualifiedId: string;
   readonly scopeId: string;
   readonly scopeLabel: string;
   readonly status: SkillStatus;

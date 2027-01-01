@@ -14,7 +14,9 @@ describe('SkillBaseService toggling and conflict resolution', () => {
     // Act
     const disableRes = await service.disableSkill('tdd');
     const disableAgain = await service.disableSkill('tdd');
-    const disabledContent = await fs.readFile('/repo/.agents/skills-disabled/tdd/extra.md');
+    const disabledContent = await fs.readFile(
+      '/repo/.agents/skills-disabled/unassigned/tdd/extra.md',
+    );
     const enableRes = await service.enableSkill('tdd');
     const enableAgain = await service.enableSkill('tdd');
 
@@ -48,25 +50,25 @@ describe('SkillBaseService toggling and conflict resolution', () => {
 
     // Act
     const disabled = await service.disableSkill('tdd');
-    const linkWhileDisabled = await fs.readlink('/repo/.agents/skills-disabled/tdd');
+    const linkWhileDisabled = await fs.readlink('/repo/.agents/skills-disabled/unassigned/tdd');
     const enabled = await service.enableSkill('tdd');
     const linkWhileEnabled = await fs.readlink('/repo/.agents/skills/tdd');
 
     // Assert
     expect(disabled.ok).toBe(true);
-    expect(linkWhileDisabled).toBe('../../shared/tdd-src');
+    expect(linkWhileDisabled).toBe('../../../shared/tdd-src');
     expect(enabled.ok).toBe(true);
     expect(linkWhileEnabled).toBe('../../shared/tdd-src');
   });
 
-  it('Given a conflicted skill existing in both active and disabled folders, when toggling, then SkillConflict is returned without overwriting and resolveConflict cleans up the chosen side', async () => {
+  it('Given a same-namespace duplicate skill existing in both active and disabled folders, when toggling, then SameNamespaceDuplicate is returned without overwriting and resolveConflict cleans up the chosen side', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\ndescription: Active version\n---\n',
-      '/repo/.agents/skills-disabled/dup/SKILL.md':
+      '/repo/.agents/skills-disabled/unassigned/dup/SKILL.md':
         '---\nname: dup\ndescription: Disabled version\n---\n',
       '/repo/.agents/skills/dup2/SKILL.md': '---\nname: dup2\n---\n',
-      '/repo/.agents/skills-disabled/dup2/SKILL.md': '---\nname: dup2\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/dup2/SKILL.md': '---\nname: dup2\n---\n',
       '/repo/.agents/skills/clean/SKILL.md': '---\nname: clean\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
@@ -80,20 +82,21 @@ describe('SkillBaseService toggling and conflict resolution', () => {
 
     // Assert
     expect(disableErr.ok).toBe(false);
-    if (!disableErr.ok) expect(disableErr.error.code).toBe('SkillConflict');
+    if (!disableErr.ok) expect(disableErr.error.code).toBe('SameNamespaceDuplicate');
     expect(enableErr.ok).toBe(false);
-    if (!enableErr.ok) expect(enableErr.error.code).toBe('SkillConflict');
+    if (!enableErr.ok) expect(enableErr.error.code).toBe('SameNamespaceDuplicate');
 
     expect(keepActive.ok).toBe(true);
     if (keepActive.ok) {
-      expect(keepActive.value.status).toBe('enabled');
-      expect(keepActive.value.description).toBe('Active version');
+      expect(keepActive.value.keptQualifiedId).toBe('unassigned/dup');
+      expect(keepActive.value.action).toBe('resolved');
     }
-    expect(await fs.exists('/repo/.agents/skills-disabled/dup')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills-disabled/unassigned/dup')).toBe(false);
 
     expect(keepDisabled.ok).toBe(true);
     if (keepDisabled.ok) {
-      expect(keepDisabled.value.status).toBe('disabled');
+      expect(keepDisabled.value.keptQualifiedId).toBe('unassigned/dup2');
+      expect(keepDisabled.value.action).toBe('resolved');
     }
     expect(await fs.exists('/repo/.agents/skills/dup2')).toBe(false);
 
@@ -112,9 +115,9 @@ describe('SkillBaseService toggling and conflict resolution', () => {
         },
       }),
       '/repo/.agents/skills/a/SKILL.md': '---\nname: a\n---\n',
-      '/repo/.agents/skills-disabled/b/SKILL.md': '---\nname: b\n---\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/b/SKILL.md': '---\nname: b\n---\n',
       '/repo/.agents/skills/c/SKILL.md': '---\nname: c\n---\n',
-      '/repo/.agents/skills-disabled/c/SKILL.md': '---\nname: c\n---\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/c/SKILL.md': '---\nname: c\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
 
@@ -148,8 +151,14 @@ describe('SkillBaseService toggling and conflict resolution', () => {
     const toggler = new SkillToggler(fs);
     const ghostSkill = {
       name: 'ghost',
+      qualifiedId: 'unassigned/ghost',
       description: null,
       status: 'disabled' as const,
+      physicalState: 'disabled' as const,
+      isConflicted: false,
+      conflictKind: null,
+      conflictingPeerIds: [],
+      modifiedAtMs: 0,
       scopeId: 'workspace:agent-skills:/repo',
       scopeKind: 'workspace' as const,
       scopeLabel: 'workspace',
@@ -161,8 +170,8 @@ describe('SkillBaseService toggling and conflict resolution', () => {
       invocationMode: 'both' as const,
       sets: [],
       activePath: '/repo/.agents/skills/ghost',
-      disabledPath: '/repo/.agents/skills-disabled/ghost',
-      skillFilePath: '/repo/.agents/skills-disabled/ghost/SKILL.md',
+      disabledPath: '/repo/.agents/skills-disabled/unassigned/ghost',
+      skillFilePath: '/repo/.agents/skills-disabled/unassigned/ghost/SKILL.md',
       isSymlink: false,
       shadowedBy: null,
       contentHash: 'ghost-hash',

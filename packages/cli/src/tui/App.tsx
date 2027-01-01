@@ -20,6 +20,21 @@ export function App(props: AppProps): React.ReactElement {
   const tui = useSkillBaseTui(service);
 
   useInput((input, key) => {
+    if (tui.pendingResolve !== null) {
+      if (key.escape || input === 'c' || input === 'C') {
+        tui.cancelResolve();
+        return;
+      }
+      if (input === 'n' || input === 'N') {
+        void tui.confirmResolveAction('newer');
+        return;
+      }
+      if (input === 'o' || input === 'O') {
+        void tui.confirmResolveAction('older');
+      }
+      return;
+    }
+
     if (tui.pendingDelete !== null) {
       if (input === 'n' || input === 'N' || key.escape) {
         tui.cancelDelete();
@@ -130,14 +145,19 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (input === 'x') {
+      tui.requestResolveSelected();
+      return;
+    }
+
     if (input === 'r') {
       void tui.refresh();
     }
   });
 
-  const enabledCount = tui.skills.filter((s) => s.status === 'enabled').length;
-  const disabledCount = tui.skills.filter((s) => s.status === 'disabled').length;
-  const conflictCount = tui.skills.filter((s) => s.status === 'conflict').length;
+  const enabledCount = tui.skills.filter((s) => s.physicalState === 'active').length;
+  const disabledCount = tui.skills.filter((s) => s.physicalState === 'disabled').length;
+  const conflictCount = tui.skills.filter((s) => s.isConflicted).length;
 
   const start = Math.max(
     0,
@@ -170,11 +190,7 @@ export function App(props: AppProps): React.ReactElement {
           </Box>
         ) : (
           visibleRows.map((row, offset) => (
-            <SkillRow
-              key={row.id}
-              row={row}
-              isSelected={start + offset === tui.selectedIndex}
-            />
+            <SkillRow key={row.id} row={row} isSelected={start + offset === tui.selectedIndex} />
           ))
         )}
       </Box>
@@ -186,6 +202,7 @@ export function App(props: AppProps): React.ReactElement {
         isError={tui.isError}
         isSearching={tui.isSearching}
         pendingDelete={tui.pendingDelete}
+        pendingResolve={tui.pendingResolve}
       />
     </Box>
   );

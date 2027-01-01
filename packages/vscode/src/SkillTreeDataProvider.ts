@@ -6,11 +6,7 @@ import {
   type SkillSetSummary,
 } from '@skillbase/core';
 import { buildSkillResourceUri } from './SkillDecorationProvider.js';
-import type {
-  Disposable,
-  TreeDataProviderLike,
-  TreeItemDescriptor,
-} from './vscodeApi.js';
+import type { Disposable, TreeDataProviderLike, TreeItemDescriptor } from './vscodeApi.js';
 
 export type TreeGroupMode = 'namespace' | 'set' | 'scope';
 
@@ -76,8 +72,19 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     return { skills: this.skills, sets: this.sets };
   }
 
-  findSkillNode(scopeId: string, skillName: string): SkillTreeNode | undefined {
-    const match = this.skills.find((s) => s.scopeId === scopeId && s.name === skillName);
+  findSkillNode(
+    scopeId: string,
+    skillName: string,
+    qualifiedId?: string,
+    physicalState?: Skill['physicalState'],
+  ): SkillTreeNode | undefined {
+    const match = this.skills.find(
+      (s) =>
+        s.scopeId === scopeId &&
+        s.name === skillName &&
+        (qualifiedId === undefined || s.qualifiedId === qualifiedId) &&
+        (physicalState === undefined || s.physicalState === physicalState),
+    );
     return match !== undefined ? { kind: 'skill', skill: match } : undefined;
   }
 
@@ -134,8 +141,8 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
 
   getTreeItem(element: SkillBaseTreeNode): TreeItemDescriptor {
     if (element.kind === 'group') {
-      const enabledCount = element.skills.filter((s) => s.status === 'enabled').length;
-      const conflictCount = element.skills.filter((s) => s.status === 'conflict').length;
+      const enabledCount = element.skills.filter((s) => s.physicalState === 'active').length;
+      const conflictCount = element.skills.filter((s) => s.isConflicted).length;
       const conflictSuffix = conflictCount > 0 ? ` • ${conflictCount} conflict` : '';
       const iconId =
         element.groupType === 'namespace'
@@ -159,12 +166,8 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     }
 
     const { skill } = element;
-    const iconId =
-      skill.status === 'enabled'
-        ? 'check'
-        : skill.status === 'disabled'
-          ? 'circle-outline'
-          : 'warning';
+    const isActive = skill.physicalState === 'active';
+    const iconId = skill.isConflicted ? 'warning' : isActive ? 'check' : 'circle-outline';
 
     const descParts: string[] = [skill.scopeLabel];
     if (skill.invocationMode !== 'both') {
@@ -181,12 +184,17 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     } else if (skill.explanationStatus === 'missing') {
       descParts.push('no explanation');
     }
-    if (skill.status === 'conflict') {
+    if (skill.isConflicted) {
+      if (skill.conflictKind === 'same-namespace' && skill.modifiedAtMs > 0) {
+        descParts.push(
+          `${skill.physicalState} • ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)}`,
+        );
+      }
       descParts.push('CONFLICT');
     }
 
     const tooltipLines = [
-      `${skill.namespace ?? 'unassigned'}/${skill.name} [${skill.status}]`,
+      `${skill.namespace ?? 'unassigned'}/${skill.name} [${skill.physicalState}${skill.isConflicted ? ' • conflict' : ''}]`,
       `Scope: ${skill.scopeLabel}`,
     ];
     if (skill.invocationMode !== 'both') {
@@ -195,38 +203,51 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     if (skill.explanation !== null) {
       tooltipLines.push(skill.explanation.summary);
       if (skill.explanationStatus === 'stale') {
-        tooltipLines.push(
-          `Stale explanation — run /skillbase-setup ${skill.name} to refresh.`,
-        );
+        tooltipLines.push(`Stale explanation — run /skillbase-setup ${skill.name} to refresh.`);
       }
     } else {
       if (skill.description !== null) {
         tooltipLines.push(skill.description);
       }
-      tooltipLines.push(
-        `No SkillBase explanation yet — run /skillbase-setup ${skill.name}.`,
-      );
+      tooltipLines.push(`No SkillBase explanation yet — run /skillbase-setup ${skill.name}.`);
     }
     if (skill.shadowedBy !== null) {
       tooltipLines.push(`Shadowed by: ${skill.shadowedBy.shadowedByScopeLabel}`);
     }
-    if (skill.status === 'conflict') {
-      tooltipLines.push('Conflict: present in both active and disabled directories.');
+    if (skill.conflictKind === 'cross-namespace' && skill.conflictingPeerIds.length > 0) {
+      tooltipLines.push(
+        `Cross-namespace conflict with: ${skill.conflictingPeerIds.join(', ')}. Enabling this copy automatically disables the active rival.`,
+      );
+    } else if (skill.conflictKind === 'same-namespace') {
+      tooltipLines.push(
+        `Same-namespace duplicate (modified ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)}). Resolve to keep one copy.`,
+      );
     }
 
     const encodedNodeArg = encodeURIComponent(JSON.stringify([{ kind: 'skill', skill }]));
     const tooltipMarkdownLines = [
-      `**${skill.namespace ?? 'unassigned'}/${skill.name}** \`${skill.status}\` • \`${skill.scopeLabel}\``,
+      `**${skill.namespace ?? 'unassigned'}/${skill.name}** \`${skill.physicalState}\`${skill.isConflicted ? ' `conflict`' : ''} • \`${skill.scopeLabel}\``,
       '',
       skill.explanation?.summary ?? skill.description ?? '_No explanation stored yet._',
       '',
-      skill.status === 'conflict'
+      skill.conflictKind === 'same-namespace'
         ? `[Resolve Conflict](command:skillbase.resolveConflict?${encodedNodeArg}) • [Open Raw SKILL.md](command:skillbase.openRawSkillFile?${encodedNodeArg})`
-        : `[${skill.status === 'enabled' ? 'Disable' : 'Enable'}](command:skillbase.toggleSkill?${encodedNodeArg}) • [Open Raw SKILL.md](command:skillbase.openRawSkillFile?${encodedNodeArg})`,
+        : skill.conflictKind === 'cross-namespace'
+          ? `[${isActive ? 'Disable' : 'Enable (Swap)'}](command:skillbase.toggleSkill?${encodedNodeArg}) • [Resolve Conflict](command:skillbase.resolveConflict?${encodedNodeArg}) • [Open Raw SKILL.md](command:skillbase.openRawSkillFile?${encodedNodeArg})`
+          : `[${isActive ? 'Disable' : 'Enable'}](command:skillbase.toggleSkill?${encodedNodeArg}) • [Open Raw SKILL.md](command:skillbase.openRawSkillFile?${encodedNodeArg})`,
     ];
 
+    const checkboxTooltip =
+      skill.conflictKind === 'same-namespace'
+        ? 'Same-namespace duplicate: resolve before toggling'
+        : skill.conflictKind === 'cross-namespace' && !isActive
+          ? `Enable ${skill.qualifiedId} (disables ${skill.conflictingPeerIds.join(', ')})`
+          : isActive
+            ? `Disable ${skill.name}`
+            : `Enable ${skill.name}`;
+
     return {
-      id: `skill:${this.groupMode}:${skill.scopeId}:${skill.name}`,
+      id: `skill:${this.groupMode}:${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`,
       label: skill.name,
       description: descParts.join(' • '),
       tooltip: tooltipLines.join('\n'),
@@ -234,13 +255,8 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       contextValue: `skill:${skill.status}`,
       collapsibleState: 'none',
       iconId,
-      checkboxState: skill.status === 'enabled' ? 'checked' : 'unchecked',
-      checkboxTooltip:
-        skill.status === 'conflict'
-          ? 'Conflict: resolve before enabling'
-          : skill.status === 'enabled'
-            ? `Disable ${skill.name}`
-            : `Enable ${skill.name}`,
+      checkboxState: isActive ? 'checked' : 'unchecked',
+      checkboxTooltip,
       resourceUri: buildSkillResourceUri(skill),
       command: {
         command: 'skillbase.openSkillFile',
@@ -313,7 +329,16 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       groupType: this.groupMode,
       groupKey: key,
       label: key,
-      skills: [...(groups.get(key) ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+      skills: [...(groups.get(key) ?? [])].sort((a, b) => {
+        const nameCmp = a.name.localeCompare(b.name);
+        if (nameCmp !== 0) {
+          return nameCmp;
+        }
+        if (a.physicalState !== b.physicalState) {
+          return a.physicalState === 'active' ? -1 : 1;
+        }
+        return a.qualifiedId.localeCompare(b.qualifiedId);
+      }),
     }));
   }
 

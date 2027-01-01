@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
-import type {
-  ExplanationsDocument,
-  NamespaceGuide,
-  SkillExplanation,
-  WorkspaceDocReference,
+import {
+  parseQualifiedSkillId,
+  type ExplanationsDocument,
+  type NamespaceGuide,
+  type SkillExplanation,
+  type WorkspaceDocReference,
 } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
@@ -114,16 +115,13 @@ function canonicalizeSkillExplanation(entry: SkillExplanation): SkillExplanation
 
 export function createEmptyExplanationsDocument(): ExplanationsDocument {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     skills: {},
     namespaces: {},
   };
 }
 
-export function computeSkillContentHash(
-  skillMarkdown: string,
-  openaiYaml?: string | null,
-): string {
+export function computeSkillContentHash(skillMarkdown: string, openaiYaml?: string | null): string {
   const normalizedSkill = skillMarkdown.replace(/\r\n/g, '\n');
   const normalizedYaml =
     openaiYaml !== undefined && openaiYaml !== null ? openaiYaml.replace(/\r\n/g, '\n') : '';
@@ -150,7 +148,10 @@ export function parseOpenAiYamlAllowImplicitInvocation(yaml: string): boolean | 
     if (key !== 'allow_implicit_invocation') {
       continue;
     }
-    const val = withoutComment.slice(colonIdx + 1).trim().toLowerCase();
+    const val = withoutComment
+      .slice(colonIdx + 1)
+      .trim()
+      .toLowerCase();
     if (val === 'false') {
       return false;
     }
@@ -221,7 +222,7 @@ export function serializeExplanations(doc: ExplanationsDocument): string {
 
   return `${JSON.stringify(
     {
-      schemaVersion: 1,
+      schemaVersion: 2,
       skills: sortedSkills,
       namespaces: sortedNamespaces,
     },
@@ -268,12 +269,22 @@ export class ExplanationStore {
       };
     }
 
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 2) {
+      return {
+        document: createEmptyExplanationsDocument(),
+        warning: `Explanations file at ${explanationsPath} uses unsupported schemaVersion "${String(parsed.schemaVersion)}" (expected 2). Run "/skillbase-setup" to regenerate.`,
+      };
+    }
+
     const skills: Record<string, SkillExplanation> = {};
     if (isRecord(parsed.skills)) {
-      for (const [name, rawEntry] of Object.entries(parsed.skills)) {
+      for (const [qualifiedId, rawEntry] of Object.entries(parsed.skills)) {
+        if (parseQualifiedSkillId(qualifiedId) === null) {
+          continue;
+        }
         const normalized = normalizeSkillExplanation(rawEntry);
         if (normalized !== null) {
-          skills[name] = normalized;
+          skills[qualifiedId] = normalized;
         }
       }
     }
@@ -290,7 +301,7 @@ export class ExplanationStore {
 
     return {
       document: {
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills,
         namespaces,
       },
@@ -338,8 +349,8 @@ export class ExplanationStore {
       return { exists: true, valid: false, errors, formatted: false };
     }
 
-    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
-      errors.push(`Unsupported schemaVersion "${String(parsed.schemaVersion)}"; expected 1.`);
+    if (parsed.schemaVersion !== 2) {
+      errors.push(`Unsupported schemaVersion "${String(parsed.schemaVersion)}"; expected 2.`);
     }
 
     const normalizedSkills: Record<string, SkillExplanation> = {};
@@ -347,32 +358,38 @@ export class ExplanationStore {
       if (!isRecord(parsed.skills)) {
         errors.push('Field "skills" must be an object.');
       } else {
-        for (const [name, rawEntry] of Object.entries(parsed.skills)) {
+        for (const [qualifiedId, rawEntry] of Object.entries(parsed.skills)) {
+          if (parseQualifiedSkillId(qualifiedId) === null) {
+            errors.push(
+              `skills["${qualifiedId}"] must be a namespace-qualified ID ("<namespace>/<skill-name>").`,
+            );
+            continue;
+          }
           if (!isRecord(rawEntry)) {
-            errors.push(`skills["${name}"] must be an object.`);
+            errors.push(`skills["${qualifiedId}"] must be an object.`);
             continue;
           }
           if ('produces' in rawEntry) {
             errors.push(
-              `skills["${name}"].produces is no longer supported; use docsRead and docsWritten.`,
+              `skills["${qualifiedId}"].produces is no longer supported; use docsRead and docsWritten.`,
             );
           }
           if ('externalWrites' in rawEntry) {
             errors.push(
-              `skills["${name}"].externalWrites is no longer supported; use docsRead and docsWritten.`,
+              `skills["${qualifiedId}"].externalWrites is no longer supported; use docsRead and docsWritten.`,
             );
           }
           if (toOptionalString(rawEntry.summary) === null) {
-            errors.push(`skills["${name}"].summary must be a non-empty string.`);
+            errors.push(`skills["${qualifiedId}"].summary must be a non-empty string.`);
           }
           if (toOptionalString(rawEntry.contentHash) === null) {
-            errors.push(`skills["${name}"].contentHash must be a non-empty string.`);
+            errors.push(`skills["${qualifiedId}"].contentHash must be a non-empty string.`);
           }
-          validateWorkspaceDocReferences(name, 'docsRead', rawEntry.docsRead, errors);
-          validateWorkspaceDocReferences(name, 'docsWritten', rawEntry.docsWritten, errors);
+          validateWorkspaceDocReferences(qualifiedId, 'docsRead', rawEntry.docsRead, errors);
+          validateWorkspaceDocReferences(qualifiedId, 'docsWritten', rawEntry.docsWritten, errors);
           const normalized = normalizeSkillExplanation(rawEntry);
           if (normalized !== null) {
-            normalizedSkills[name] = normalized;
+            normalizedSkills[qualifiedId] = normalized;
           }
         }
       }
@@ -401,7 +418,7 @@ export class ExplanationStore {
     }
 
     const serialized = serializeExplanations({
-      schemaVersion: 1,
+      schemaVersion: 2,
       skills: normalizedSkills,
       namespaces: normalizedNamespaces,
     });
@@ -444,7 +461,7 @@ export class ExplanationStore {
     await this.fs.writeFile(
       explanationsPath,
       serializeExplanations({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: nextSkills,
         namespaces: document.namespaces,
       }),

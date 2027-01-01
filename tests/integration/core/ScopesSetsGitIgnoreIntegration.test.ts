@@ -64,15 +64,17 @@ describe('Multi-scope, Skill Sets, and GitIgnore integration (real filesystem)',
         (s) => s.scopeKind === 'workspace' && s.name === 'shared',
       );
       expect(wsShared?.shadowedBy?.shadowedByScopeLabel).toBe('nested:packages/app');
-      expect(discovered.value.some((s) => s.scopeKind === 'custom' && s.name === 'custom-one')).toBe(
-        true,
-      );
+      expect(
+        discovered.value.some((s) => s.scopeKind === 'custom' && s.name === 'custom-one'),
+      ).toBe(true);
     }
 
     expect(disSet.ok).toBe(true);
     expect(
       await fs
-        .access(path.join(repoDir, '.agents', 'skills-disabled', 'shared', 'SKILL.md'))
+        .access(
+          path.join(repoDir, '.agents', 'skills-disabled', 'unassigned', 'shared', 'SKILL.md'),
+        )
         .then(() => true)
         .catch(() => false),
     ).toBe(true);

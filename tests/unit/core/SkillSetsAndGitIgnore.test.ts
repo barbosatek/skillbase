@@ -8,7 +8,7 @@ describe('SkillBaseService custom skill sets', () => {
     const fs = new InMemoryFileSystem({
       '/repo/.agents/skills/react/SKILL.md': '---\nname: react\n---\n',
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
-      '/repo/.agents/skills-disabled/writing/SKILL.md': '---\nname: writing\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/writing/SKILL.md': '---\nname: writing\n---\n',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
 
@@ -63,12 +63,12 @@ describe('SkillBaseService custom skill sets', () => {
 
     expect(removedFromWork.ok).toBe(true);
     if (removedFromWork.ok) {
-      expect(removedFromWork.value.skills).toEqual(['tdd']);
+      expect(removedFromWork.value.skills).toEqual(['unassigned/tdd']);
     }
 
     expect(deletedFe.ok).toBe(true);
     // Deleting a set does not delete skill files on disk
-    expect(await fs.exists('/repo/.agents/skills-disabled/react/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills-disabled/unassigned/react/SKILL.md')).toBe(true);
   });
 
   it('Given unknown sets or invalid arguments, when set APIs run, then typed domain errors are returned', async () => {

@@ -92,15 +92,21 @@ describe('Invocation metadata parsing and filtering', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { workflow: ['grill-me', 'tdd', 'internal'] },
+        activeProvenance: {},
+        sets: {
+          workflow: [
+            'mattpocock/skills/grill-me',
+            'mattpocock/skills/tdd',
+            'mattpocock/skills/internal',
+          ],
+        },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md':
         '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
-      '/repo/.agents/skills/internal/SKILL.md':
-        '---\nname: internal\nuser-invocable: false\n---\n',
+      '/repo/.agents/skills/internal/SKILL.md': '---\nname: internal\nuser-invocable: false\n---\n',
       '/repo/.agents/skills/muted/SKILL.md':
         '---\nname: muted\nuser-invocable: false\ndisable-model-invocation: true\n---\n',
     });
@@ -167,7 +173,7 @@ describe('Invocation metadata parsing and filtering', () => {
     // Assert
     expect(result).toEqual({
       ok: true,
-      value: { succeeded: [], skipped: [], conflicts: [] },
+      value: { succeeded: [], skipped: [], conflicts: [], warnings: [] },
     });
     expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(true);
   });

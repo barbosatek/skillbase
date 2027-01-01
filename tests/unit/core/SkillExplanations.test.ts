@@ -55,9 +55,9 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
       '/repo/.agents/skills/codex-cmd/SKILL.md': codexMd,
       '/repo/.agents/skills/codex-cmd/agents/openai.yaml': codexYaml,
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'grill-me': {
+          'mattpocock/skills/grill-me': {
             summary: 'Interviews the user branch by branch until a design is clear.',
             whenToUse: ['Before writing a spec when requirements are fuzzy.'],
             howItWorks: [
@@ -78,7 +78,7 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
             contentHash: grillHash,
             updatedAt: '2026-12-27T00:00:00Z',
           },
-          tdd: {
+          'mattpocock/skills/tdd': {
             summary: 'Old TDD explanation',
             docsRead: [],
             docsWritten: [],
@@ -167,9 +167,9 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     const storePath = '/repo/.agents/skillbase-explanations.json';
     const fs = new InMemoryFileSystem({
       [storePath]: JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          legacySkill: {
+          'unassigned/legacySkill': {
             summary: 'Legacy record',
             produces: 'Old artifact',
             externalWrites: ['none'],
@@ -178,7 +178,7 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
             contentHash: 'h1',
             updatedAt: '2026-12-31T00:00:00Z',
           },
-          badDocs: {
+          'unassigned/badDocs': {
             summary: 'Invalid docs record',
             docsRead: [
               'not-an-object',
@@ -203,9 +203,9 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     await fs.writeFile(
       storePath,
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          'z-skill': {
+          'unassigned/z-skill': {
             summary: '  Z skill summary  ',
             docsRead: [
               { path: '  GLOSSARY.md  ', purpose: '  Reads domain terms.  ' },
@@ -218,7 +218,7 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
             contentHash: 'hash-z',
             updatedAt: '2026-12-31T00:00:00Z',
           },
-          'a-skill': {
+          'unassigned/a-skill': {
             summary: 'A skill summary',
             docsRead: [],
             docsWritten: [],
@@ -238,22 +238,30 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     expect(invalidRes.valid).toBe(false);
     expect(invalidRes.errors).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('skills["legacySkill"].produces'),
-        expect.stringContaining('skills["legacySkill"].externalWrites'),
-        expect.stringContaining('skills["badDocs"].docsRead[0] must be an object'),
-        expect.stringContaining('skills["badDocs"].docsRead[1].path must be a non-empty string'),
-        expect.stringContaining('skills["badDocs"].docsRead[2].purpose must be a non-empty string'),
-        expect.stringContaining('skills["badDocs"].docsRead[3].path "GLOSSARY.md" is duplicated'),
-        expect.stringContaining('skills["badDocs"].docsWritten must be an array'),
+        expect.stringContaining('skills["unassigned/legacySkill"].produces'),
+        expect.stringContaining('skills["unassigned/legacySkill"].externalWrites'),
+        expect.stringContaining('skills["unassigned/badDocs"].docsRead[0] must be an object'),
+        expect.stringContaining(
+          'skills["unassigned/badDocs"].docsRead[1].path must be a non-empty string',
+        ),
+        expect.stringContaining(
+          'skills["unassigned/badDocs"].docsRead[2].purpose must be a non-empty string',
+        ),
+        expect.stringContaining(
+          'skills["unassigned/badDocs"].docsRead[3].path "GLOSSARY.md" is duplicated',
+        ),
+        expect.stringContaining('skills["unassigned/badDocs"].docsWritten must be an array'),
       ]),
     );
 
     expect(validRes).toEqual({ exists: true, valid: true, errors: [], formatted: true });
     expect(secondValidRes).toEqual({ exists: true, valid: true, errors: [], formatted: false });
-    expect(written.indexOf('"a-skill"')).toBeLessThan(written.indexOf('"z-skill"'));
+    expect(written.indexOf('"unassigned/a-skill"')).toBeLessThan(
+      written.indexOf('"unassigned/z-skill"'),
+    );
     expect(written.indexOf('"AGENTS.md"')).toBeLessThan(written.indexOf('"GLOSSARY.md"'));
     expect(written.indexOf('"docs/adr/*.md"')).toBeLessThan(written.indexOf('"docs/specs/*.md"'));
-    expect(readAfter.document.skills['z-skill']?.docsRead).toEqual([
+    expect(readAfter.document.skills['unassigned/z-skill']?.docsRead).toEqual([
       { path: 'AGENTS.md', purpose: 'Reads workspace rules.' },
       { path: 'GLOSSARY.md', purpose: 'Reads domain terms.' },
     ]);
@@ -291,7 +299,7 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     // Assert
     expect(BUNDLED_COMPANION_SKILLS.map((s) => s.name)).toEqual([SETUP_COMPANION_SKILL_NAME]);
     expect(SETUP_COMPANION_SKILL_NAME).toBe('skillbase-setup');
-    expect(SETUP_COMPANION_SKILL_VERSION).toBe('2.0.0');
+    expect(SETUP_COMPANION_SKILL_VERSION).toBe('3.0.0');
 
     expect(md).toContain(`name: ${SETUP_COMPANION_SKILL_NAME}`);
     expect(md).toContain('disable-model-invocation: true');
@@ -355,7 +363,7 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
   it('Given a disabled companion skill copy, when installCompanionSkill runs, then it updates in place without creating an active conflict copy', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
-      [`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`]:
+      [`/home/dev/.agents/skills-disabled/unassigned/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`]:
         '---\nname: skillbase-setup\nskillbase-companion-version: 1.0.0\n---\nold',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
@@ -366,13 +374,15 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
       `/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`,
     );
     const disabledContent = await fs.readFile(
-      `/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`,
+      `/home/dev/.agents/skills-disabled/unassigned/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`,
     );
 
     // Assert
     expect(updated.action).toBe('updated');
     expect(activeExists).toBe(false);
-    expect(disabledContent).toContain(`skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`);
+    expect(disabledContent).toContain(
+      `skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`,
+    );
   });
 
   it('Given installAllCompanionSkills runs twice, then skillbase-setup installs and reports up-to-date without legacy cleanup properties', async () => {
@@ -399,16 +409,16 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
       '/repo/.agents/skills/keep/SKILL.md': '---\nname: keep\n---\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          tdd: {
+          'unassigned/tdd': {
             summary: 'TDD',
             docsRead: [],
             docsWritten: [],
             contentHash: 'abc',
             updatedAt: '2026-12-27T00:00:00Z',
           },
-          keep: {
+          'unassigned/keep': {
             summary: 'Keep',
             docsRead: [],
             docsWritten: [],
@@ -423,13 +433,13 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
 
     // Act
     const delRes = await service.deleteSkill('tdd', { scopeFilter: 'workspace' });
-    const afterDoc = JSON.parse(
-      await fs.readFile('/repo/.agents/skillbase-explanations.json'),
-    ) as { skills: Record<string, unknown> };
+    const afterDoc = JSON.parse(await fs.readFile('/repo/.agents/skillbase-explanations.json')) as {
+      skills: Record<string, unknown>;
+    };
 
     // Assert
     expect(delRes.ok).toBe(true);
-    expect(Object.keys(afterDoc.skills)).toEqual(['keep']);
+    expect(Object.keys(afterDoc.skills)).toEqual(['unassigned/keep']);
   });
 
   it('extractCompanionSkillVersion_MissingOrMalformedFrontmatter_ReturnsNull', () => {
@@ -450,9 +460,9 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
       '/repo/.agents/skills/alpha/SKILL.md': '---\nname: alpha\ndescription: Alpha desc\n---\n',
       '/repo/.agents/skills/beta/SKILL.md': '---\nname: beta\n---\nNew beta body\n',
       '/repo/.agents/skillbase-explanations.json': JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: 1,
         skills: {
-          badSkill: { summary: 42 },
+          'unassigned/badSkill': { summary: 42 },
         },
         namespaces: {
           badNs: 'not-an-object',
@@ -468,9 +478,9 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     await fs.writeFile(
       '/repo/.agents/skillbase-explanations.json',
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         skills: {
-          beta: {
+          'unassigned/beta': {
             summary: 'Old beta summary.',
             docsRead: [{ path: 'TESTING_STANDARDS.md', purpose: 'Reads test conventions.' }],
             docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes test notes.' }],

@@ -18,22 +18,31 @@ describe('SkillBaseService deletion engine', () => {
         2,
       ),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: { tdd: 'custom', keep: 'mattpocock' },
-        sets: { core: ['tdd', 'keep'], extra: ['dup'] },
+        activeProvenance: {},
+        sets: { core: ['custom/tdd', 'mattpocock/keep'], extra: ['mattpocock/skills/dup'] },
       }),
       '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n',
       '/repo/.agents/skills/keep/SKILL.md': '---\nname: keep\n---\n',
-      '/repo/.agents/skills-disabled/old/SKILL.md': '---\nname: old\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/old/SKILL.md': '---\nname: old\n---\n',
       '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nactive',
-      '/repo/.agents/skills-disabled/dup/SKILL.md': '---\nname: dup\n---\ndisabled',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md':
+        '---\nname: dup\n---\ndisabled',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
 
     // Act
     const delActive = await service.deleteSkill('tdd', { scopeFilter: 'workspace' });
     const delDisabled = await service.deleteSkill('old', { scopeFilter: 'workspace' });
-    const delConflict = await service.deleteSkill('dup', { scopeFilter: 'workspace' });
+    const delDupActive = await service.deleteSkill('dup', {
+      scopeFilter: 'workspace',
+      physicalState: 'active',
+    });
+    const delDupDisabled = await service.deleteSkill('dup', {
+      scopeFilter: 'workspace',
+      physicalState: 'disabled',
+    });
     const manifestAfter = JSON.parse(await fs.readFile('/repo/.agents/skillbase.json')) as {
       namespaces: Record<string, string>;
       sets: Record<string, string[]>;
@@ -52,17 +61,15 @@ describe('SkillBaseService deletion engine', () => {
     expect(await fs.exists('/repo/.agents/skills/tdd')).toBe(false);
 
     expect(delDisabled.ok).toBe(true);
-    expect(await fs.exists('/repo/.agents/skills-disabled/old')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills-disabled/unassigned/old')).toBe(false);
 
-    expect(delConflict.ok).toBe(true);
-    if (delConflict.ok) {
-      expect(delConflict.value.pathsRemoved).toHaveLength(2);
-    }
+    expect(delDupActive.ok).toBe(true);
+    expect(delDupDisabled.ok).toBe(true);
     expect(await fs.exists('/repo/.agents/skills/dup')).toBe(false);
-    expect(await fs.exists('/repo/.agents/skills-disabled/dup')).toBe(false);
+    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/dup')).toBe(false);
 
     expect(manifestAfter.namespaces).toEqual({ keep: 'mattpocock' });
-    expect(manifestAfter.sets).toEqual({ core: ['keep'], extra: [] });
+    expect(manifestAfter.sets).toEqual({ core: ['mattpocock/keep'], extra: [] });
     expect(Object.keys(lockAfter.skills)).toEqual(['keep']);
     expect(await fs.exists('/repo/.agents/skills/keep/SKILL.md')).toBe(true);
   });
@@ -155,9 +162,10 @@ describe('SkillBaseService deletion engine', () => {
         },
       }),
       '/repo/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {},
-        sets: { dev: ['tdd', 'react'] },
+        activeProvenance: {},
+        sets: { dev: ['mattpocock/skills/tdd', 'poteto/react'] },
       }),
       '/repo/.agents/skills/grill-me/SKILL.md':
         '---\nname: grill-me\ndisable-model-invocation: true\n---\n',
