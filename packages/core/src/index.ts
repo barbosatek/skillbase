@@ -49,6 +49,7 @@ export {
   type Manifest,
   type MoveAction,
   type MoveBatchResult,
+  type MoveDirection,
   type MoveOutcome,
   type NamespaceGraphResult,
   type NamespaceGuide,

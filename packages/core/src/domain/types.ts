@@ -508,6 +508,8 @@ export interface DeleteBatchResult {
   readonly warnings: readonly string[];
 }
 
+export type MoveDirection = 'move' | 'promote' | 'demote';
+
 export type MoveAction = 'moved' | 'replaced' | 'skipped' | 'blocked';
 
 export interface MoveOutcome {

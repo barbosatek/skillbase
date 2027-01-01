@@ -22,6 +22,7 @@ import type {
   InvocationFilter,
   Manifest,
   MoveBatchResult,
+  MoveDirection,
   NamespaceGraphResult,
   NamespaceGuide,
   NamespaceGuideResult,
@@ -1080,9 +1081,15 @@ export class SkillBaseService {
     return this.executeMoveSet(setName, 'demote', options);
   }
 
+  private static readonly SCOPE_PRECEDENCE_ORDER = {
+    nested: 0,
+    workspace: 1,
+    global: 2,
+  } as const;
+
   private resolveTargetScopeForMove(
     sourceScope: Scope,
-    direction: 'move' | 'promote' | 'demote',
+    direction: MoveDirection,
     allScopes: readonly Scope[],
     explicitToScope: string | undefined,
   ): Result<Scope, DomainError> {
@@ -1095,29 +1102,18 @@ export class SkillBaseService {
           details: { toScope: explicitToScope },
         });
       }
-      if (direction === 'promote') {
-        const order = { nested: 0, workspace: 1, global: 2 } as const;
-        if (
+      if (direction === 'promote' || direction === 'demote') {
+        const order = SkillBaseService.SCOPE_PRECEDENCE_ORDER;
+        const invalidDirection =
           sourceScope.kind === 'custom' ||
           target.kind === 'custom' ||
-          order[target.kind] <= order[sourceScope.kind]
-        ) {
+          (direction === 'promote'
+            ? order[target.kind] <= order[sourceScope.kind]
+            : order[target.kind] >= order[sourceScope.kind]);
+        if (invalidDirection) {
           return err({
             code: 'InvalidTargetScope',
-            message: `Cannot promote from ${sourceScope.label} to ${target.label}. Use "move" for arbitrary scope targets.`,
-            details: { fromScope: sourceScope.label, toScope: target.label },
-          });
-        }
-      } else if (direction === 'demote') {
-        const order = { nested: 0, workspace: 1, global: 2 } as const;
-        if (
-          sourceScope.kind === 'custom' ||
-          target.kind === 'custom' ||
-          order[target.kind] >= order[sourceScope.kind]
-        ) {
-          return err({
-            code: 'InvalidTargetScope',
-            message: `Cannot demote from ${sourceScope.label} to ${target.label}. Use "move" for arbitrary scope targets.`,
+            message: `Cannot ${direction} from ${sourceScope.label} to ${target.label}. Use "move" for arbitrary scope targets.`,
             details: { fromScope: sourceScope.label, toScope: target.label },
           });
         }
@@ -1134,19 +1130,19 @@ export class SkillBaseService {
 
     if (direction === 'promote') {
       if (sourceScope.kind === 'nested') {
-        const ws = allScopes.find((s) => s.kind === 'workspace');
-        if (ws !== undefined) {
-          return ok(ws);
+        const workspaceScope = allScopes.find((s) => s.kind === 'workspace');
+        if (workspaceScope !== undefined) {
+          return ok(workspaceScope);
         }
-        const gl = allScopes.find((s) => s.kind === 'global');
-        if (gl !== undefined) {
-          return ok(gl);
+        const globalScope = allScopes.find((s) => s.kind === 'global');
+        if (globalScope !== undefined) {
+          return ok(globalScope);
         }
       }
       if (sourceScope.kind === 'workspace') {
-        const gl = allScopes.find((s) => s.kind === 'global');
-        if (gl !== undefined) {
-          return ok(gl);
+        const globalScope = allScopes.find((s) => s.kind === 'global');
+        if (globalScope !== undefined) {
+          return ok(globalScope);
         }
       }
       return err({
@@ -1158,9 +1154,9 @@ export class SkillBaseService {
 
     // direction === 'demote'
     if (sourceScope.kind === 'global') {
-      const ws = allScopes.find((s) => s.kind === 'workspace');
-      if (ws !== undefined) {
-        return ok(ws);
+      const workspaceScope = allScopes.find((s) => s.kind === 'workspace');
+      if (workspaceScope !== undefined) {
+        return ok(workspaceScope);
       }
     }
     if (sourceScope.kind === 'workspace') {
@@ -1185,7 +1181,7 @@ export class SkillBaseService {
 
   private async executeMoveSkill(
     skillIdentifier: string,
-    direction: 'move' | 'promote' | 'demote',
+    direction: MoveDirection,
     options: MoveOptions,
   ): Promise<Result<MoveBatchResult, DomainError>> {
     const scopeFilter = options.fromScope ?? options.scopeFilter;
@@ -1238,7 +1234,7 @@ export class SkillBaseService {
 
   private async executeMoveNamespace(
     namespace: string,
-    direction: 'move' | 'promote' | 'demote',
+    direction: MoveDirection,
     options: MoveOptions,
   ): Promise<Result<MoveBatchResult, DomainError>> {
     const scopeFilter = options.fromScope ?? options.scopeFilter;
@@ -1273,6 +1269,19 @@ export class SkillBaseService {
         ? nsSkillsRes.value.filter((s) => matchesInvocationFilter(s, options.invocationFilter!))
         : nsSkillsRes.value;
 
+    const conflicted = matching.find((s) => s.isConflicted);
+    if (conflicted !== undefined) {
+      return err({
+        code: 'SkillConflict',
+        message: `Skill "${conflicted.qualifiedId}" is conflicted in ${conflicted.scopeLabel}. Resolve the conflict before moving.`,
+        details: {
+          skillName: conflicted.name,
+          qualifiedId: conflicted.qualifiedId,
+          scopeId: conflicted.scopeId,
+        },
+      });
+    }
+
     const scopeMap = new Map(allScopesRes.value.map((s) => [s.id, s]));
     const items: MoveSkillItem[] = [];
     for (const skill of matching) {
@@ -1303,7 +1312,7 @@ export class SkillBaseService {
 
   private async executeMoveSet(
     setName: string,
-    direction: 'move' | 'promote' | 'demote',
+    direction: MoveDirection,
     options: MoveOptions,
   ): Promise<Result<MoveBatchResult, DomainError>> {
     const trimmed = setName.trim();
@@ -1361,6 +1370,17 @@ export class SkillBaseService {
           ? scopeSkills.filter((s) => matchesInvocationFilter(s, options.invocationFilter!))
           : scopeSkills;
       for (const skill of filtered) {
+        if (skill.isConflicted) {
+          return err({
+            code: 'SkillConflict',
+            message: `Skill "${skill.qualifiedId}" is conflicted in ${sourceScope.label}. Resolve the conflict before moving.`,
+            details: {
+              skillName: skill.name,
+              qualifiedId: skill.qualifiedId,
+              scopeId: sourceScope.id,
+            },
+          });
+        }
         items.push({ skill, sourceScope, targetScope: targetRes.value });
       }
     }

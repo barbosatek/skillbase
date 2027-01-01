@@ -12,6 +12,7 @@ import {
   type CompanionSkillInstallResult,
   type ConflictResolution,
   type InvocationFilter,
+  type MoveDirection,
   type NamespaceGraphResult,
   type NamespaceGuideResult,
   type Skill,
@@ -704,21 +705,23 @@ export function activateSkillBaseExtension(
 
   const runMoveSingleSkill = async (
     skill: Skill,
-    direction: 'move' | 'promote' | 'demote',
+    direction: MoveDirection,
     explicitToScope?: string,
   ): Promise<void> => {
-    const baseOpts = {
-      ...getWorkspaceOpts(),
-      fromScope: skill.scopeId,
-      toScope: explicitToScope,
-    };
-
-    const callMove = (opts: { readonly dryRun?: boolean; readonly replace?: boolean }) =>
-      direction === 'promote'
-        ? service.promoteSkill(skill.qualifiedId, { ...baseOpts, ...opts })
+    let targetScope = explicitToScope;
+    const callMove = (opts: { readonly dryRun?: boolean; readonly replace?: boolean }) => {
+      const moveOpts = {
+        ...getWorkspaceOpts(),
+        fromScope: skill.scopeId,
+        toScope: targetScope,
+        ...opts,
+      };
+      return direction === 'promote'
+        ? service.promoteSkill(skill.qualifiedId, moveOpts)
         : direction === 'demote'
-          ? service.demoteSkill(skill.qualifiedId, { ...baseOpts, ...opts })
-          : service.moveSkill(skill.qualifiedId, { ...baseOpts, ...opts });
+          ? service.demoteSkill(skill.qualifiedId, moveOpts)
+          : service.moveSkill(skill.qualifiedId, moveOpts);
+    };
 
     let dryRes = await callMove({ dryRun: true });
     if (!dryRes.ok && dryRes.error.code === 'AmbiguousTargetScope') {
@@ -735,12 +738,8 @@ export function activateSkillBaseExtension(
       if (picked === undefined) {
         return;
       }
-      dryRes = await service.demoteSkill(skill.qualifiedId, {
-        ...baseOpts,
-        toScope: picked,
-        dryRun: true,
-      });
-      explicitToScope = picked;
+      targetScope = picked;
+      dryRes = await callMove({ dryRun: true });
     }
 
     if (!dryRes.ok) {
@@ -749,9 +748,8 @@ export function activateSkillBaseExtension(
     }
 
     let replace = false;
-    const finalOpts = { ...baseOpts, toScope: explicitToScope };
     if (dryRes.value.blocked.length > 0) {
-      const targetLabel = dryRes.value.blocked[0]?.targetScopeLabel ?? explicitToScope ?? 'target';
+      const targetLabel = dryRes.value.blocked[0]?.targetScopeLabel ?? targetScope ?? 'target';
       const confirmed = await host.showWarningModal(
         `Destination collision: "${skill.name}" already exists in ${targetLabel}`,
         `${dryRes.value.blocked[0]?.reason ?? ''}\nReplace existing target copy?`,
@@ -763,12 +761,7 @@ export function activateSkillBaseExtension(
       replace = true;
     }
 
-    const res =
-      direction === 'promote'
-        ? await service.promoteSkill(skill.qualifiedId, { ...finalOpts, replace })
-        : direction === 'demote'
-          ? await service.demoteSkill(skill.qualifiedId, { ...finalOpts, replace })
-          : await service.moveSkill(skill.qualifiedId, { ...finalOpts, replace });
+    const res = await callMove({ replace });
 
     if (!res.ok) {
       host.showErrorMessage(`SkillBase: ${res.error.message}`);
@@ -1596,6 +1589,7 @@ export function activateSkillBaseExtension(
     }),
 
     host.registerCommand('skillbase.moveGroup', async (arg: unknown) => {
+      const fromScopeId = isSetRootNode(arg) ? arg.set.scopeId : undefined;
       const groupNode: GroupTreeNode | undefined = isSetRootNode(arg)
         ? {
             kind: 'group',
@@ -1625,6 +1619,7 @@ export function activateSkillBaseExtension(
       const activeFilter = treeProvider.getInvocationFilter();
       const moveOpts = {
         ...getWorkspaceOpts(),
+        fromScope: fromScopeId,
         toScope: picked,
         invocationFilter: activeFilter === 'all' ? undefined : activeFilter,
       };

@@ -61,59 +61,44 @@ export class SkillMover {
         skill.physicalState === 'active'
           ? path.join(targetScope.activeDir, skill.name)
           : disabledSkillPath(targetScope.disabledDir, skill.namespace, skill.name);
+      const buildOutcome = (
+        action: MoveOutcome['action'],
+        isSymlink: boolean,
+        reason?: string,
+      ): MoveOutcome => ({
+        skillName: skill.name,
+        qualifiedId: skill.qualifiedId,
+        sourceScopeId: sourceScope.id,
+        sourceScopeLabel: sourceScope.label,
+        targetScopeId: targetScope.id,
+        targetScopeLabel: targetScope.label,
+        sourcePath,
+        targetPath,
+        physicalState: skill.physicalState,
+        isSymlink,
+        action,
+        ...(reason !== undefined ? { reason } : {}),
+      });
 
       if (sourceScope.id === targetScope.id) {
-        skipped.push({
-          skillName: skill.name,
-          qualifiedId: skill.qualifiedId,
-          sourceScopeId: sourceScope.id,
-          sourceScopeLabel: sourceScope.label,
-          targetScopeId: targetScope.id,
-          targetScopeLabel: targetScope.label,
-          sourcePath,
-          targetPath,
-          physicalState: skill.physicalState,
-          isSymlink: skill.isSymlink,
-          action: 'skipped',
-          reason: `Already in ${targetScope.label}`,
-        });
+        skipped.push(buildOutcome('skipped', skill.isSymlink, `Already in ${targetScope.label}`));
         continue;
       }
 
       if (skill.isConflicted) {
-        blocked.push({
-          skillName: skill.name,
-          qualifiedId: skill.qualifiedId,
-          sourceScopeId: sourceScope.id,
-          sourceScopeLabel: sourceScope.label,
-          targetScopeId: targetScope.id,
-          targetScopeLabel: targetScope.label,
-          sourcePath,
-          targetPath,
-          physicalState: skill.physicalState,
-          isSymlink: skill.isSymlink,
-          action: 'blocked',
-          reason: `Skill "${skill.qualifiedId}" is conflicted in ${sourceScope.label}. Resolve the conflict first.`,
-        });
+        blocked.push(
+          buildOutcome(
+            'blocked',
+            skill.isSymlink,
+            `Skill "${skill.qualifiedId}" is conflicted in ${sourceScope.label}. Resolve the conflict first.`,
+          ),
+        );
         continue;
       }
 
       const stat = await this.fs.lstat(sourcePath);
       if (stat === null) {
-        skipped.push({
-          skillName: skill.name,
-          qualifiedId: skill.qualifiedId,
-          sourceScopeId: sourceScope.id,
-          sourceScopeLabel: sourceScope.label,
-          targetScopeId: targetScope.id,
-          targetScopeLabel: targetScope.label,
-          sourcePath,
-          targetPath,
-          physicalState: skill.physicalState,
-          isSymlink: skill.isSymlink,
-          action: 'skipped',
-          reason: 'Source path not found on disk',
-        });
+        skipped.push(buildOutcome('skipped', skill.isSymlink, 'Source path not found on disk'));
         continue;
       }
 
@@ -124,20 +109,13 @@ export class SkillMover {
       const hasCollision = targetMatches.length > 0 || targetPathExists;
 
       if (hasCollision && !params.replace) {
-        blocked.push({
-          skillName: skill.name,
-          qualifiedId: skill.qualifiedId,
-          sourceScopeId: sourceScope.id,
-          sourceScopeLabel: sourceScope.label,
-          targetScopeId: targetScope.id,
-          targetScopeLabel: targetScope.label,
-          sourcePath,
-          targetPath,
-          physicalState: skill.physicalState,
-          isSymlink: stat.isSymbolicLink,
-          action: 'blocked',
-          reason: `Destination collision: "${skill.name}" already exists in ${targetScope.label}. Pass --replace to overwrite.`,
-        });
+        blocked.push(
+          buildOutcome(
+            'blocked',
+            stat.isSymbolicLink,
+            `Destination collision: "${skill.name}" already exists in ${targetScope.label}. Pass --replace to overwrite.`,
+          ),
+        );
         continue;
       }
 
@@ -176,19 +154,7 @@ export class SkillMover {
         globalDemotedActiveNames.push(skill.name);
       }
 
-      moved.push({
-        skillName: skill.name,
-        qualifiedId: skill.qualifiedId,
-        sourceScopeId: sourceScope.id,
-        sourceScopeLabel: sourceScope.label,
-        targetScopeId: targetScope.id,
-        targetScopeLabel: targetScope.label,
-        sourcePath,
-        targetPath,
-        physicalState: skill.physicalState,
-        isSymlink: stat.isSymbolicLink,
-        action: hasCollision ? 'replaced' : 'moved',
-      });
+      moved.push(buildOutcome(hasCollision ? 'replaced' : 'moved', stat.isSymbolicLink));
 
       movedItems.push({
         skill,
@@ -243,19 +209,19 @@ export class SkillMover {
       for (const pair of pairs.values()) {
         const { sourceScope, targetScope, items } = pair;
 
-        const mUpdated = await this.migrateManifests(
-          sourceScope,
-          targetScope,
-          items,
-          params.recreateSetName,
-          warnings,
-        );
-        if (mUpdated) {
+        if (
+          await this.migrateManifests(
+            sourceScope,
+            targetScope,
+            items,
+            params.recreateSetName,
+            warnings,
+          )
+        ) {
           manifestUpdated = true;
         }
 
-        const lUpdated = await this.migrateLockfiles(sourceScope, targetScope, items, warnings);
-        if (lUpdated) {
+        if (await this.migrateLockfiles(sourceScope, targetScope, items, warnings)) {
           lockfileUpdated = true;
         }
 
@@ -272,25 +238,27 @@ export class SkillMover {
           }
         }
 
-        const eUpdated = await this.migrateExplanations(
-          sourceScope,
-          targetScope,
-          items,
-          remainingNamespacesInSource,
-          warnings,
-        );
-        if (eUpdated) {
+        if (
+          await this.migrateExplanations(
+            sourceScope,
+            targetScope,
+            items,
+            remainingNamespacesInSource,
+            warnings,
+          )
+        ) {
           explanationsUpdated = true;
         }
 
-        const gUpdated = await this.migrateGraphs(
-          sourceScope,
-          targetScope,
-          items,
-          remainingNamespacesInSource,
-          warnings,
-        );
-        if (gUpdated) {
+        if (
+          await this.migrateGraphs(
+            sourceScope,
+            targetScope,
+            items,
+            remainingNamespacesInSource,
+            warnings,
+          )
+        ) {
           graphsUpdated = true;
         }
       }
@@ -358,8 +326,16 @@ export class SkillMover {
     for (const { skill, replacedTargetSkills } of items) {
       movedQualifiedIds.add(skill.qualifiedId);
 
-      // Remove replaced target skill references if their qualifiedId differs
+      // Clear stale target provenance and set references for replaced destination copies
       for (const rep of replacedTargetSkills) {
+        if (dstNamespaces[rep.name] !== undefined) {
+          delete dstNamespaces[rep.name];
+          dstChanged = true;
+        }
+        if (dstActiveProv[rep.name] !== undefined) {
+          delete dstActiveProv[rep.name];
+          dstChanged = true;
+        }
         if (rep.qualifiedId !== skill.qualifiedId) {
           for (const setName of Object.keys(dstSets)) {
             const next = (dstSets[setName] ?? []).filter((m) => m !== rep.qualifiedId);
@@ -446,12 +422,21 @@ export class SkillMover {
   private async migrateLockfiles(
     sourceScope: Scope,
     targetScope: Scope,
-    items: readonly { readonly skill: Skill }[],
+    items: readonly {
+      readonly skill: Skill;
+      readonly replacedTargetSkills: readonly Skill[];
+    }[],
     warnings: string[],
   ): Promise<boolean> {
     const movedNames = new Set(items.map((i) => i.skill.name));
+    const replacedNames = new Set<string>();
+    for (const item of items) {
+      for (const rep of item.replacedTargetSkills) {
+        replacedNames.add(rep.name);
+      }
+    }
     const extractedEntries: Record<string, unknown> = {};
-    let srcUpdated = false;
+    let updated = false;
 
     for (const lockfilePath of sourceScope.lockfilePaths) {
       if (!(await this.fs.exists(lockfilePath))) {
@@ -477,7 +462,7 @@ export class SkillMover {
         if (changed) {
           const nextDoc = { ...parsed, skills: skillsMap };
           await this.fs.writeFile(lockfilePath, `${JSON.stringify(nextDoc, null, 2)}\n`);
-          srcUpdated = true;
+          updated = true;
         }
       } catch (lockErr) {
         const msg = lockErr instanceof Error ? lockErr.message : String(lockErr);
@@ -485,14 +470,49 @@ export class SkillMover {
       }
     }
 
+    // Prune replaced target lockfile entries that are not being replaced by an incoming lockfile entry
+    for (const targetLockPath of targetScope.lockfilePaths) {
+      if (!(await this.fs.exists(targetLockPath))) {
+        continue;
+      }
+      try {
+        const raw = await this.fs.readFile(targetLockPath);
+        const parsed: unknown = JSON.parse(raw);
+        if (!isRecord(parsed) || !isRecord(parsed.skills)) {
+          continue;
+        }
+        const skillsMap = { ...parsed.skills };
+        let changed = false;
+        for (const name of replacedNames) {
+          if (
+            extractedEntries[name] === undefined &&
+            Object.prototype.hasOwnProperty.call(skillsMap, name)
+          ) {
+            delete skillsMap[name];
+            changed = true;
+          }
+        }
+        if (changed) {
+          await this.fs.writeFile(
+            targetLockPath,
+            `${JSON.stringify({ ...parsed, skills: skillsMap }, null, 2)}\n`,
+          );
+          updated = true;
+        }
+      } catch (lockErr) {
+        const msg = lockErr instanceof Error ? lockErr.message : String(lockErr);
+        warnings.push(`Could not update target lockfile at ${targetLockPath}: ${msg}`);
+      }
+    }
+
     if (Object.keys(extractedEntries).length === 0) {
-      return srcUpdated;
+      return updated;
     }
 
     // Write extracted entries into target scope's primary lockfile
     const targetLockPath = targetScope.lockfilePaths[0];
     if (targetLockPath === undefined) {
-      return srcUpdated;
+      return updated;
     }
 
     try {
@@ -519,30 +539,40 @@ export class SkillMover {
     } catch (lockErr) {
       const msg = lockErr instanceof Error ? lockErr.message : String(lockErr);
       warnings.push(`Could not update target lockfile at ${targetLockPath}: ${msg}`);
-      return srcUpdated;
+      return updated;
     }
   }
 
   private async migrateExplanations(
     sourceScope: Scope,
     targetScope: Scope,
-    items: readonly { readonly skill: Skill }[],
+    items: readonly {
+      readonly skill: Skill;
+      readonly replacedTargetSkills: readonly Skill[];
+    }[],
     remainingNamespacesInSource: ReadonlySet<string>,
     warnings: string[],
   ): Promise<boolean> {
     if (this.explanationStore === undefined) {
       return false;
     }
-    if (!(await this.fs.exists(sourceScope.explanationsPath))) {
+    const srcExists = await this.fs.exists(sourceScope.explanationsPath);
+    const dstExists = await this.fs.exists(targetScope.explanationsPath);
+    const hasReplaced = items.some((i) => i.replacedTargetSkills.length > 0);
+    if (!srcExists && !(dstExists && hasReplaced)) {
       return false;
     }
 
-    const srcRead = await this.explanationStore.readResilient(sourceScope.explanationsPath);
+    const srcRead = srcExists
+      ? await this.explanationStore.readResilient(sourceScope.explanationsPath)
+      : { document: { schemaVersion: 2 as const, skills: {}, namespaces: {} }, warning: null };
     if (srcRead.warning !== null) {
       warnings.push(srcRead.warning);
       return false;
     }
-    const dstRead = await this.explanationStore.readResilient(targetScope.explanationsPath);
+    const dstRead = dstExists
+      ? await this.explanationStore.readResilient(targetScope.explanationsPath)
+      : { document: { schemaVersion: 2 as const, skills: {}, namespaces: {} }, warning: null };
     if (dstRead.warning !== null) {
       warnings.push(dstRead.warning);
     }
@@ -556,7 +586,13 @@ export class SkillMover {
     let dstChanged = false;
     const affectedNamespaces = new Set<string>();
 
-    for (const { skill } of items) {
+    for (const { skill, replacedTargetSkills } of items) {
+      for (const rep of replacedTargetSkills) {
+        if (dstSkills[rep.qualifiedId] !== undefined) {
+          delete dstSkills[rep.qualifiedId];
+          dstChanged = true;
+        }
+      }
       if (skill.namespace !== null) {
         affectedNamespaces.add(skill.namespace);
       }

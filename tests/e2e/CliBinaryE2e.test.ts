@@ -726,4 +726,41 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
         .catch(() => false),
     ).toBe(false);
   });
+
+  it('Given an isolated workspace and home directory, when running compiled CLI promote and demote commands, then skills and lockfiles migrate end to end', async () => {
+    // Arrange
+    const sandboxRoot = await createTempDir('skillbase-e2e-move-');
+    const homeDir = path.join(sandboxRoot, 'home');
+    const repoDir = path.join(sandboxRoot, 'workspace');
+    await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'grill-me'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'),
+      '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n',
+    );
+    await fs.writeFile(
+      path.join(repoDir, 'skills-lock.json'),
+      JSON.stringify({ version: 2, skills: { 'grill-me': { source: 'mattpocock/skills' } } }),
+    );
+    const envOpts = { cwd: repoDir, homeDir };
+
+    // Act
+    const promoteRes = execSkillbase(['promote', 'grill-me', '--json'], envOpts);
+    const demoteRes = execSkillbase(['demote', 'grill-me', '--from', 'global', '--json'], envOpts);
+
+    // Assert
+    expect(promoteRes.exitCode).toBe(0);
+    const promoted = JSON.parse(promoteRes.stdout) as { moved: { targetScopeLabel: string }[] };
+    expect(promoted.moved[0]?.targetScopeLabel).toBe('global');
+
+    expect(demoteRes.exitCode).toBe(0);
+    const demoted = JSON.parse(demoteRes.stdout) as {
+      moved: { targetScopeLabel: string }[];
+      warnings: string[];
+    };
+    expect(demoted.moved[0]?.targetScopeLabel).toBe('workspace');
+    expect(demoted.warnings.length).toBeGreaterThan(0);
+    expect(
+      await fs.readFile(path.join(repoDir, '.agents', 'skills', 'grill-me', 'SKILL.md'), 'utf8'),
+    ).toContain('# Grill Me');
+  });
 });

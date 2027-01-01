@@ -94,10 +94,22 @@ describe('CLI move, promote, and demote commands', () => {
 
     expect(missingToCode).toBe(1);
     expect(missingToIo.getStderr()).toContain('Error');
+  });
 
-    // Also verify --set and usage errors
+  it('runCli_PromoteDemoteSetAndMissingTarget_MovesSetMembersAndReturnsUsageOnMissingArgs', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
     await service.createSet('core');
     await service.addToSet('core', ['mattpocock/skills/grill-me']);
+
+    // Act
     const moveSetIo = createCapturedIo();
     const moveSetCode = await runCli(['promote', '--set', 'core'], { service, io: moveSetIo.io });
     const demoteSetIo = createCapturedIo();
@@ -108,6 +120,7 @@ describe('CLI move, promote, and demote commands', () => {
     const noArgIo = createCapturedIo();
     const noArgCode = await runCli(['promote'], { service, io: noArgIo.io });
 
+    // Assert
     expect(moveSetCode).toBe(0);
     expect(demoteSetCode).toBe(0);
     expect(noArgCode).toBe(1);

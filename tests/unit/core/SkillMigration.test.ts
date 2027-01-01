@@ -415,4 +415,83 @@ describe('SkillMigration (Move, Promote, and Demote)', () => {
     expect(await fs.exists('/repo/.agents/skills/helper/SKILL.md')).toBe(true);
     expect(await fs.exists('/repo/.agents/skills-disabled/other-org/helper/SKILL.md')).toBe(false);
   });
+
+  it('SkillBaseService_ReplaceCollisionAndBatchSourceConflict_CleansStaleTargetMetadataAndBlocksAtomically', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n# Incoming Unassigned TDD\n',
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n# Old Global TDD\n',
+      '/home/dev/.agents/.skill-lock.json': JSON.stringify({
+        version: 3,
+        skills: { tdd: { source: 'old-author/skills' } },
+      }),
+      '/home/dev/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: { tdd: 'old-author/skills' },
+        activeProvenance: {},
+        sets: {},
+      }),
+      '/home/dev/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 2,
+        skills: {
+          'old-author/skills/tdd': {
+            summary: 'Stale old explanation.',
+            whenToUse: ['Old'],
+            howItWorks: ['Old'],
+            docsRead: [],
+            docsWritten: [],
+            taskGroup: 'Testing',
+            platformLimits: [],
+            differences: [],
+            examples: [],
+            contentHash: 'old-hash',
+            updatedAt: '2027-01-01T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+      // Batch conflict setup in namespace mattpocock/skills
+      '/repo/.agents/skills/clean-one/SKILL.md': '---\nname: clean-one\n---\n',
+      '/repo/.agents/skills/dup-one/SKILL.md': '---\nname: dup-one\n---\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup-one/SKILL.md':
+        '---\nname: dup-one\n---\n',
+      '/repo/skills-lock.json': JSON.stringify({
+        version: 2,
+        skills: {
+          'clean-one': { source: 'mattpocock/skills' },
+          'dup-one': { source: 'mattpocock/skills' },
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const replaceRes = await service.promoteSkill('tdd', { fromScope: 'workspace', replace: true });
+    const batchConflictRes = await service.promoteNamespace('mattpocock/skills', {
+      fromScope: 'workspace',
+    });
+
+    // Assert: stale target manifest override, lockfile entry, and explanation are all pruned
+    expect(replaceRes.ok).toBe(true);
+    const globalManifest = JSON.parse(await fs.readFile('/home/dev/.agents/skillbase.json')) as {
+      namespaces: Record<string, string>;
+    };
+    expect(globalManifest.namespaces.tdd).toBeUndefined();
+    const globalLock = JSON.parse(await fs.readFile('/home/dev/.agents/.skill-lock.json')) as {
+      skills: Record<string, unknown>;
+    };
+    expect(globalLock.skills.tdd).toBeUndefined();
+    const globalExp = JSON.parse(
+      await fs.readFile('/home/dev/.agents/skillbase-explanations.json'),
+    ) as { skills: Record<string, unknown> };
+    expect(globalExp.skills['old-author/skills/tdd']).toBeUndefined();
+
+    // Assert: batch namespace move fails with SkillConflict BEFORE moving clean-one
+    expect(batchConflictRes.ok).toBe(false);
+    if (!batchConflictRes.ok) {
+      expect(batchConflictRes.error.code).toBe('SkillConflict');
+    }
+    expect(await fs.exists('/repo/.agents/skills/clean-one/SKILL.md')).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills/clean-one/SKILL.md')).toBe(false);
+  });
 });

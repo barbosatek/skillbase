@@ -3,6 +3,21 @@ import type { DomainError, Result, Skill, ToggleOutcome } from '../domain/types.
 import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
+function rewriteRelativeSymlinkTarget(rawTarget: string, srcPath: string, dstPath: string): string {
+  if (
+    path.isAbsolute(rawTarget) ||
+    path.dirname(path.resolve(srcPath)) === path.dirname(path.resolve(dstPath))
+  ) {
+    return rawTarget;
+  }
+  const resolvedTarget = path.resolve(path.dirname(srcPath), rawTarget);
+  let adjustedTarget = path.relative(path.dirname(dstPath), resolvedTarget);
+  if (rawTarget.includes('/') && !rawTarget.includes('\\')) {
+    adjustedTarget = adjustedTarget.replace(/\\/g, '/');
+  }
+  return adjustedTarget;
+}
+
 async function copyEntryRecursive(fs: FileSystem, srcPath: string, dstPath: string): Promise<void> {
   const info = await fs.lstat(srcPath);
   if (info === null) {
@@ -10,17 +25,7 @@ async function copyEntryRecursive(fs: FileSystem, srcPath: string, dstPath: stri
   }
   if (info.isSymbolicLink) {
     const rawTarget = await fs.readlink(srcPath);
-    let adjustedTarget = rawTarget;
-    if (
-      !path.isAbsolute(rawTarget) &&
-      path.dirname(path.resolve(srcPath)) !== path.dirname(path.resolve(dstPath))
-    ) {
-      const resolvedTarget = path.resolve(path.dirname(srcPath), rawTarget);
-      adjustedTarget = path.relative(path.dirname(dstPath), resolvedTarget);
-      if (rawTarget.includes('/') && !rawTarget.includes('\\')) {
-        adjustedTarget = adjustedTarget.replace(/\\/g, '/');
-      }
-    }
+    const adjustedTarget = rewriteRelativeSymlinkTarget(rawTarget, srcPath, dstPath);
     await fs.mkdir(path.dirname(dstPath), { recursive: true });
     await fs.symlink(adjustedTarget, dstPath);
     return;
@@ -47,15 +52,8 @@ export async function moveSkillEntry(
   const linkInfo = await fs.lstat(oldPath);
   if (linkInfo?.isSymbolicLink) {
     const rawTarget = await fs.readlink(oldPath);
-    if (
-      !path.isAbsolute(rawTarget) &&
-      path.dirname(path.resolve(oldPath)) !== path.dirname(path.resolve(newPath))
-    ) {
-      const resolvedTarget = path.resolve(path.dirname(oldPath), rawTarget);
-      let adjustedTarget = path.relative(path.dirname(newPath), resolvedTarget);
-      if (rawTarget.includes('/') && !rawTarget.includes('\\')) {
-        adjustedTarget = adjustedTarget.replace(/\\/g, '/');
-      }
+    const adjustedTarget = rewriteRelativeSymlinkTarget(rawTarget, oldPath, newPath);
+    if (adjustedTarget !== rawTarget) {
       await fs.symlink(adjustedTarget, newPath);
       await fs.rm(oldPath, { recursive: false, force: true });
       return;
