@@ -314,11 +314,10 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     const setupJson = JSON.parse(setupRes.stdout) as {
       action: string;
       skills: Array<{ status: { name: string } }>;
-      removedLegacySkills: string[];
     };
     expect(setupJson.action).toBe('installed');
     expect(setupJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
-    expect(setupJson.removedLegacySkills).toEqual([]);
+    expect('removedLegacySkills' in setupJson).toBe(false);
     expect(
       await fs
         .access(path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md'))
@@ -361,7 +360,17 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
               {
                 id: 'intro',
                 title: 'Intro',
-                steps: [{ node: 'grill-me', invokes: [], note: 'Interview user.' }],
+                category: 'Planning',
+                userPrompt: 'Start a design interview.',
+                tagline: 'Clarify open questions before coding.',
+                steps: [
+                  {
+                    node: 'grill-me',
+                    invokes: [],
+                    note: 'Interview user.',
+                    prompt: '/grill-me design the feature',
+                  },
+                ],
               },
             ],
             sourceHash: graphEntry.sourceHash,
@@ -399,9 +408,9 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
         skills: {
           'grill-me': {
             summary: 'Runs a structured design interview.',
-            produces: 'Design decisions',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+            docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes agreed specs.' }],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: [],
             differences: [],
             examples: ['/grill-me design a CLI'],
@@ -432,6 +441,10 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(validateRes.exitCode).toBe(0);
     expect(explainSkill.exitCode).toBe(0);
     expect(explainSkill.stdout).toContain('Runs a structured design interview.');
+    expect(explainSkill.stdout).toContain('## Reads');
+    expect(explainSkill.stdout).toContain('`GLOSSARY.md` — Loads canonical terms.');
+    expect(explainSkill.stdout).toContain('## Writes');
+    expect(explainSkill.stdout).toContain('`docs/specs/*.md` — Writes agreed specs.');
     expect(explainNs.exitCode).toBe(0);
     expect(explainNs.stdout).toContain('# Matt Pocock');
     expect(statusStale.exitCode).toBe(0);
@@ -441,7 +454,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(staleEntry.status).toBe('stale');
   });
 
-  it('Given a v1.1.0 skillbase-graphs.json with Learning Journey fields, when running compiled graph validate, markdown, json, and mermaid commands, then optional fields round-trip cleanly and invalid optional types fail validation', async () => {
+  it('Given a skillbase-graphs.json with required Learning Journey fields, when running compiled graph validate, markdown, json, and mermaid commands, then required fields round-trip cleanly and invalid or missing fields fail validation', async () => {
     // Arrange
     const sandboxRoot = await createTempDir('skillbase-e2e-graph-v11-');
     const homeDir = path.join(sandboxRoot, 'home');
@@ -521,7 +534,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
                     node: 'tdd',
                     invokes: [],
                     note: 'Drive implementation with tests.',
-                    prompt: '   ',
+                    prompt: '  /tdd write failing tests first  ',
                   },
                 ],
               },
@@ -580,46 +593,24 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(parsedJson.graph.journeys[0]?.steps[0]?.prompt).toBe(
       '/grill-me design the webhook handler',
     );
-    expect('prompt' in (parsedJson.graph.journeys[0]?.steps[1] ?? {})).toBe(false);
+    expect(parsedJson.graph.journeys[0]?.steps[1]?.prompt).toBe(
+      '/tdd write failing tests first',
+    );
 
     expect(mermaidRes.exitCode).toBe(0);
     expect(mermaidRes.stdout).toContain('flowchart LR');
     expect(mermaidRes.stdout).toContain('grill_me -->|"flows-into: guides tests"| tdd');
 
     expect(invalidRes.exitCode).toBe(1);
-    expect(invalidRes.stderr).toContain('steps[0].prompt must be a string.');
+    expect(invalidRes.stderr).toContain('steps[0].prompt must be a non-empty string.');
   });
 
-  it('Given an isolated home directory with one SkillBase-managed legacy skill and one custom user skill, when running compiled skillbase setup-skill, then skillbase-setup installs, only the managed legacy skill is removed, and the custom skill is preserved', async () => {
+  it('Given an isolated home directory, when running compiled skillbase setup-skill twice, then skillbase-setup v2.0.0 installs and second run reports up-to-date', async () => {
     // Arrange
-    const sandboxRoot = await createTempDir('skillbase-e2e-setup-legacy-');
+    const sandboxRoot = await createTempDir('skillbase-e2e-setup-v2-');
     const homeDir = path.join(sandboxRoot, 'home');
     const repoDir = path.join(sandboxRoot, 'workspace');
-    const managedExplainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
-    const customGraphDir = path.join(homeDir, '.agents', 'skills', 'skillbase-graph');
-    const managedDisabledGraphDir = path.join(
-      homeDir,
-      '.agents',
-      'skills-disabled',
-      'skillbase-graph',
-    );
     await fs.mkdir(repoDir, { recursive: true });
-    await fs.mkdir(managedExplainDir, { recursive: true });
-    await fs.mkdir(customGraphDir, { recursive: true });
-    await fs.mkdir(managedDisabledGraphDir, { recursive: true });
-
-    await fs.writeFile(
-      path.join(managedExplainDir, 'SKILL.md'),
-      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nLegacy explain\n',
-    );
-    await fs.writeFile(
-      path.join(customGraphDir, 'SKILL.md'),
-      '---\nname: skillbase-graph\ndescription: Custom graph helper\n---\nUser custom content\n',
-    );
-    await fs.writeFile(
-      path.join(managedDisabledGraphDir, 'SKILL.md'),
-      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nLegacy disabled graph\n',
-    );
 
     const envOpts = { cwd: repoDir, homeDir };
 
@@ -631,37 +622,25 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
       path.join(homeDir, '.agents', 'skills', 'skillbase-setup', 'SKILL.md'),
       'utf8',
     );
-    const managedExplainExists = await fs
-      .access(managedExplainDir)
-      .then(() => true)
-      .catch(() => false);
-    const managedDisabledGraphExists = await fs
-      .access(managedDisabledGraphDir)
-      .then(() => true)
-      .catch(() => false);
-    const customGraphContent = await fs.readFile(path.join(customGraphDir, 'SKILL.md'), 'utf8');
 
     // Assert
     expect(humanRes.exitCode).toBe(0);
-    expect(humanRes.stdout).toContain('Installed companion skill skillbase-setup v1.0.0');
-    expect(humanRes.stdout).toContain(
-      'Removed legacy companion skills: skillbase-explain, skillbase-graph.',
-    );
+    expect(humanRes.stdout).toContain('Installed companion skill skillbase-setup v2.0.0');
     expect(setupMd).toContain('name: skillbase-setup');
     expect(setupMd).toContain('disable-model-invocation: true');
-    expect(setupMd).toContain('skillbase-companion-version: 1.0.0');
-    expect(managedExplainExists).toBe(false);
-    expect(managedDisabledGraphExists).toBe(false);
-    expect(customGraphContent).toContain('User custom content');
+    expect(setupMd).toContain('skillbase-companion-version: 2.0.0');
+    expect(setupMd).toContain('"docsRead"');
+    expect(setupMd).toContain('"docsWritten"');
+    expect(setupMd).not.toContain('"produces"');
+    expect(setupMd).not.toContain('"externalWrites"');
 
     expect(jsonRes.exitCode).toBe(0);
     const secondJson = JSON.parse(jsonRes.stdout) as {
       action: string;
       skills: Array<{ status: { name: string } }>;
-      removedLegacySkills: string[];
     };
     expect(secondJson.action).toBe('up-to-date');
     expect(secondJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
-    expect(secondJson.removedLegacySkills).toEqual([]);
+    expect('removedLegacySkills' in secondJson).toBe(false);
   });
 });

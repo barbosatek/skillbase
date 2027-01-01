@@ -99,9 +99,22 @@ describe('Skill Graph Store and Unified Companion Skill integration (real filesy
               {
                 id: 'main',
                 title: 'Main',
+                category: 'Core Delivery',
+                userPrompt: 'Design and test a new capability.',
+                tagline: 'Interview first, then test-drive.',
                 steps: [
-                  { node: 'grill-me', invokes: [], note: 'Interview.' },
-                  { node: 'tdd', invokes: [], note: 'Test.' },
+                  {
+                    node: 'grill-me',
+                    invokes: [],
+                    note: 'Interview.',
+                    prompt: '/grill-me clarify design',
+                  },
+                  {
+                    node: 'tdd',
+                    invokes: [],
+                    note: 'Test.',
+                    prompt: '/tdd write red-green tests',
+                  },
                 ],
               },
             ],
@@ -154,7 +167,7 @@ describe('Skill Graph Store and Unified Companion Skill integration (real filesy
     expect(afterDelete.namespaces['mattpocock/skills']?.edges).toEqual([]);
   });
 
-  it('Given a real v1.1.0 skillbase-graphs.json with Learning Journey fields, scrambled keys, and blank optional strings, when validating, formatting, and deleting skills on disk, then deterministic serialization and deletion pruning preserve valid optional fields', async () => {
+  it('Given a real skillbase-graphs.json with Learning Journeys and scrambled keys, when validating, formatting, and deleting skills on disk, then deterministic serialization and deletion pruning preserve required fields and reject invalid or blank fields', async () => {
     // Arrange
     const root = await createTempDir('skillbase-graph-v11-int-');
     const homeDir = path.join(root, 'home');
@@ -250,17 +263,17 @@ describe('Skill Graph Store and Unified Companion Skill integration (real filesy
                 id: 'idea-to-code',
               },
               {
-                id: 'blank-optionals',
-                title: 'Minimal Journey',
-                category: '   ',
-                userPrompt: '',
-                tagline: '\n',
+                id: 'quick-check',
+                title: 'Quick Design Check',
+                category: 'Planning',
+                userPrompt: 'Review a small API change.',
+                tagline: 'Short interview before editing.',
                 steps: [
                   {
                     node: 'grill-me',
                     invokes: [],
                     note: 'Quick check.',
-                    prompt: '   ',
+                    prompt: '/grill-me review small API change',
                   },
                 ],
               },
@@ -339,16 +352,26 @@ describe('Skill Graph Store and Unified Companion Skill integration (real filesy
       ],
     });
     expect(mpAfter.journeys[1]).toEqual({
-      id: 'blank-optionals',
-      title: 'Minimal Journey',
-      steps: [{ node: 'grill-me', invokes: [], note: 'Quick check.' }],
+      id: 'quick-check',
+      title: 'Quick Design Check',
+      category: 'Planning',
+      userPrompt: 'Review a small API change.',
+      tagline: 'Short interview before editing.',
+      steps: [
+        {
+          node: 'grill-me',
+          invokes: [],
+          note: 'Quick check.',
+          prompt: '/grill-me review small API change',
+        },
+      ],
     });
 
     expect(invalidValidate.ok).toBe(true);
     if (invalidValidate.ok) {
       expect(invalidValidate.value[0]?.valid).toBe(false);
       expect(invalidValidate.value[0]?.errors).toEqual([
-        'namespaces["mattpocock/skills"].journeys[0].category must be a string.',
+        'namespaces["mattpocock/skills"].journeys[0].category must be a non-empty string.',
       ]);
     }
   });

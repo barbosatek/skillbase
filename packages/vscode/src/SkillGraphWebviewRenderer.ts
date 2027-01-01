@@ -18,7 +18,6 @@ export interface SkillGraphWebviewSkillMeta {
   readonly summary: string;
   readonly whenToUse: readonly string[];
   readonly howItWorks: readonly string[];
-  readonly produces: string | null;
   readonly examples: readonly string[];
 }
 
@@ -53,7 +52,6 @@ export function buildSkillGraphPayload(
       summary: skill.explanation?.summary ?? skill.description ?? 'No explanation stored yet.',
       whenToUse: skill.explanation?.whenToUse ?? [],
       howItWorks: skill.explanation?.howItWorks ?? [],
-      produces: skill.explanation?.produces ?? null,
       examples: skill.explanation?.examples ?? [],
     };
   }
@@ -1324,7 +1322,6 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
 
     document.getElementById('sg-ins-body').innerHTML =
       '<p class="lw-why-text">' + esc(meta.summary || 'No summary stored.') + '</p>' +
-      (meta.produces ? '<div class="lw-produces-callout"><svg class="lw-produces-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg><p class="lw-produces-text">' + esc(meta.produces) + '</p></div>' : '') +
       (invokes.length ? '<div><div class="sg-sec-title">Calls Internally</div>' + chips(invokes, (e) => e.to) + '</div>' : '') +
       (calledBy.length ? '<div><div class="sg-sec-title">Invoked By (' + calledBy.length + ')</div>' + chips(calledBy, (e) => e.from) + '</div>' : '') +
       (upstream.length ? '<div><div class="sg-sec-title">Before This</div>' + chips(upstream, (e) => e.from) + '</div>' : '') +

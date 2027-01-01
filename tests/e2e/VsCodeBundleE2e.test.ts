@@ -19,8 +19,9 @@ describe('Compiled VS Code extension bundle E2E', () => {
     expect(hasVsCodeRequire).toBe(true);
     expect(exportsActivate).toBe(true);
     expect(bundle).toContain('skillbase-setup');
-    expect(bundle).toContain('skillbase-explain');
-    expect(bundle).toContain('skillbase-graph');
+    expect(bundle).not.toContain('skillbase-explain');
+    expect(bundle).not.toContain('removedLegacySkills');
+    expect(bundle).not.toMatch(/["'/]skillbase-graph["']/);
     expect(bundle).toContain('Focus Reflow');
 
     const pkg = JSON.parse(

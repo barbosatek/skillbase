@@ -18,7 +18,14 @@ async function buildRenderersBundle() {
     platform: 'browser',
     target: 'es2022',
     alias: {
-      '@skillbase/core': path.join(ROOT_DIR, 'packages', 'core', 'src', 'graphs', 'SkillGraphFormatter.ts'),
+      '@skillbase/core': path.join(
+        ROOT_DIR,
+        'packages',
+        'core',
+        'src',
+        'graphs',
+        'SkillGraphFormatter.ts',
+      ),
     },
     footer: {
       js: 'globalThis.SKILLBASE_RENDERERS = __SKILLBASE_RENDERERS_BUNDLE__;',
@@ -73,6 +80,49 @@ async function buildWorkspaceData() {
       }
     }
 
+    const docPatterns = new Set();
+    for (const skill of skills) {
+      const exp = skill.explanation;
+      if (!exp) continue;
+      for (const ref of exp.docsRead ?? []) {
+        if (typeof ref.path === 'string' && ref.path.trim().length > 0) {
+          docPatterns.add(ref.path.trim());
+        }
+      }
+      for (const ref of exp.docsWritten ?? []) {
+        if (typeof ref.path === 'string' && ref.path.trim().length > 0) {
+          docPatterns.add(ref.path.trim());
+        }
+      }
+    }
+
+    const sortedPatterns = [...docPatterns].sort((a, b) => a.localeCompare(b));
+    const workspaceDocPresence =
+      sortedPatterns.length > 0
+        ? await service.resolveWorkspaceDocPresence(sortedPatterns, options)
+        : {};
+
+    const matchedDocPaths = new Set();
+    for (const entry of Object.values(workspaceDocPresence)) {
+      for (const match of entry.matches ?? []) {
+        matchedDocPaths.add(match);
+      }
+    }
+
+    const workspaceDocContents = {};
+    for (const relPath of [...matchedDocPaths].sort((a, b) => a.localeCompare(b))) {
+      try {
+        const text = await fs.readFile(path.join(ROOT_DIR, relPath), 'utf8');
+        const codePoints = Array.from(text);
+        workspaceDocContents[relPath] =
+          codePoints.length > 8000
+            ? `${codePoints.slice(0, 8000).join('')}\n\n… (truncated preview)`
+            : text;
+      } catch {
+        workspaceDocContents[relPath] = `# ${relPath}\n\n_(Unable to read file)_`;
+      }
+    }
+
     const sets = setsResult.ok ? setsResult.value : [];
     const payload = {
       generatedAt: new Date().toISOString(),
@@ -83,6 +133,8 @@ async function buildWorkspaceData() {
       guidesByNamespace,
       graphsByNamespace,
       rawMarkdownByKey,
+      workspaceDocPresence,
+      workspaceDocContents,
     };
 
     const outFile = path.join(MOCK_DIR, 'workspace-data.js');

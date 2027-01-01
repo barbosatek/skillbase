@@ -54,15 +54,23 @@ export function formatSkillExplanationMarkdown(skill: Skill): string {
     });
   }
 
-  if (exp.produces !== null) {
-    lines.push('');
-    lines.push(`**Produces:** ${exp.produces}`);
-  }
   if (exp.taskGroup !== null) {
+    lines.push('');
     lines.push(`**Task Group:** ${exp.taskGroup}`);
   }
-  if (exp.externalWrites.length > 0) {
-    lines.push(`**External Writes:** ${exp.externalWrites.join(', ')}`);
+  if (exp.docsRead.length > 0) {
+    lines.push('');
+    lines.push('## Reads');
+    for (const doc of exp.docsRead) {
+      lines.push(`- \`${doc.path}\` — ${doc.purpose}`);
+    }
+  }
+  if (exp.docsWritten.length > 0) {
+    lines.push('');
+    lines.push('## Writes');
+    for (const doc of exp.docsWritten) {
+      lines.push(`- \`${doc.path}\` — ${doc.purpose}`);
+    }
   }
   if (exp.platformLimits.length > 0) {
     lines.push('');

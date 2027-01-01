@@ -1113,7 +1113,10 @@
 })();
 <\/script>`;
 
-        let out = rawHtml.replace('<body', `<body class="${themeCfg.bodyClass}"`);
+        let out = rawHtml.replace(/<body(\s+class="([^"]*)")?/, (_, _full, existing) => {
+          const classes = existing ? `${existing} ${themeCfg.bodyClass}` : themeCfg.bodyClass;
+          return `<body class="${classes}"`;
+        });
         out = out.replace('</head>', `${themeStyle}\n${bridgeScript}\n</head>`);
         return out;
       }
@@ -1163,8 +1166,46 @@
         return `mocknonce${Math.random().toString(36).slice(2, 12)}`;
       }
 
+      function renderDocTabHtml(docPath) {
+        const content =
+          (RAW_DATA.workspaceDocContents && RAW_DATA.workspaceDocContents[docPath]) ||
+          `# ${docPath}\n\n_(Preview not bundled in workspace-data.js)_`;
+        const raw = `<!doctype html><html><head><meta charset="utf-8"><style>
+          body { margin: 0; padding: 24px 32px; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); font-family: var(--vscode-editor-font-family); font-size: 13px; line-height: 1.6; }
+          .doc-path { font-family: var(--vscode-font-family); font-size: 11px; color: var(--vscode-descriptionForeground); padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--vscode-panel-border); }
+          pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+        </style></head><body><div class="doc-path">Workspace Markdown File: <strong>${esc(docPath)}</strong></div><pre>${esc(content)}</pre></body></html>`;
+        return decorateWebviewHtml(raw, `doc:${docPath}`);
+      }
+
+      function openWorkspaceDocTab(docPath) {
+        const id = `doc:${docPath}`;
+        let tab = state.tabs.find((t) => t.id === id);
+        if (!tab) {
+          const base = docPath.split('/').pop() || docPath;
+          const frame = document.createElement('iframe');
+          frame.className = 'webview-frame';
+          frame.setAttribute('title', `Markdown: ${docPath}`);
+          document.getElementById('editor-stage').appendChild(frame);
+          tab = {
+            id,
+            kind: 'doc',
+            title: `📝 ${base}`,
+            docPath,
+            frameEl: frame,
+          };
+          frame.srcdoc = renderDocTabHtml(docPath);
+          state.tabs.push(tab);
+        }
+        activateTab(id);
+      }
+
       function renderPanelHtml(tab) {
+        if (tab.kind === 'doc') {
+          return renderDocTabHtml(tab.docPath);
+        }
         const nonce = makeNonce();
+        const workspaceDocPresence = RAW_DATA.workspaceDocPresence || {};
         if (tab.kind === 'namespace') {
           const guideResult = buildGuideResultForNamespace(tab.namespace);
           const graphResult = buildGraphResultForNamespace(tab.namespace);
@@ -1173,6 +1214,7 @@
             graphResult,
             allSkills: state.skills,
             invocationFilter: state.invocationFilter,
+            workspaceDocPresence,
             nonce,
           });
           return decorateWebviewHtml(raw, tab.id);
@@ -1190,6 +1232,7 @@
           rawMarkdown,
           shadowsLowerScopes: [],
           role: graphNode?.role || null,
+          workspaceDocPresence,
           nonce,
         });
         return decorateWebviewHtml(raw, tab.id);
@@ -1689,6 +1732,65 @@
         input.focus();
       }
 
+      function openManageSetsQuickPick(skill) {
+        if (state.sets.length === 0) {
+          openCreateSetModal();
+          return;
+        }
+        openQuickPick(
+          `Toggle Skill Set Membership: ${skill.name}`,
+          state.sets.map((setObj) => ({
+            id: setObj.name,
+            label: `${setObj.skills.includes(skill.name) ? '✓ ' : '○ '}${setObj.name}`,
+            description: setObj.skills.includes(skill.name) ? 'Click to remove from set' : 'Click to add to set',
+          })),
+          (pick) => {
+            const targetSet = state.sets.find((s) => s.name === pick.id);
+            if (!targetSet) return;
+            if (targetSet.skills.includes(skill.name)) {
+              targetSet.skills = targetSet.skills.filter((n) => n !== skill.name);
+            } else {
+              targetSet.skills.push(skill.name);
+            }
+            syncSkillSetMemberships();
+            renderSidebarAndStatus();
+            const nsSet = skill.namespace ? new Set([skill.namespace]) : null;
+            broadcastStatusSync(nsSet, new Set([`${skill.scopeId}:${skill.name}`]), false);
+          },
+        );
+      }
+
+      function openAssignNamespaceModal(skill) {
+        const box = document.getElementById('qp-box');
+        box.innerHTML =
+          `<div class="qp-title"><span>Assign Namespace: ${esc(skill.name)}</span><button class="icon-btn" id="qp-close">×</button></div>` +
+          `<div class="qp-input-wrap"><input class="qp-input" id="assign-ns-input" value="${esc(skill.namespace || '')}" placeholder="e.g. mattpocock/skills (blank to clear)" /></div>` +
+          `<div class="qp-footer"><button class="qp-btn" id="qp-cancel">Cancel</button><button class="qp-btn primary" id="qp-ok">Save</button></div>`;
+        document.getElementById('qp-close').addEventListener('click', closeQuickPick);
+        document.getElementById('qp-cancel').addEventListener('click', closeQuickPick);
+        const input = document.getElementById('assign-ns-input');
+        const submit = () => {
+          const prevNs = skill.namespace;
+          const next = input.value.trim();
+          skill.namespace = next.length > 0 ? next : null;
+          closeQuickPick();
+          renderSidebarAndStatus();
+          const affectedNs = new Set([prevNs, skill.namespace].filter(Boolean));
+          broadcastStatusSync(
+            affectedNs.size > 0 ? affectedNs : null,
+            new Set([`${skill.scopeId}:${skill.name}`]),
+            true,
+          );
+          showToast(`Namespace for "${skill.name}" is now ${skill.namespace || 'unassigned'}.`);
+        };
+        document.getElementById('qp-ok').addEventListener('click', submit);
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submit();
+        });
+        document.getElementById('qp-backdrop').classList.add('open');
+        input.focus();
+      }
+
       function openResolveConflictQuickPick(skill) {
         openQuickPick(
           `Resolve Conflict: ${skill.name}`,
@@ -1849,7 +1951,7 @@
         openContextMenu(rect.left - 160, rect.bottom + 4, [
           {
             label: 'Install / Update Companion Skill (/skillbase-setup)',
-            action: () => showToast('Companion skill skillbase-setup v1.0.0 is up to date (~/.agents/skills/skillbase-setup/SKILL.md).'),
+            action: () => showToast('Companion skill skillbase-setup v2.0.0 is up to date (~/.agents/skills/skillbase-setup/SKILL.md).'),
           },
         ]);
       });
@@ -1939,31 +2041,7 @@
             { sep: true },
             {
               label: 'Manage Skill Sets...',
-              action: () => {
-                if (state.sets.length === 0) {
-                  openCreateSetModal();
-                  return;
-                }
-                openQuickPick(
-                  `Toggle Skill Set Membership: ${skill.name}`,
-                  state.sets.map((setObj) => ({
-                    id: setObj.name,
-                    label: `${setObj.skills.includes(skill.name) ? '✓ ' : '○ '}${setObj.name}`,
-                    description: setObj.skills.includes(skill.name) ? 'Click to remove from set' : 'Click to add to set',
-                  })),
-                  (pick) => {
-                    const targetSet = state.sets.find((s) => s.name === pick.id);
-                    if (!targetSet) return;
-                    if (targetSet.skills.includes(skill.name)) {
-                      targetSet.skills = targetSet.skills.filter((n) => n !== skill.name);
-                    } else {
-                      targetSet.skills.push(skill.name);
-                    }
-                    syncSkillSetMemberships();
-                    renderSidebarAndStatus();
-                  },
-                );
-              },
+              action: () => openManageSetsQuickPick(skill),
             },
             { sep: true },
             {
@@ -2150,6 +2228,39 @@
               globalThis.navigator.clipboard.writeText(msg.text).catch(() => {});
             }
             showToast(`Copied to clipboard: ${msg.text}`);
+            break;
+          }
+          case 'openWorkspaceDoc': {
+            const pattern = typeof msg.pattern === 'string' ? msg.pattern.trim() : '';
+            const presenceEntry = pattern ? (RAW_DATA.workspaceDocPresence || {})[pattern] : null;
+            const matches = Array.isArray(presenceEntry?.matches)
+              ? presenceEntry.matches
+              : Array.isArray(msg.matches)
+                ? msg.matches
+                : [];
+            if (matches.length === 0) {
+              showToast(`"${pattern}" is not in this workspace yet.`);
+              break;
+            }
+            if (matches.length === 1) {
+              openWorkspaceDocTab(matches[0]);
+            } else {
+              openQuickPick(
+                `Select a file matching ${pattern}`,
+                matches.map((m) => ({ id: m, label: m, description: 'Workspace Markdown file' })),
+                (pick) => openWorkspaceDocTab(pick.id),
+              );
+            }
+            break;
+          }
+          case 'manageSets': {
+            const match = state.skills.find((s) => s.scopeId === targetScopeId && s.name === targetSkillName);
+            if (match) openManageSetsQuickPick(match);
+            break;
+          }
+          case 'assignNamespace': {
+            const match = state.skills.find((s) => s.scopeId === targetScopeId && s.name === targetSkillName);
+            if (match) openAssignNamespaceModal(match);
             break;
           }
           case 'deleteSkill': {

@@ -1,8 +1,11 @@
 import type {
   InvocationFilter,
+  InvocationMode,
   NamespaceGraphResult,
   NamespaceGuideResult,
   Skill,
+  WorkspaceDocPresence,
+  WorkspaceDocReference,
 } from '@skillbase/core';
 import {
   LEARN_FLOW_STYLES,
@@ -20,7 +23,12 @@ import {
   renderSkillsDirectorySection,
   SKILLS_DIRECTORY_STYLES,
 } from './SkillsDirectoryWebviewRenderer.js';
-import { escapeHtml, formatArrows, serializeSafeInlineJson } from './WebviewHtmlUtils.js';
+import {
+  escapeHtml,
+  formatArrows,
+  formatInlineCode,
+  serializeSafeInlineJson,
+} from './WebviewHtmlUtils.js';
 
 export { escapeHtml } from './WebviewHtmlUtils.js';
 
@@ -29,6 +37,7 @@ export interface SkillInspectorRenderContext {
   readonly rawMarkdown: string;
   readonly shadowsLowerScopes: readonly Skill[];
   readonly role?: string | null;
+  readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
   readonly nonce: string;
 }
 
@@ -37,6 +46,7 @@ export interface NamespaceGuideRenderContext {
   readonly graphResult?: NamespaceGraphResult;
   readonly allSkills: readonly Skill[];
   readonly invocationFilter: InvocationFilter;
+  readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
   readonly nonce: string;
 }
 
@@ -81,6 +91,94 @@ function formatExamplePromptHtml(example: string): string {
     return `<span class="lw-prompt-slash">${escapeHtml(example)}</span>`;
   }
   return `<span class="lw-prompt-slash">${escapeHtml(example.slice(0, spaceIdx))}</span>${escapeHtml(example.slice(spaceIdx))}`;
+}
+
+function formatCapitalized(value: string): string {
+  return value.length === 0 ? '' : value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function formatTriggerLabel(mode: InvocationMode): string {
+  if (mode === 'user-only') {
+    return 'You invoke';
+  }
+  if (mode === 'model-only') {
+    return 'Model-only';
+  }
+  if (mode === 'none') {
+    return 'None';
+  }
+  return 'You or model';
+}
+
+function renderDocPillHtml(
+  pattern: string,
+  kind: 'reads' | 'writes',
+  presence: WorkspaceDocPresence | undefined,
+): string {
+  const present = Boolean(presence?.exists);
+  const count = presence?.matches.length ?? 0;
+  const isGlob = pattern.includes('*');
+  const title = present
+    ? isGlob
+      ? `Open one of ${count} matching files in workspace`
+      : `Open ${pattern} in VS Code`
+    : `${pattern} is not in this workspace yet`;
+
+  return `<button type="button" class="md-doc-pill ${kind}${present ? '' : ' missing'}" data-open-md-doc="${escapeHtml(pattern)}" data-doc-present="${present ? 'true' : 'false'}" title="${escapeHtml(title)}"><span class="md-doc-dot ${present ? 'present' : 'missing'}" aria-hidden="true"></span><span>${escapeHtml(pattern)}</span>${present && isGlob && count > 0 ? `<span class="md-doc-count">${count}</span>` : ''}${!present ? '<span class="md-doc-missing-tag">not in repo</span>' : ''}</button>`;
+}
+
+function renderMarkdownDocsSectionHtml(
+  docsRead: readonly WorkspaceDocReference[],
+  docsWritten: readonly WorkspaceDocReference[],
+  presenceMap: Readonly<Record<string, WorkspaceDocPresence>>,
+): string {
+  if (docsRead.length === 0 && docsWritten.length === 0) {
+    return '';
+  }
+
+  const groups: string[] = [];
+  if (docsRead.length > 0) {
+    groups.push(
+      `<div class="md-ins-doc-group">
+        <div class="md-docs-dir reads"><span class="md-docs-dir-glyph" aria-hidden="true">↓</span><span>Reads</span></div>
+        <div class="md-ins-doc-list">
+          ${docsRead
+            .map(
+              (doc) => `<div class="md-ins-doc-row">
+                ${renderDocPillHtml(doc.path, 'reads', presenceMap[doc.path])}
+                <span class="md-ins-doc-purpose">${formatInlineCode(doc.purpose)}</span>
+              </div>`,
+            )
+            .join('')}
+        </div>
+      </div>`,
+    );
+  }
+  if (docsWritten.length > 0) {
+    groups.push(
+      `<div class="md-ins-doc-group">
+        <div class="md-docs-dir writes"><span class="md-docs-dir-glyph" aria-hidden="true">✎</span><span>Writes</span></div>
+        <div class="md-ins-doc-list">
+          ${docsWritten
+            .map(
+              (doc) => `<div class="md-ins-doc-row">
+                ${renderDocPillHtml(doc.path, 'writes', presenceMap[doc.path])}
+                <span class="md-ins-doc-purpose">${formatInlineCode(doc.purpose)}</span>
+              </div>`,
+            )
+            .join('')}
+        </div>
+      </div>`,
+    );
+  }
+
+  return `<div class="ins-section md-docs-inspector-wrap">
+    <div class="md-docs-inspector-head">
+      <h2 class="md-docs-inspector-title">Markdown Docs</h2>
+      <span class="md-docs-inspector-hint">User-visible workspace .md files</span>
+    </div>
+    <div class="md-ins-doc-groups">${groups.join('')}</div>
+  </div>`;
 }
 
 const SHARED_STYLES = `
@@ -138,13 +236,13 @@ button:hover {
   background: var(--lw-surface-muted, var(--vscode-button-secondaryHoverBackground, #45494e));
 }
 button.primary {
-  background: var(--lw-accent, var(--vscode-button-background, #0e639c));
+  background: var(--vscode-button-background, #0066b8);
   border-color: transparent;
-  color: #ffffff;
+  color: var(--vscode-button-foreground, #ffffff);
 }
 button.primary:hover {
-  background: var(--lw-accent-hover, var(--vscode-button-hoverBackground, #1177bb));
-  color: #ffffff;
+  background: var(--vscode-button-hoverBackground, #005a9e);
+  color: var(--vscode-button-foreground, #ffffff);
 }
 button.danger {
   background: var(--sk-err-tint, rgba(241, 76, 76, 0.14));
@@ -222,6 +320,56 @@ body.ins-body {
   color: var(--lw-ink-secondary);
   font-weight: 500;
 }
+.ins-kv-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 8px 0 4px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.ins-kv-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ins-kv-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--lw-ink-muted);
+}
+.ins-kv-val {
+  font-weight: 600;
+  color: var(--lw-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ins-kv-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--lw-accent, var(--vscode-textLink-foreground, #52a9ff));
+  cursor: pointer;
+}
+.ins-kv-link:hover {
+  background: transparent;
+  border-color: transparent;
+  text-decoration: underline;
+}
+.ins-state-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 7px;
+}
+.ins-state-dot.enabled { background: var(--sk-ok, var(--vscode-testing-iconPassed, #4ec9b0)); }
+.ins-state-dot.disabled { background: var(--lw-ink-muted, var(--vscode-descriptionForeground, #8b949e)); }
+.ins-state-dot.conflict { background: var(--sk-err, var(--vscode-errorForeground, #f14c4c)); }
 .seg-control .tab-btn {
   padding: 4px 12px;
   border-radius: 6px;
@@ -249,17 +397,19 @@ body.ins-body {
   gap: 14px;
 }
 .tab-panel.hidden { display: none; }
-.ins-card {
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: var(--lw-surface);
-  border: 1px solid var(--lw-border);
-  box-shadow: var(--lw-shadow-sm);
+#panel-explanation {
+  gap: 20px;
+}
+.ins-section {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.ins-card h2 {
+#panel-explanation > .ins-section + .ins-section {
+  border-top: 1px solid var(--lw-border);
+  padding-top: 18px;
+}
+.ins-section h2 {
   margin: 0 0 6px;
   font-size: 10.5px;
   font-weight: 700;
@@ -267,48 +417,88 @@ body.ins-body {
   text-transform: uppercase;
   color: var(--lw-ink-muted);
 }
-.ins-card .summary {
+.ins-section .summary {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.54;
+  line-height: 1.56;
   color: var(--lw-ink);
 }
-.ins-card ul, .ins-card ol {
+.ins-section ul, .ins-section ol {
   margin: 0;
   padding-left: 18px;
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.52;
   color: var(--lw-ink-secondary);
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
-.facts-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px;
-}
-.fact-card {
-  padding: 11px 13px;
-  border-radius: 12px;
-  background: var(--lw-surface);
-  border: 1px solid var(--lw-border);
-  box-shadow: var(--lw-shadow-sm);
-}
-.fact-label {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--lw-ink-muted);
-  margin-bottom: 5px;
-}
-.fact-value {
-  font-size: 12.5px;
-  color: var(--lw-ink-secondary);
+.md-docs-inspector-head {
   display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
   flex-wrap: wrap;
-  gap: 5px;
+}
+.md-docs-inspector-head .md-docs-inspector-title {
+  margin: 0;
+}
+.md-docs-inspector-hint {
+  font-size: 11px;
+  color: var(--lw-ink-muted);
+}
+.md-ins-doc-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.md-ins-doc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.md-ins-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.md-ins-doc-row {
+  display: grid;
+  grid-template-columns: minmax(170px, 240px) 1fr;
+  align-items: baseline;
+  gap: 12px;
+}
+@media (max-width: 560px) {
+  .md-ins-doc-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+.md-ins-doc-row .md-doc-pill {
+  justify-self: start;
+}
+.md-ins-doc-purpose {
+  font-family: var(--lw-font-ui);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--lw-ink-secondary);
+}
+body.vscode-light .md-ins-doc-purpose {
+  color: #4b5563;
+}
+body.vscode-high-contrast .md-ins-doc-purpose,
+body.vscode-high-contrast-light .md-ins-doc-purpose {
+  color: var(--lw-ink);
+}
+.ins-body .lw-example-box {
+  border: none;
+  border-left: 2.5px solid var(--lw-accent);
+  border-radius: 0 6px 6px 0;
+  background: rgba(55, 148, 255, 0.06);
+  padding: 8px 12px;
+}
+body.vscode-light .ins-body .lw-example-box {
+  background: rgba(0, 102, 184, 0.05);
 }
 .ins-example-row {
   display: flex;
@@ -337,8 +527,7 @@ pre.raw-md {
 `;
 
 export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): string {
-  const { skill, rawMarkdown, shadowsLowerScopes, role, nonce } = ctx;
-  const nsLabel = skill.namespace ?? 'unassigned';
+  const { skill, rawMarkdown, shadowsLowerScopes, role, workspaceDocPresence = {}, nonce } = ctx;
   const defaultToRaw = skill.explanation === null;
   const explainCmd = `/skillbase-setup ${skill.name}`;
   const stateKey = `${skill.scopeId}:${skill.name}`;
@@ -388,54 +577,66 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         : '';
 
   const exp = skill.explanation;
-  const isReadOnly =
-    exp !== null &&
-    (exp.externalWrites.length === 0 ||
-      (exp.externalWrites.length === 1 && exp.externalWrites[0]?.toLowerCase() === 'none'));
+
+  const kvItems: string[] = [
+    skill.namespace !== null
+      ? `<span class="ins-kv-item"><span class="ins-kv-label">Namespace:</span><button type="button" class="ins-kv-link" data-action="openNamespaceGuide" data-namespace="${escapeHtml(skill.namespace)}">${escapeHtml(skill.namespace)} ↗</button></span>`
+      : `<span class="ins-kv-item"><span class="ins-kv-label">Namespace:</span><span class="ins-kv-val">Unassigned</span></span>`,
+    `<span class="ins-kv-item"><span class="ins-kv-label">Scope:</span><span class="ins-kv-val">${escapeHtml(formatCapitalized(skill.scopeLabel))}</span></span>`,
+    `<span class="ins-kv-item"><span class="ins-kv-label">State:</span><span class="ins-kv-val"><span class="ins-state-dot ${escapeHtml(skill.status)}" aria-hidden="true"></span>${escapeHtml(formatCapitalized(skill.status))}</span></span>`,
+    `<span class="ins-kv-item"><span class="ins-kv-label">Trigger:</span><span class="ins-kv-val">${escapeHtml(formatTriggerLabel(skill.invocationMode))}</span></span>`,
+  ];
+  if (exp?.taskGroup !== null && exp?.taskGroup !== undefined && exp.taskGroup.trim().length > 0) {
+    kvItems.push(
+      `<span class="ins-kv-item"><span class="ins-kv-label">Group:</span><span class="ins-kv-val">${escapeHtml(exp.taskGroup)}</span></span>`,
+    );
+  }
+  if (skill.sets.length > 0) {
+    kvItems.push(
+      `<span class="ins-kv-item"><span class="ins-kv-label">Sets:</span><span class="ins-kv-val">${escapeHtml(skill.sets.join(', '))}</span></span>`,
+    );
+  }
+  if (skill.isSymlink) {
+    kvItems.push(
+      `<span class="ins-kv-item"><span class="ins-kv-label">Symlink:</span><span class="ins-kv-val">Yes</span></span>`,
+    );
+  }
+
+  const markdownDocsSection =
+    exp === null
+      ? ''
+      : renderMarkdownDocsSectionHtml(exp.docsRead, exp.docsWritten, workspaceDocPresence);
 
   const explanationSection =
     exp === null
-      ? `<div class="ins-card">
-          <p class="summary">${escapeHtml(skill.description ?? 'No explanation stored yet. Switch to Raw SKILL.md to inspect the skill instructions directly.')}</p>
+      ? `<div class="ins-section">
+          <p class="summary">${formatInlineCode(skill.description ?? 'No explanation stored yet. Switch to Raw SKILL.md to inspect the skill instructions directly.')}</p>
         </div>`
-      : `<div class="ins-card">
-          <p class="summary">${escapeHtml(exp.summary)}</p>
+      : `<div class="ins-section">
+          <p class="summary">${formatInlineCode(exp.summary)}</p>
           ${
             exp.whenToUse.length > 0
-              ? `<div><h2>${skill.invocationMode === 'model-only' ? 'When the Agent Triggers This' : 'When to Use'}</h2><ul>${exp.whenToUse.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`
+              ? `<div><h2>${skill.invocationMode === 'model-only' ? 'When the Agent Triggers This' : 'When to Use'}</h2><ul>${exp.whenToUse.map((item) => `<li>${formatInlineCode(item)}</li>`).join('')}</ul></div>`
               : ''
           }
           ${
             exp.howItWorks.length > 0
-              ? `<div><h2>How It Works</h2><ol>${exp.howItWorks.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol></div>`
+              ? `<div><h2>How It Works</h2><ol>${exp.howItWorks.map((step) => `<li>${formatInlineCode(step)}</li>`).join('')}</ol></div>`
               : ''
           }
         </div>
-        <div class="facts-grid">
-          <div class="fact-card">
-            <div class="fact-label">Produces</div>
-            <div class="fact-value">${escapeHtml(exp.produces ?? 'None specified')}</div>
-          </div>
-          <div class="fact-card">
-            <div class="fact-label">Task Group</div>
-            <div class="fact-value">${escapeHtml(exp.taskGroup ?? 'Uncategorized')}</div>
-          </div>
-          <div class="fact-card">
-            <div class="fact-label">External Writes</div>
-            <div class="fact-value">${isReadOnly ? '<span class="pill pill-ok">Read-only (none)</span>' : exp.externalWrites.map((w) => `<span class="pill pill-warn">${escapeHtml(w)}</span>`).join(' ')}</div>
-          </div>
-        </div>
+        ${markdownDocsSection}
         ${
           exp.platformLimits.length > 0 || exp.differences.length > 0
-            ? `<div class="ins-card">
+            ? `<div class="ins-section">
                 ${
                   exp.platformLimits.length > 0
-                    ? `<div><h2>Platform Limits</h2><ul>${exp.platformLimits.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`
+                    ? `<div><h2>Platform Limits</h2><ul>${exp.platformLimits.map((l) => `<li>${formatInlineCode(l)}</li>`).join('')}</ul></div>`
                     : ''
                 }
                 ${
                   exp.differences.length > 0
-                    ? `<div><h2>Differences from Similar Skills</h2><ul>${exp.differences.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul></div>`
+                    ? `<div><h2>Differences from Similar Skills</h2><ul>${exp.differences.map((d) => `<li>${formatInlineCode(d)}</li>`).join('')}</ul></div>`
                     : ''
                 }
               </div>`
@@ -443,7 +644,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         }
         ${
           exp.examples.length > 0
-            ? `<div class="ins-card">
+            ? `<div class="ins-section">
                 <h2>Examples</h2>
                 ${exp.examples
                   .map(
@@ -477,18 +678,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
       <div>
         <h1>/${escapeHtml(skill.name)}</h1>
         ${trimmedRole.length > 0 ? `<p class="lw-skill-role ins-role">${escapeHtml(formatArrows(trimmedRole))}</p>` : ''}
-        <div class="meta">
-          ${
-            skill.namespace !== null
-              ? `<button class="pill pill-link" data-action="openNamespaceGuide" data-namespace="${escapeHtml(skill.namespace)}">${escapeHtml(nsLabel)} ↗</button>`
-              : `<span class="pill">${escapeHtml(nsLabel)}</span>`
-          }
-          <span class="pill">${escapeHtml(skill.scopeLabel)}</span>
-          <span class="pill ${skill.status === 'conflict' ? 'pill-danger' : skill.status === 'enabled' ? 'pill-ok' : ''}">${escapeHtml(skill.status)}</span>
-          <span class="pill">${escapeHtml(skill.invocationMode)}</span>
-          ${skill.isSymlink ? '<span class="pill pill-warn">symlink</span>' : ''}
-          ${skill.sets.map((s) => `<span class="pill">#${escapeHtml(s)}</span>`).join('')}
-        </div>
+        <div class="ins-kv-strip">${kvItems.join('')}</div>
       </div>
       <div class="actions">
         ${toggleBtn}
@@ -524,6 +714,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
     (function () {
       const vscode = acquireVsCodeApi();
       const stateKey = ${serializeSafeInlineJson(stateKey)};
+      const docPresence = ${serializeSafeInlineJson(workspaceDocPresence)};
       const copyResetTimers = new Map();
       const copyOrigLabels = new Map();
 
@@ -588,6 +779,17 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
           copyResetTimers.set(target, timer);
           return;
         }
+        const openDocPattern = target.getAttribute('data-open-md-doc');
+        if (openDocPattern !== null) {
+          const info = docPresence[openDocPattern] || { exists: false, matches: [] };
+          vscode.postMessage({
+            type: 'openWorkspaceDoc',
+            pattern: openDocPattern,
+            exists: Boolean(info.exists),
+            matches: Array.isArray(info.matches) ? info.matches : [],
+          });
+          return;
+        }
         const action = target.getAttribute('data-action');
         if (!action) return;
         vscode.postMessage({
@@ -605,7 +807,14 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
 }
 
 export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): string {
-  const { guideResult, graphResult, allSkills, invocationFilter, nonce } = ctx;
+  const {
+    guideResult,
+    graphResult,
+    allSkills,
+    invocationFilter,
+    workspaceDocPresence = {},
+    nonce,
+  } = ctx;
   const { namespace, guide, skills } = guideResult;
   const heading = guide?.authorDisplayName ?? graphResult?.graph?.authorDisplayName ?? namespace;
   const effectiveGraphResult: NamespaceGraphResult = graphResult ?? {
@@ -806,7 +1015,7 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
       });
     })();
   </script>
-  ${renderLearnFlowScript(effectiveGraphResult, nonce)}
+  ${renderLearnFlowScript(effectiveGraphResult, nonce, workspaceDocPresence)}
   ${renderSkillGraphScript(effectiveGraphResult, nonce)}
   ${renderSkillsDirectoryScript(guideResult, effectiveGraphResult, nonce)}
 </body>

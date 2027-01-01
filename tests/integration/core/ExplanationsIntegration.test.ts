@@ -25,7 +25,7 @@ afterEach(async () => {
   }
 });
 
-describe('Explanations & Companion Skill integration (real filesystem)', () => {
+describe('Explanations, Workspace Doc Presence, & Companion Skill integration (real filesystem)', () => {
   it('Given real skills with agents/openai.yaml on disk, when installing companion skill, validating explanations, editing SKILL.md, and deleting a skill, then hashing, staleness, sorting, and pruning all work on disk', async () => {
     // Arrange
     const root = await createTempDir('skillbase-exp-int-');
@@ -62,9 +62,12 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
         skills: {
           'grill-me': {
             summary: 'Runs a structured interview.',
-            produces: 'Decisions',
+            docsRead: [
+              { path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' },
+              { path: 'AGENTS.md', purpose: 'Checks workspace rules.' },
+            ],
+            docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes agreed feature specs.' }],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: [],
             differences: [],
             examples: ['/grill-me'],
@@ -73,9 +76,9 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
           },
           'alpha-skill': {
             summary: 'Alpha helper.',
-            produces: null,
+            docsRead: [],
+            docsWritten: [],
             taskGroup: null,
-            externalWrites: [],
             platformLimits: [],
             differences: [],
             examples: [],
@@ -108,11 +111,18 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
     expect(formattedDiskText.indexOf('"alpha-skill"')).toBeLessThan(
       formattedDiskText.indexOf('"grill-me"'),
     );
+    expect(formattedDiskText.indexOf('"AGENTS.md"')).toBeLessThan(
+      formattedDiskText.indexOf('"GLOSSARY.md"'),
+    );
     expect(discoveredFresh.ok).toBe(true);
     if (discoveredFresh.ok) {
       const grill = discoveredFresh.value.find((s) => s.name === 'grill-me');
       expect(grill?.invocationMode).toBe('user-only');
       expect(grill?.explanationStatus).toBe('fresh');
+      expect(grill?.explanation?.docsRead).toEqual([
+        { path: 'AGENTS.md', purpose: 'Checks workspace rules.' },
+        { path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' },
+      ]);
     }
     expect(discoveredStale.ok).toBe(true);
     if (discoveredStale.ok) {
@@ -122,42 +132,17 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
     expect(Object.keys(storeAfterDelete.skills)).toEqual(['alpha-skill']);
   });
 
-  it('Given real legacy managed and custom skills plus a disabled skillbase-setup copy on disk, when installAllCompanionSkills runs, then skillbase-setup updates in place without conflict and only SkillBase-managed legacy folders are removed', async () => {
+  it('Given a disabled skillbase-setup copy on disk, when installAllCompanionSkills runs, then skillbase-setup updates in place without creating an active conflict copy', async () => {
     // Arrange
-    const root = await createTempDir('skillbase-setup-migrate-int-');
+    const root = await createTempDir('skillbase-setup-update-int-');
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
 
     const disabledSetupDir = path.join(homeDir, '.agents', 'skills-disabled', 'skillbase-setup');
-    const managedExplainDir = path.join(homeDir, '.agents', 'skills', 'skillbase-explain');
-    const managedDisabledGraphDir = path.join(
-      homeDir,
-      '.agents',
-      'skills-disabled',
-      'skillbase-graph',
-    );
-    const customGraphDir = path.join(homeDir, '.agents', 'skills', 'skillbase-graph');
-
     await fs.mkdir(disabledSetupDir, { recursive: true });
-    await fs.mkdir(managedExplainDir, { recursive: true });
-    await fs.mkdir(managedDisabledGraphDir, { recursive: true });
-    await fs.mkdir(customGraphDir, { recursive: true });
-
     await fs.writeFile(
       path.join(disabledSetupDir, 'SKILL.md'),
-      '---\nname: skillbase-setup\nskillbase-companion-version: 0.1.0\n---\nold\n',
-    );
-    await fs.writeFile(
-      path.join(managedExplainDir, 'SKILL.md'),
-      '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy explain\n',
-    );
-    await fs.writeFile(
-      path.join(managedDisabledGraphDir, 'SKILL.md'),
-      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled graph\n',
-    );
-    await fs.writeFile(
-      path.join(customGraphDir, 'SKILL.md'),
-      '---\nname: skillbase-graph\ndescription: User-authored graph skill\n---\nCustom instructions\n',
+      '---\nname: skillbase-setup\nskillbase-companion-version: 1.0.0\n---\nold\n',
     );
 
     const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoDir });
@@ -170,27 +155,82 @@ describe('Explanations & Companion Skill integration (real filesystem)', () => {
       .then(() => true)
       .catch(() => false);
     const disabledSetupContent = await fs.readFile(path.join(disabledSetupDir, 'SKILL.md'), 'utf8');
-    const managedExplainExists = await fs
-      .access(managedExplainDir)
-      .then(() => true)
-      .catch(() => false);
-    const managedDisabledGraphExists = await fs
-      .access(managedDisabledGraphDir)
-      .then(() => true)
-      .catch(() => false);
-    const customGraphContent = await fs.readFile(path.join(customGraphDir, 'SKILL.md'), 'utf8');
 
     // Assert
     expect(results).toHaveLength(1);
     expect(results[0]?.action).toBe('updated');
     expect(results[0]?.status.name).toBe(SETUP_COMPANION_SKILL_NAME);
-    expect(results[0]?.removedLegacySkills).toEqual(['skillbase-explain', 'skillbase-graph']);
     expect(activeSetupExists).toBe(false);
     expect(disabledSetupContent).toContain(
       `skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`,
     );
-    expect(managedExplainExists).toBe(false);
-    expect(managedDisabledGraphExists).toBe(false);
-    expect(customGraphContent).toContain('Custom instructions');
+  });
+
+  it('Given real workspace directories with Markdown files, excluded folders, and symlinks on disk, when resolveWorkspaceDocPresence runs, then exact paths and globs resolve deterministically and ignore excluded or symlinked entries', async () => {
+    // Arrange
+    const root = await createTempDir('skillbase-doc-presence-int-');
+    const homeDir = path.join(root, 'home');
+    const repoA = path.join(root, 'repo-a');
+    const repoB = path.join(root, 'repo-b');
+    const externalDir = path.join(root, 'external');
+
+    await fs.mkdir(path.join(repoA, 'docs', 'adr'), { recursive: true });
+    await fs.mkdir(path.join(repoA, 'docs', 'specs', 'nested'), { recursive: true });
+    await fs.mkdir(path.join(repoA, 'node_modules', 'pkg'), { recursive: true });
+    await fs.mkdir(path.join(repoA, '.agents', 'skills', 'demo'), { recursive: true });
+    await fs.mkdir(path.join(repoA, '.git'), { recursive: true });
+    await fs.mkdir(path.join(repoA, 'dist'), { recursive: true });
+    await fs.mkdir(path.join(repoA, 'coverage'), { recursive: true });
+    await fs.mkdir(path.join(repoB, 'docs', 'adr'), { recursive: true });
+    await fs.mkdir(externalDir, { recursive: true });
+
+    await fs.writeFile(path.join(repoA, 'GLOSSARY.md'), '# Glossary A\n');
+    await fs.writeFile(path.join(repoA, 'docs', 'adr', '0010-ux.md'), '# ADR 10\n');
+    await fs.writeFile(path.join(repoA, 'docs', 'specs', 'nested', 'plan.md'), '# Plan\n');
+    await fs.writeFile(path.join(repoA, 'docs', 'adr', 'diagram.png'), 'png');
+    await fs.writeFile(path.join(repoA, 'node_modules', 'pkg', 'README.md'), '# Vendor\n');
+    await fs.writeFile(path.join(repoA, '.agents', 'skills', 'demo', 'SKILL.md'), '# Skill\n');
+    await fs.writeFile(path.join(repoA, '.git', 'NOTES.md'), '# Git\n');
+    await fs.writeFile(path.join(repoA, 'dist', 'README.md'), '# Dist\n');
+    await fs.writeFile(path.join(repoA, 'coverage', 'SUMMARY.md'), '# Coverage\n');
+
+    await fs.writeFile(path.join(repoB, 'GLOSSARY.md'), '# Glossary B\n');
+    await fs.writeFile(path.join(repoB, 'docs', 'adr', '0001-init.md'), '# ADR 1\n');
+
+    await fs.writeFile(path.join(externalDir, 'secret.md'), '# External\n');
+    await fs.symlink(path.join(externalDir, 'secret.md'), path.join(repoA, 'docs', 'adr', 'linked.md'));
+
+    const service = new SkillBaseService({ fs: new NodeFileSystem(), homeDir, cwd: repoA });
+
+    // Act
+    const presence = await service.resolveWorkspaceDocPresence(
+      ['GLOSSARY.md', 'docs/adr/*.md', 'docs/**/*.md', 'MISSING.md', '.agents/skills/demo/SKILL.md'],
+      { workspaceRoots: [repoA, repoB] },
+    );
+    const emptyPresence = await service.resolveWorkspaceDocPresence(['GLOSSARY.md'], {
+      workspaceRoots: [],
+    });
+
+    // Assert
+    expect(presence).toEqual({
+      'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+      'docs/adr/*.md': {
+        exists: true,
+        matches: ['docs/adr/0001-init.md', 'docs/adr/0010-ux.md'],
+      },
+      'docs/**/*.md': {
+        exists: true,
+        matches: [
+          'docs/adr/0001-init.md',
+          'docs/adr/0010-ux.md',
+          'docs/specs/nested/plan.md',
+        ],
+      },
+      'MISSING.md': { exists: false, matches: [] },
+      '.agents/skills/demo/SKILL.md': { exists: false, matches: [] },
+    });
+    expect(emptyPresence).toEqual({
+      'GLOSSARY.md': { exists: false, matches: [] },
+    });
   });
 });

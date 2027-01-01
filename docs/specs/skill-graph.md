@@ -1,5 +1,7 @@
 # Feature Spec: Mental-Model Skill Graphs & Learning Journeys
 
+> **Superseded in part by [ADR-0010](../adr/0010-workspace-doc-references-and-editorial-learn-ux.md):** See [Workspace Doc References, Pre-Release Schema Cleanup, and Editorial Learn UX](workspace-doc-references-and-editorial-learn-ux.md) for strictly required **Learning Journey** fields (`category`, `userPrompt`, `tagline`, `steps[].prompt`), `/skillbase-setup` `v2.0.0`, and the updated **Learn** canvas and editorial Coach UX.
+
 ## Goal
 
 Reveal how installed skills inside a **Namespace** connect as a cohesive author mental model—prompt-led **Learning Journeys**, workflows, runtime invocations, detours, setup prerequisites, and alternatives—without adding runtime LLM SDKs, API keys, or external CDN dependencies to SkillBase.

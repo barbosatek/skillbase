@@ -149,25 +149,21 @@ function normalizeEdge(raw: unknown): SkillGraphEdge | null {
 }
 
 function canonicalizeJourneyStep(step: SkillGraphJourneyStep): SkillGraphJourneyStep {
-  const prompt = toOptionalString(step.prompt);
   return {
-    node: step.node,
+    node: step.node.trim(),
     invokes: [...step.invokes],
-    note: step.note,
-    ...(prompt !== null ? { prompt } : {}),
+    note: step.note.trim(),
+    prompt: step.prompt.trim(),
   };
 }
 
 function canonicalizeJourney(journey: SkillGraphJourney): SkillGraphJourney {
-  const category = toOptionalString(journey.category);
-  const userPrompt = toOptionalString(journey.userPrompt);
-  const tagline = toOptionalString(journey.tagline);
   return {
-    id: journey.id,
-    title: journey.title,
-    ...(category !== null ? { category } : {}),
-    ...(userPrompt !== null ? { userPrompt } : {}),
-    ...(tagline !== null ? { tagline } : {}),
+    id: journey.id.trim(),
+    title: journey.title.trim(),
+    category: journey.category.trim(),
+    userPrompt: journey.userPrompt.trim(),
+    tagline: journey.tagline.trim(),
     steps: journey.steps.map(canonicalizeJourneyStep),
   };
 }
@@ -215,35 +211,42 @@ function normalizeJourney(raw: unknown): SkillGraphJourney | null {
   }
   const id = toOptionalString(raw.id);
   const title = toOptionalString(raw.title);
-  if (id === null || title === null || !Array.isArray(raw.steps)) {
-    return null;
-  }
   const category = toOptionalString(raw.category);
   const userPrompt = toOptionalString(raw.userPrompt);
   const tagline = toOptionalString(raw.tagline);
+  if (
+    id === null ||
+    title === null ||
+    category === null ||
+    userPrompt === null ||
+    tagline === null ||
+    !Array.isArray(raw.steps)
+  ) {
+    return null;
+  }
   const steps: SkillGraphJourneyStep[] = [];
   for (const rawStep of raw.steps) {
     if (!isRecord(rawStep)) {
       continue;
     }
     const node = toOptionalString(rawStep.node);
-    if (node === null) {
+    const prompt = toOptionalString(rawStep.prompt);
+    if (node === null || prompt === null) {
       continue;
     }
-    const prompt = toOptionalString(rawStep.prompt);
     steps.push({
       node,
       invokes: toStringArray(rawStep.invokes),
       note: toOptionalString(rawStep.note) ?? '',
-      ...(prompt !== null ? { prompt } : {}),
+      prompt,
     });
   }
   return {
     id,
     title,
-    ...(category !== null ? { category } : {}),
-    ...(userPrompt !== null ? { userPrompt } : {}),
-    ...(tagline !== null ? { tagline } : {}),
+    category,
+    userPrompt,
+    tagline,
     steps,
   };
 }
@@ -647,8 +650,8 @@ export class SkillGraphStore {
             continue;
           }
           for (const field of ['category', 'userPrompt', 'tagline'] as const) {
-            if (rawJourney[field] !== undefined && typeof rawJourney[field] !== 'string') {
-              errors.push(`${prefix}.journeys[${jIdx}].${field} must be a string.`);
+            if (toOptionalString(rawJourney[field]) === null) {
+              errors.push(`${prefix}.journeys[${jIdx}].${field} must be a non-empty string.`);
             }
           }
           for (const [sIdx, rawStep] of rawJourney.steps.entries()) {
@@ -669,8 +672,10 @@ export class SkillGraphStore {
                 );
               }
             }
-            if (rawStep.prompt !== undefined && typeof rawStep.prompt !== 'string') {
-              errors.push(`${prefix}.journeys[${jIdx}].steps[${sIdx}].prompt must be a string.`);
+            if (toOptionalString(rawStep.prompt) === null) {
+              errors.push(
+                `${prefix}.journeys[${jIdx}].steps[${sIdx}].prompt must be a non-empty string.`,
+              );
             }
           }
         }

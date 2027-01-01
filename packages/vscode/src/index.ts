@@ -1,6 +1,8 @@
 export {
+  collectDocPatternsFromSkills,
   escapeHtml,
   formatArrows,
+  formatInlineCode,
   indexSkillsByWorkspacePrecedence,
   serializeSafeInlineJson,
 } from './WebviewHtmlUtils.js';
@@ -26,9 +28,11 @@ export {
   type NamespaceGuideWebviewState,
   type ProgressiveConstellationLayout,
   type ProgressiveConstellationLayoutInput,
+  type ProgressiveDocDirection,
   type ProgressiveLayoutBounds,
   type ProgressiveLayoutBox,
   type ProgressiveLayoutDetourNode,
+  type ProgressiveLayoutDocNode,
   type ProgressiveLayoutHelperNode,
   type ProgressiveLayoutMainNode,
 } from './LearnFlowWebviewRenderer.js';

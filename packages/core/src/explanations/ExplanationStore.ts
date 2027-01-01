@@ -3,6 +3,7 @@ import type {
   ExplanationsDocument,
   NamespaceGuide,
   SkillExplanation,
+  WorkspaceDocReference,
 } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
@@ -26,6 +27,89 @@ function toOptionalString(value: unknown): string | null {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeDocPath(value: unknown): string | null {
+  const trimmed = toOptionalString(value);
+  if (trimmed === null) {
+    return null;
+  }
+  return trimmed.replace(/\\/g, '/');
+}
+
+function normalizeWorkspaceDocReferences(value: unknown): readonly WorkspaceDocReference[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const byPath = new Map<string, WorkspaceDocReference>();
+  for (const item of value) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const docPath = normalizeDocPath(item.path);
+    const purpose = toOptionalString(item.purpose);
+    if (docPath === null || purpose === null) {
+      continue;
+    }
+    if (!byPath.has(docPath)) {
+      byPath.set(docPath, { path: docPath, purpose });
+    }
+  }
+  return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function validateWorkspaceDocReferences(
+  skillName: string,
+  field: 'docsRead' | 'docsWritten',
+  value: unknown,
+  errors: string[],
+): void {
+  if (!Array.isArray(value)) {
+    errors.push(`skills["${skillName}"].${field} must be an array.`);
+    return;
+  }
+  const seenPaths = new Set<string>();
+  for (const [idx, item] of value.entries()) {
+    if (!isRecord(item)) {
+      errors.push(`skills["${skillName}"].${field}[${idx}] must be an object.`);
+      continue;
+    }
+    const docPath = normalizeDocPath(item.path);
+    if (docPath === null) {
+      errors.push(`skills["${skillName}"].${field}[${idx}].path must be a non-empty string.`);
+    } else if (seenPaths.has(docPath)) {
+      errors.push(`skills["${skillName}"].${field}[${idx}].path "${docPath}" is duplicated.`);
+    } else {
+      seenPaths.add(docPath);
+    }
+    if (toOptionalString(item.purpose) === null) {
+      errors.push(`skills["${skillName}"].${field}[${idx}].purpose must be a non-empty string.`);
+    }
+  }
+}
+
+function canonicalizeSkillExplanation(entry: SkillExplanation): SkillExplanation {
+  const sortDocs = (docs: readonly WorkspaceDocReference[]): readonly WorkspaceDocReference[] =>
+    [...docs]
+      .map((doc) => ({
+        path: doc.path.trim().replace(/\\/g, '/'),
+        purpose: doc.purpose.trim(),
+      }))
+      .sort((a, b) => a.path.localeCompare(b.path));
+
+  return {
+    summary: entry.summary.trim(),
+    whenToUse: [...entry.whenToUse],
+    howItWorks: [...entry.howItWorks],
+    docsRead: sortDocs(entry.docsRead),
+    docsWritten: sortDocs(entry.docsWritten),
+    taskGroup: entry.taskGroup,
+    platformLimits: [...entry.platformLimits],
+    differences: [...entry.differences],
+    examples: [...entry.examples],
+    contentHash: entry.contentHash.trim(),
+    updatedAt: entry.updatedAt.trim(),
+  };
 }
 
 export function createEmptyExplanationsDocument(): ExplanationsDocument {
@@ -81,18 +165,23 @@ function normalizeSkillExplanation(raw: unknown): SkillExplanation | null {
   if (!isRecord(raw)) {
     return null;
   }
+  if ('produces' in raw || 'externalWrites' in raw) {
+    return null;
+  }
   const summary = toOptionalString(raw.summary);
   const contentHash = toOptionalString(raw.contentHash);
-  if (summary === null || contentHash === null) {
+  const docsRead = normalizeWorkspaceDocReferences(raw.docsRead);
+  const docsWritten = normalizeWorkspaceDocReferences(raw.docsWritten);
+  if (summary === null || contentHash === null || docsRead === null || docsWritten === null) {
     return null;
   }
   return {
     summary,
     whenToUse: toStringArray(raw.whenToUse),
     howItWorks: toStringArray(raw.howItWorks),
-    produces: toOptionalString(raw.produces),
+    docsRead,
+    docsWritten,
     taskGroup: toOptionalString(raw.taskGroup),
-    externalWrites: toStringArray(raw.externalWrites),
     platformLimits: toStringArray(raw.platformLimits),
     differences: toStringArray(raw.differences),
     examples: toStringArray(raw.examples),
@@ -118,7 +207,7 @@ export function serializeExplanations(doc: ExplanationsDocument): string {
   for (const key of Object.keys(doc.skills).sort((a, b) => a.localeCompare(b))) {
     const entry = doc.skills[key];
     if (entry !== undefined) {
-      sortedSkills[key] = entry;
+      sortedSkills[key] = canonicalizeSkillExplanation(entry);
     }
   }
 
@@ -263,12 +352,24 @@ export class ExplanationStore {
             errors.push(`skills["${name}"] must be an object.`);
             continue;
           }
+          if ('produces' in rawEntry) {
+            errors.push(
+              `skills["${name}"].produces is no longer supported; use docsRead and docsWritten.`,
+            );
+          }
+          if ('externalWrites' in rawEntry) {
+            errors.push(
+              `skills["${name}"].externalWrites is no longer supported; use docsRead and docsWritten.`,
+            );
+          }
           if (toOptionalString(rawEntry.summary) === null) {
             errors.push(`skills["${name}"].summary must be a non-empty string.`);
           }
           if (toOptionalString(rawEntry.contentHash) === null) {
             errors.push(`skills["${name}"].contentHash must be a non-empty string.`);
           }
+          validateWorkspaceDocReferences(name, 'docsRead', rawEntry.docsRead, errors);
+          validateWorkspaceDocReferences(name, 'docsWritten', rawEntry.docsWritten, errors);
           const normalized = normalizeSkillExplanation(rawEntry);
           if (normalized !== null) {
             normalizedSkills[name] = normalized;

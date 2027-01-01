@@ -47,9 +47,9 @@ function makeSkill(overrides: Partial<Skill> = {}): Skill {
       summary: 'Interviews the user before coding.',
       whenToUse: ['Before writing a spec.'],
       howItWorks: ['Walks each decision branch.'],
-      produces: 'Resolved design decisions',
+      docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+      docsWritten: [],
       taskGroup: 'Planning',
-      externalWrites: ['none'],
       platformLimits: ['Manual slash only'],
       differences: [],
       examples: ['/grill-me plan feature'],
@@ -93,7 +93,17 @@ function makeGraph(sourceHash = 'hash-ns'): NamespaceSkillGraph {
       {
         id: 'main',
         title: 'Main Journey',
-        steps: [{ node: 'grill-me', invokes: ['tdd'], note: 'Interview and test.' }],
+        category: 'Core Delivery',
+        userPrompt: 'Design and test a new feature.',
+        tagline: 'Clarify requirements and build with TDD.',
+        steps: [
+          {
+            node: 'grill-me',
+            invokes: ['tdd'],
+            note: 'Interview and test.',
+            prompt: '/grill-me design the feature',
+          },
+        ],
       },
     ],
     sourceHash,
@@ -147,6 +157,7 @@ function createGraphTestHost(config: Record<string, unknown> = {}) {
       };
     },
     onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
+    openFile: async () => {},
     openMarkdownPreview: async () => {},
     openVirtualMarkdownPreview: async () => {},
     openWebviewPanel: (panelId, title, html, onMessage) => {
@@ -432,7 +443,7 @@ describe('VS Code Skill Graph Webview and Dual Companion Skill Auto-Install', ()
     expect(scriptHtml).toContain('vscodeApi.getState');
     expect(scriptHtml).toContain('vscodeApi.setState');
     expect(scriptHtml).toContain('vscode-light');
-    expect(scriptHtml).toContain('lw-produces-callout');
+    expect(scriptHtml).not.toContain('lw-produces-callout');
 
     // Assert: strict CSP, zero external CDNs, zero inline handlers, valid vm.Script
     expect(fullHtml).toContain(

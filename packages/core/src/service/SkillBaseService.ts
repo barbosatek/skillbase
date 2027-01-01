@@ -33,6 +33,7 @@ import type {
   ToggleOutcome,
   ValidateExplanationsResult,
   ValidateGraphsResult,
+  WorkspaceDocPresence,
 } from '../domain/types.js';
 import {
   deriveInvocationMode,
@@ -44,7 +45,6 @@ import { SkillDeleter } from '../delete/SkillDeleter.js';
 import {
   BUNDLED_COMPANION_SKILLS,
   extractCompanionSkillVersion,
-  LEGACY_COMPANION_SKILL_NAMES,
   SETUP_COMPANION_SKILL_NAME,
   type BundledCompanionSkillDefinition,
 } from '../explanations/CompanionSkill.js';
@@ -53,6 +53,7 @@ import {
   ExplanationStore,
   parseOpenAiYamlAllowImplicitInvocation,
 } from '../explanations/ExplanationStore.js';
+import { WorkspaceDocResolver } from '../explanations/WorkspaceDocResolver.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
@@ -134,6 +135,7 @@ export class SkillBaseService {
   protected readonly deleter: SkillDeleter;
   protected readonly scopeDiscoverer: ScopeDiscoverer;
   protected readonly gitIgnoreHelper: GitIgnoreHelper;
+  protected readonly workspaceDocResolver: WorkspaceDocResolver;
 
   constructor(options: SkillBaseServiceOptions = {}) {
     this.fs = options.fs ?? new NodeFileSystem();
@@ -155,6 +157,7 @@ export class SkillBaseService {
     );
     this.scopeDiscoverer = new ScopeDiscoverer(this.fs);
     this.gitIgnoreHelper = new GitIgnoreHelper(this.fs);
+    this.workspaceDocResolver = new WorkspaceDocResolver(this.fs);
   }
 
   async listScopes(
@@ -997,50 +1000,11 @@ export class SkillBaseService {
   }
 
   async installAllCompanionSkills(): Promise<readonly CompanionSkillInstallResult[]> {
-    const removedLegacySkills = await this.cleanupLegacyCompanionSkills();
     const results: CompanionSkillInstallResult[] = [];
-    for (let i = 0; i < BUNDLED_COMPANION_SKILLS.length; i += 1) {
-      const def = BUNDLED_COMPANION_SKILLS[i]!;
-      const result = await this.installCompanionSkill(def.name);
-      results.push(i === 0 ? { ...result, removedLegacySkills } : result);
+    for (const def of BUNDLED_COMPANION_SKILLS) {
+      results.push(await this.installCompanionSkill(def.name));
     }
     return results;
-  }
-
-  private async cleanupLegacyCompanionSkills(): Promise<readonly string[]> {
-    const removed = new Set<string>();
-    const roots = [
-      path.join(this.homeDir, '.agents', 'skills'),
-      path.join(this.homeDir, '.agents', 'skills-disabled'),
-    ];
-
-    for (const legacyName of LEGACY_COMPANION_SKILL_NAMES) {
-      for (const rootDir of roots) {
-        const skillDir = path.join(rootDir, legacyName);
-        const dirStat = await this.fs.lstat(skillDir);
-        if (dirStat === null || !dirStat.isDirectory || dirStat.isSymbolicLink) {
-          continue;
-        }
-        const skillMdPath = path.join(skillDir, 'SKILL.md');
-        const mdStat = await this.fs.lstat(skillMdPath);
-        if (mdStat === null || !mdStat.isFile) {
-          continue;
-        }
-        let content: string;
-        try {
-          content = await this.fs.readFile(skillMdPath);
-        } catch {
-          continue;
-        }
-        if (extractCompanionSkillVersion(content) === null) {
-          continue;
-        }
-        await this.fs.rm(skillDir, { recursive: true, force: true });
-        removed.add(legacyName);
-      }
-    }
-
-    return [...removed].sort((a, b) => a.localeCompare(b));
   }
 
   private resolveBundledCompanionSkill(skillName: string): BundledCompanionSkillDefinition {
@@ -1048,6 +1012,17 @@ export class SkillBaseService {
       BUNDLED_COMPANION_SKILLS.find((item) => item.name === skillName) ??
       BUNDLED_COMPANION_SKILLS[0]!
     );
+  }
+
+  async resolveWorkspaceDocPresence(
+    patterns: readonly string[],
+    options: DiscoverOptions = {},
+  ): Promise<Readonly<Record<string, WorkspaceDocPresence>>> {
+    const workspaceRoots =
+      options.workspaceRoots !== undefined
+        ? options.workspaceRoots.map((root) => path.resolve(root))
+        : [this.cwd];
+    return this.workspaceDocResolver.resolve(patterns, workspaceRoots, options.signal);
   }
 
   async getExplanationStatus(
@@ -1285,9 +1260,9 @@ export class SkillBaseService {
     const canonicalNamespace = skillsResult.value[0]?.namespace ?? namespaceQuery;
     const primaryScopeId = skillsResult.value[0]?.scopeId;
     const primaryScope = scopesResult.value.find((s) => s.id === primaryScopeId);
-    const sourceHash = computeNamespaceGraphHash(skillsResult.value);
 
     let foundGraph: NamespaceSkillGraph | null = null;
+    let foundScope: Scope | null = null;
     let graphsPath = primaryScope?.graphsPath ?? '';
 
     for (const scope of scopesResult.value) {
@@ -1295,12 +1270,14 @@ export class SkillBaseService {
       const exact = document.namespaces[canonicalNamespace];
       if (exact !== undefined) {
         foundGraph = exact;
+        foundScope = scope;
         graphsPath = scope.graphsPath;
         break;
       }
       for (const [nsKey, candidate] of Object.entries(document.namespaces)) {
         if (matchesNamespace(nsKey, namespaceQuery)) {
           foundGraph = candidate;
+          foundScope = scope;
           graphsPath = scope.graphsPath;
           break;
         }
@@ -1309,6 +1286,15 @@ export class SkillBaseService {
         break;
       }
     }
+
+    const hashScopeId = foundScope?.id ?? primaryScopeId;
+    const scopedSkills =
+      hashScopeId !== undefined
+        ? skillsResult.value.filter((s) => s.scopeId === hashScopeId)
+        : skillsResult.value;
+    const sourceHash = computeNamespaceGraphHash(
+      scopedSkills.length > 0 ? scopedSkills : skillsResult.value,
+    );
 
     const status: ExplanationStatus =
       foundGraph === null

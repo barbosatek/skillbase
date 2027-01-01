@@ -70,13 +70,23 @@ export type GitIgnoreMode = 'gitignore' | 'local';
 
 export type ExplanationStatus = 'fresh' | 'stale' | 'missing';
 
+export interface WorkspaceDocReference {
+  readonly path: string;
+  readonly purpose: string;
+}
+
+export interface WorkspaceDocPresence {
+  readonly exists: boolean;
+  readonly matches: readonly string[];
+}
+
 export interface SkillExplanation {
   readonly summary: string;
   readonly whenToUse: readonly string[];
   readonly howItWorks: readonly string[];
-  readonly produces: string | null;
+  readonly docsRead: readonly WorkspaceDocReference[];
+  readonly docsWritten: readonly WorkspaceDocReference[];
   readonly taskGroup: string | null;
-  readonly externalWrites: readonly string[];
   readonly platformLimits: readonly string[];
   readonly differences: readonly string[];
   readonly examples: readonly string[];
@@ -141,15 +151,15 @@ export interface SkillGraphJourneyStep {
   readonly node: string;
   readonly invokes: readonly string[];
   readonly note: string;
-  readonly prompt?: string;
+  readonly prompt: string;
 }
 
 export interface SkillGraphJourney {
   readonly id: string;
   readonly title: string;
-  readonly category?: string;
-  readonly userPrompt?: string;
-  readonly tagline?: string;
+  readonly category: string;
+  readonly userPrompt: string;
+  readonly tagline: string;
   readonly steps: readonly SkillGraphJourneyStep[];
 }
 
@@ -221,7 +231,6 @@ export interface CompanionSkillStatus {
 export interface CompanionSkillInstallResult {
   readonly action: 'installed' | 'updated' | 'up-to-date';
   readonly status: CompanionSkillStatus;
-  readonly removedLegacySkills?: readonly string[];
 }
 
 export interface ExplanationStatusEntry {

@@ -246,6 +246,12 @@ export function createRealVsCodeHost(context?: vscode.ExtensionContext): VsCodeH
       });
     },
 
+    async openFile(filePath: string): Promise<void> {
+      const uri = vscode.Uri.file(filePath);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc, { preview: false });
+    },
+
     async openMarkdownPreview(filePath: string): Promise<void> {
       const uri = vscode.Uri.file(filePath);
       await vscode.commands.executeCommand('markdown.showPreview', uri);

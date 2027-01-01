@@ -6,7 +6,6 @@ import {
   formatNamespaceGraphMarkdown,
   formatSkillGraphMermaid,
   renderSetupCompanionSkillMarkdown,
-  serializeSkillGraphs,
   SETUP_COMPANION_SKILL_NAME,
   SETUP_COMPANION_SKILL_VERSION,
   SkillBaseService,
@@ -58,12 +57,21 @@ function createSampleGraph(sourceHash: string): NamespaceSkillGraph {
       {
         id: 'idea-to-code',
         title: 'Idea to Tested Code',
+        category: 'Core Delivery',
+        userPrompt: 'Build a billing webhook handler from scratch',
+        tagline: 'Clarify requirements first, then build vertically with tests.',
         steps: [
-          { node: 'grill-me', invokes: [], note: 'Clarify requirements before editing code.' },
+          {
+            node: 'grill-me',
+            invokes: [],
+            note: 'Clarify requirements before editing code.',
+            prompt: '/grill-me design the billing webhook handler',
+          },
           {
             node: 'implement',
             invokes: ['tdd'],
             note: 'Build vertically using red-green-refactor.',
+            prompt: '/implement build the billing webhook handler with TDD',
           },
         ],
       },
@@ -187,6 +195,9 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       expect(md).toContain('# Matt Pocock — Skill Graph');
       expect(md).toContain('One ordered delivery spine backed by runtime primitives');
       expect(md).toContain('Idea to Tested Code');
+      expect(md).toContain('**Category:** Core Delivery');
+      expect(md).toContain('> "Build a billing webhook handler from scratch"');
+      expect(md).toContain('   - **Prompt:** `/grill-me design the billing webhook handler`');
     }
 
     expect(potetoGraphRes.ok).toBe(true);
@@ -287,13 +298,11 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(written.indexOf('"ans"')).toBeLessThan(written.indexOf('"zns"'));
   });
 
-  it('Given a disabled skillbase-setup copy and legacy companion skill, when installAllCompanionSkills runs, then skillbase-setup updates in place without conflicts and legacy skill is removed', async () => {
+  it('Given a disabled skillbase-setup copy, when installAllCompanionSkills runs, then skillbase-setup updates in place without creating an active conflict copy', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       [`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`]:
-        '---\nname: skillbase-setup\nskillbase-companion-version: 0.1.0\n---\nold',
-      '/home/dev/.agents/skills/skillbase-graph/SKILL.md':
-        '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nold graph',
+        '---\nname: skillbase-setup\nskillbase-companion-version: 1.0.0\n---\nold',
     });
     const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
 
@@ -306,13 +315,11 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(first.map((r) => [r.status.name, r.action])).toEqual([
       [SETUP_COMPANION_SKILL_NAME, 'updated'],
     ]);
-    expect(first[0]?.removedLegacySkills).toEqual(['skillbase-graph']);
     expect(second.every((r) => r.action === 'up-to-date')).toBe(true);
     expect(statuses.every((s) => s.installed && s.upToDate)).toBe(true);
     expect(await fs.exists(`/home/dev/.agents/skills/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`)).toBe(
       false,
     );
-    expect(await fs.exists('/home/dev/.agents/skills/skillbase-graph')).toBe(false);
     expect(
       await fs.readFile(`/home/dev/.agents/skills-disabled/${SETUP_COMPANION_SKILL_NAME}/SKILL.md`),
     ).toContain(`skillbase-companion-version: ${SETUP_COMPANION_SKILL_VERSION}`);
@@ -402,7 +409,7 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     );
     const badNsFieldVal = await service.validateGraphs({ scopeFilter: 'workspace' });
 
-    // Act — 4. Prune deletes routerSkill and setupSkill cleanly; second delete is no-op
+    // Act — 4. Prune deletes routerSkill and setupSkill cleanly
     await fs.writeFile(
       '/repo/.agents/skillbase-graphs.json',
       JSON.stringify({
@@ -458,7 +465,7 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(afterPrune.namespaces.demo?.mentalModel.setupSkill).toBeNull();
   });
 
-  it('SkillGraphStore_V11LearningJourneyFields_NormalizesTrimsAndSerializesDeterministically', async () => {
+  it('SkillGraphStore_RequiredLearningJourneyFields_NormalizesTrimsAndSerializesDeterministically', async () => {
     // Arrange
     const graphsPath = '/repo/.agents/skillbase-graphs.json';
     const fs = new InMemoryFileSystem({
@@ -466,7 +473,7 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
         schemaVersion: 1,
         namespaces: {
           'mattpocock/skills': {
-            ...createSampleGraph('hash-v11'),
+            ...createSampleGraph('hash-v1'),
             journeys: [
               {
                 steps: [
@@ -543,128 +550,38 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(serializedRaw.indexOf('"tagline"')).toBeLessThan(serializedRaw.indexOf('"steps"'));
   });
 
-  it('SkillGraphStore_BlankOrWhitespaceOptionalJourneyFields_OmitsKeysDuringNormalizationAndSerialization', async () => {
-    // Arrange
-    const graphsPath = '/repo/.agents/skillbase-graphs.json';
-    const fs = new InMemoryFileSystem({
-      [graphsPath]: JSON.stringify({
-        schemaVersion: 1,
-        namespaces: {
-          'mattpocock/skills': {
-            ...createSampleGraph('hash-blank'),
-            journeys: [
-              {
-                id: 'idea-to-code',
-                title: 'Idea to Tested Code',
-                category: '   ',
-                userPrompt: '',
-                tagline: '\t\n ',
-                steps: [
-                  {
-                    node: 'grill-me',
-                    invokes: [],
-                    note: 'Clarify decisions.',
-                    prompt: '   ',
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      }),
-    });
-    const store = new SkillGraphStore(fs);
-
-    // Act
-    const validated = await store.validateAndFormat(graphsPath);
-    const readAfter = await store.readResilient(graphsPath);
-    const writtenRaw = await fs.readFile(graphsPath);
-    const directSerialized = serializeSkillGraphs({
-      schemaVersion: 1,
-      namespaces: {
-        'mattpocock/skills': {
-          ...createSampleGraph('hash-blank'),
-          journeys: [
-            {
-              id: 'idea-to-code',
-              title: 'Idea to Tested Code',
-              category: '  ',
-              userPrompt: '',
-              tagline: '\n',
-              steps: [
-                {
-                  node: 'grill-me',
-                  invokes: [],
-                  note: 'Clarify decisions.',
-                  prompt: '  ',
-                },
-              ],
-            },
-          ],
-        },
-      },
-    });
-
-    // Assert
-    expect(validated).toEqual({ exists: true, valid: true, errors: [], formatted: true });
-    const journey = readAfter.document.namespaces['mattpocock/skills']?.journeys[0];
-    expect(journey).toBeDefined();
-    expect('category' in journey!).toBe(false);
-    expect('userPrompt' in journey!).toBe(false);
-    expect('tagline' in journey!).toBe(false);
-    expect('prompt' in journey!.steps[0]!).toBe(false);
-    expect(writtenRaw).not.toContain('"category"');
-    expect(writtenRaw).not.toContain('"userPrompt"');
-    expect(writtenRaw).not.toContain('"tagline"');
-    expect(writtenRaw).not.toContain('"prompt"');
-    expect(directSerialized).toBe(writtenRaw);
-  });
-
-  it('SkillGraphStore_V10GraphWithoutOptionalJourneyFields_LoadsValidatesAndSerializesBackwardsCompatibly', async () => {
-    // Arrange
-    const v10Doc = {
-      schemaVersion: 1 as const,
-      namespaces: {
-        'mattpocock/skills': createSampleGraph('hash-v10'),
-      },
-    };
-    const canonicalV10 = serializeSkillGraphs(v10Doc);
-    const graphsPath = '/repo/.agents/skillbase-graphs.json';
-    const fs = new InMemoryFileSystem({ [graphsPath]: canonicalV10 });
-    const store = new SkillGraphStore(fs);
-
-    // Act
-    const validated = await store.validateAndFormat(graphsPath);
-    const readAfter = await store.readResilient(graphsPath);
-
-    // Assert
-    expect(validated).toEqual({ exists: true, valid: true, errors: [], formatted: false });
-    expect(readAfter.warning).toBeNull();
-    expect(readAfter.document).toEqual(v10Doc);
-    expect(await fs.readFile(graphsPath)).toBe(canonicalV10);
-  });
-
-  it('SkillGraphStore_NonStringOptionalJourneyAndStepFields_RejectsInValidateAndIgnoresInReadResilient', async () => {
+  it('SkillGraphStore_MissingBlankOrNonStringRequiredJourneyFields_RejectsInValidateAndDropsInReadResilient', async () => {
     // Arrange
     const graphsPath = '/repo/.agents/skillbase-graphs.json';
     const rawInvalid = JSON.stringify({
       schemaVersion: 1,
       namespaces: {
         'mattpocock/skills': {
-          ...createSampleGraph('hash-invalid-opt'),
+          ...createSampleGraph('hash-invalid-req'),
           journeys: [
             {
-              id: 'bad-types',
-              title: 'Bad Types',
-              category: 42,
-              userPrompt: true,
-              tagline: ['not', 'a', 'string'],
+              id: 'missing-fields',
+              title: 'Missing Fields',
               steps: [
                 {
                   node: 'grill-me',
                   invokes: [],
                   note: 'Interview user.',
-                  prompt: { text: '/grill-me' },
+                },
+              ],
+            },
+            {
+              id: 'blank-and-wrong-types',
+              title: 'Blank And Wrong Types',
+              category: '   ',
+              userPrompt: 42,
+              tagline: '',
+              steps: [
+                {
+                  node: 'grill-me',
+                  invokes: [],
+                  note: 'Interview user.',
+                  prompt: '   ',
                 },
                 {
                   node: 'implement',
@@ -690,122 +607,26 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
     expect(validated.valid).toBe(false);
     expect(validated.formatted).toBe(false);
     expect(validated.errors).toEqual([
-      'namespaces["mattpocock/skills"].journeys[0].category must be a string.',
-      'namespaces["mattpocock/skills"].journeys[0].userPrompt must be a string.',
-      'namespaces["mattpocock/skills"].journeys[0].tagline must be a string.',
-      'namespaces["mattpocock/skills"].journeys[0].steps[0].prompt must be a string.',
-      'namespaces["mattpocock/skills"].journeys[0].steps[1].prompt must be a string.',
+      'namespaces["mattpocock/skills"].journeys[0].category must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[0].userPrompt must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[0].tagline must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[0].steps[0].prompt must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[1].category must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[1].userPrompt must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[1].tagline must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[1].steps[0].prompt must be a non-empty string.',
+      'namespaces["mattpocock/skills"].journeys[1].steps[1].prompt must be a non-empty string.',
     ]);
     expect(await fs.readFile(graphsPath)).toBe(rawInvalid);
 
     expect(resilient.warning).toBeNull();
-    const journey = resilient.document.namespaces['mattpocock/skills']?.journeys[0];
-    expect(journey).toBeDefined();
-    expect('category' in journey!).toBe(false);
-    expect('userPrompt' in journey!).toBe(false);
-    expect('tagline' in journey!).toBe(false);
-    expect('prompt' in journey!.steps[0]!).toBe(false);
-    expect('prompt' in journey!.steps[1]!).toBe(false);
+    expect(resilient.document.namespaces['mattpocock/skills']?.journeys).toEqual([]);
   });
 
-  it('formatNamespaceGraphMarkdown_V11LearningJourneyFieldsPresent_RendersOptionalFieldsAndKeepsMermaidValid', () => {
+  it('Given a graph with Learning Journeys, when deleteSkill removes an invoked helper and a primary step skill, then deleted references and empty journeys are pruned while required fields on remaining steps are preserved', async () => {
     // Arrange
+    const baseGraph = createSampleGraph('hash-prune');
     const graph: NamespaceSkillGraph = {
-      ...createSampleGraph('hash-fmt-v11'),
-      journeys: [
-        {
-          id: 'idea-to-code',
-          title: 'Idea to Tested Code',
-          category: 'Core Delivery',
-          userPrompt: 'Build a billing webhook handler from scratch',
-          tagline: 'Interview first, then build vertically with tests.',
-          steps: [
-            {
-              node: 'grill-me',
-              invokes: [],
-              note: 'Clarify requirements before editing code.',
-              prompt: '/grill-me design the billing webhook handler',
-            },
-            {
-              node: 'implement',
-              invokes: ['tdd'],
-              note: 'Build vertically using red-green-refactor.',
-              prompt: '/implement build the webhook handler with TDD',
-            },
-          ],
-        },
-      ],
-    };
-
-    // Act
-    const md = formatNamespaceGraphMarkdown({
-      namespace: graph.namespace,
-      status: 'fresh',
-      sourceHash: graph.sourceHash,
-      graphsPath: '/repo/.agents/skillbase-graphs.json',
-      graph,
-      skills: [],
-    });
-    const mermaid = formatSkillGraphMermaid(graph);
-
-    // Assert
-    expect(md).toContain('### Idea to Tested Code');
-    expect(md).toContain('**Category:** Core Delivery');
-    expect(md).toContain('*Interview first, then build vertically with tests.*');
-    expect(md).toContain('> "Build a billing webhook handler from scratch"');
-    expect(md).toContain('   - **Prompt:** `/grill-me design the billing webhook handler`');
-    expect(md).toContain('   - **Prompt:** `/implement build the webhook handler with TDD`');
-    expect(mermaid).toBe(formatSkillGraphMermaid(createSampleGraph('hash-fmt-v11')));
-  });
-
-  it('formatNamespaceGraphMarkdown_V10OrBlankOptionalJourneyFields_OmitsOptionalJourneyLines', () => {
-    // Arrange
-    const v10Graph = createSampleGraph('hash-fmt-v10');
-    const blankOptionalGraph: NamespaceSkillGraph = {
-      ...v10Graph,
-      journeys: [
-        {
-          ...v10Graph.journeys[0]!,
-          category: '   ',
-          userPrompt: '',
-          tagline: '\t',
-          steps: v10Graph.journeys[0]!.steps.map((step) => ({
-            ...step,
-            prompt: '  ',
-          })),
-        },
-      ],
-    };
-
-    // Act
-    const v10Md = formatNamespaceGraphMarkdown({
-      namespace: v10Graph.namespace,
-      status: 'fresh',
-      sourceHash: v10Graph.sourceHash,
-      graphsPath: '/repo/.agents/skillbase-graphs.json',
-      graph: v10Graph,
-      skills: [],
-    });
-    const blankMd = formatNamespaceGraphMarkdown({
-      namespace: blankOptionalGraph.namespace,
-      status: 'fresh',
-      sourceHash: blankOptionalGraph.sourceHash,
-      graphsPath: '/repo/.agents/skillbase-graphs.json',
-      graph: blankOptionalGraph,
-      skills: [],
-    });
-
-    // Assert
-    expect(v10Md).not.toContain('**Category:**');
-    expect(v10Md).not.toContain('**Prompt:**');
-    expect(v10Md).not.toContain('> "');
-    expect(blankMd).toBe(v10Md);
-  });
-
-  it('Given a v1.1.0 graph with Learning Journey fields, when deleteSkill removes an invoked helper and a primary step skill, then deleted references and empty journeys are pruned while optional fields on remaining steps are preserved', async () => {
-    // Arrange
-    const baseGraph = createSampleGraph('hash-prune-v11');
-    const v11Graph: NamespaceSkillGraph = {
       ...baseGraph,
       journeys: [
         {
@@ -861,7 +682,7 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       '/repo/.agents/skillbase-graphs.json': JSON.stringify({
         schemaVersion: 1,
         namespaces: {
-          'mattpocock/skills': v11Graph,
+          'mattpocock/skills': graph,
         },
       }),
     });
@@ -933,6 +754,75 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       expect(validatedAfter.value[0]).toEqual(
         expect.objectContaining({ valid: true, formatted: false, errors: [] }),
       );
+    }
+  });
+
+  it('Given a namespace present in both workspace and global scopes with fresh per-scope graphs, when getNamespaceGraph runs, then it hashes against the graph-owning scope and reports fresh instead of stale', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          'grill-me': { source: 'mattpocock/skills' },
+          implement: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\nworkspace grill',
+      '/repo/.agents/skills/implement/SKILL.md': '---\nname: implement\n---\nworkspace impl',
+      '/home/dev/.agents/skills/grill-me/SKILL.md': '---\nname: grill-me\n---\nglobal grill',
+      '/home/dev/.agents/skills/implement/SKILL.md': '---\nname: implement\n---\nglobal impl',
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nglobal tdd',
+      '/home/dev/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'grill-me': 'mattpocock/skills',
+          implement: 'mattpocock/skills',
+          tdd: 'mattpocock/skills',
+        },
+        sets: {},
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    const initialStatuses = await service.getGraphStatus();
+    expect(initialStatuses.ok).toBe(true);
+    if (!initialStatuses.ok) return;
+
+    const wsStatus = initialStatuses.value.find(
+      (e) => e.scopeLabel === 'workspace' && e.namespace === 'mattpocock/skills',
+    )!;
+    const globalStatus = initialStatuses.value.find(
+      (e) => e.scopeLabel === 'global' && e.namespace === 'mattpocock/skills',
+    )!;
+    expect(wsStatus.sourceHash).not.toBe(globalStatus.sourceHash);
+
+    await fs.writeFile(
+      wsStatus.graphsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(wsStatus.sourceHash),
+        },
+      }),
+    );
+    await fs.writeFile(
+      globalStatus.graphsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(globalStatus.sourceHash),
+        },
+      }),
+    );
+
+    // Act
+    const graphRes = await service.getNamespaceGraph('mattpocock/skills');
+
+    // Assert
+    expect(graphRes.ok).toBe(true);
+    if (graphRes.ok) {
+      expect(graphRes.value.status).toBe('fresh');
+      expect(graphRes.value.sourceHash).toBe(wsStatus.sourceHash);
+      expect(graphRes.value.graphsPath).toBe(wsStatus.graphsPath);
     }
   });
 });

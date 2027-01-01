@@ -39,51 +39,9 @@ describe('CLI setup-skill and explain commands', () => {
     expect(await fs.exists('/home/dev/.agents/skills/skillbase-setup/SKILL.md')).toBe(true);
 
     expect(secondCode).toBe(0);
-    const secondJson = JSON.parse(second.getStdout()) as {
-      action: string;
-      removedLegacySkills: string[];
-    };
+    const secondJson = JSON.parse(second.getStdout()) as Record<string, unknown>;
     expect(secondJson.action).toBe('up-to-date');
-    expect(secondJson.removedLegacySkills).toEqual([]);
-  });
-
-  it('Given legacy managed skills and a custom user skill, when setup-skill runs in human and JSON modes, then removed legacy skills are reported and custom skills stay intact', async () => {
-    // Arrange
-    const fs = new InMemoryFileSystem({
-      '/home/dev/.agents/skills/skillbase-explain/SKILL.md':
-        '---\nname: skillbase-explain\nskillbase-companion-version: 1.1.0\n---\nlegacy',
-      '/home/dev/.agents/skills/skillbase-graph/SKILL.md':
-        '---\nname: skillbase-graph\ndescription: Custom graph skill\n---\nkeep me',
-    });
-    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
-
-    // Act — human output
-    const human = createCapturedIo();
-    const humanCode = await runCli(['setup-skill'], { service, io: human.io });
-
-    // Re-add a managed disabled legacy graph skill to verify JSON cleanup reporting
-    await fs.writeFile(
-      '/home/dev/.agents/skills-disabled/skillbase-graph/SKILL.md',
-      '---\nname: skillbase-graph\nskillbase-companion-version: 1.0.0\n---\nlegacy disabled',
-    );
-    const jsonIo = createCapturedIo();
-    const jsonCode = await runCli(['setup-skill', '--json'], { service, io: jsonIo.io });
-
-    // Assert
-    expect(humanCode).toBe(0);
-    expect(human.getStdout()).toContain('Installed companion skill skillbase-setup');
-    expect(human.getStdout()).toContain('Removed legacy companion skill: skillbase-explain.');
-    expect(await fs.exists('/home/dev/.agents/skills/skillbase-explain')).toBe(false);
-    expect(await fs.exists('/home/dev/.agents/skills/skillbase-graph/SKILL.md')).toBe(true);
-
-    expect(jsonCode).toBe(0);
-    const parsed = JSON.parse(jsonIo.getStdout()) as {
-      action: string;
-      removedLegacySkills: string[];
-    };
-    expect(parsed.action).toBe('up-to-date');
-    expect(parsed.removedLegacySkills).toEqual(['skillbase-graph']);
-    expect(await fs.exists('/home/dev/.agents/skills-disabled/skillbase-graph')).toBe(false);
+    expect('removedLegacySkills' in secondJson).toBe(false);
   });
 
   it('Given skills with fresh, stale, and missing explanations, when explain runs with skill, namespace, --status, and --validate, then outputs and exit codes match expectations', async () => {
@@ -104,9 +62,9 @@ describe('CLI setup-skill and explain commands', () => {
         skills: {
           'grill-me': {
             summary: 'Runs a structured design interview.',
-            produces: 'Resolved design decisions',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+            docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes agreed specs.' }],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: ['Manual slash command'],
             differences: ['Wrapper around grilling'],
             examples: ['/grill-me design a CLI'],
@@ -164,6 +122,10 @@ describe('CLI setup-skill and explain commands', () => {
     // Assert
     expect(skillCode).toBe(0);
     expect(skillIo.getStdout()).toContain('Runs a structured design interview.');
+    expect(skillIo.getStdout()).toContain('## Reads');
+    expect(skillIo.getStdout()).toContain('`GLOSSARY.md` — Loads canonical terms.');
+    expect(skillIo.getStdout()).toContain('## Writes');
+    expect(skillIo.getStdout()).toContain('`docs/specs/*.md` — Writes agreed specs.');
     expect(nsCode).toBe(0);
     expect(nsIo.getStdout()).toContain('# Matt Pocock');
     expect(nsIo.getStdout()).toContain('## Planning');

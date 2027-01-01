@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import {
   formatInvocationFilterLabel,
   INVOCATION_FILTERS,
@@ -13,8 +14,10 @@ import {
   type Skill,
   type SkillBaseService,
   type SkillStatus,
+  type WorkspaceDocPresence,
 } from '@skillbase/core';
 import { renderNamespaceGuideHtml, renderSkillInspectorHtml } from './InspectorWebviewRenderer.js';
+import { collectDocPatternsFromSkills } from './WebviewHtmlUtils.js';
 import { SkillDecorationProvider } from './SkillDecorationProvider.js';
 import {
   parseDraggedSkills,
@@ -125,6 +128,7 @@ function computeNamespaceGuideMetadataSignature(
   guideResult: NamespaceGuideResult,
   graphResult: NamespaceGraphResult | undefined,
   invocationFilter: InvocationFilter,
+  workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>>,
 ): string {
   const skillsMeta = [...guideResult.skills]
     .sort((a, b) => `${a.scopeId}::${a.name}`.localeCompare(`${b.scopeId}::${b.name}`))
@@ -137,11 +141,16 @@ function computeNamespaceGuideMetadataSignature(
       explanation: skill.explanation,
     }));
 
+  const sortedPresenceEntries = Object.keys(workspaceDocPresence)
+    .sort((a, b) => a.localeCompare(b))
+    .map((pattern) => [pattern, workspaceDocPresence[pattern]]);
+
   const payload = {
     namespace: guideResult.namespace,
     invocationFilter,
     guide: guideResult.guide,
     skills: skillsMeta,
+    workspaceDocPresence: sortedPresenceEntries,
     graph:
       graphResult === undefined
         ? null
@@ -204,13 +213,94 @@ export function activateSkillBaseExtension(
     return workspaceRoots.length > 0 ? { workspaceRoots } : {};
   };
 
+  const resolveDocPresenceForSkills = async (
+    skills: readonly Skill[],
+  ): Promise<Readonly<Record<string, WorkspaceDocPresence>>> => {
+    const patterns = collectDocPatternsFromSkills(skills);
+    if (patterns.length === 0) {
+      return {};
+    }
+    return service.resolveWorkspaceDocPresence(patterns, { workspaceRoots: getRoots() });
+  };
+
+  const resolveWorkspaceMatchPath = async (
+    relativePath: string,
+    workspaceRoots: readonly string[],
+  ): Promise<string | undefined> => {
+    const segments = relativePath.split('/');
+    if (
+      segments.length === 0 ||
+      segments.some((seg) => seg.length === 0 || seg === '.' || seg === '..')
+    ) {
+      return undefined;
+    }
+
+    for (const root of workspaceRoots) {
+      const resolvedRoot = path.resolve(root);
+      const candidate = path.resolve(resolvedRoot, ...segments);
+      if (!candidate.startsWith(`${resolvedRoot}${path.sep}`)) {
+        continue;
+      }
+      if (workspaceRoots.length === 1) {
+        return candidate;
+      }
+      const rootPresence = await service.resolveWorkspaceDocPresence([relativePath], {
+        workspaceRoots: [resolvedRoot],
+      });
+      if (isDisposed) {
+        return undefined;
+      }
+      if (rootPresence[relativePath]?.exists === true) {
+        return candidate;
+      }
+    }
+    return undefined;
+  };
+
+  const openWorkspaceDoc = async (rawPattern: string): Promise<void> => {
+    const pattern = rawPattern.trim();
+    if (pattern.length === 0) {
+      return;
+    }
+    const workspaceRoots = getRoots();
+    const presenceMap = await service.resolveWorkspaceDocPresence([pattern], { workspaceRoots });
+    if (isDisposed) {
+      return;
+    }
+    const matches = presenceMap[pattern]?.matches ?? [];
+    if (matches.length === 0) {
+      host.showInformationMessage(`"${pattern}" is not in this workspace yet.`);
+      return;
+    }
+
+    let selectedMatch = matches[0]!;
+    if (matches.length > 1) {
+      const picked = await host.showQuickPick(matches, {
+        placeHolder: `Select a file matching ${pattern}`,
+      });
+      if (isDisposed || picked === undefined) {
+        return;
+      }
+      selectedMatch = picked;
+    }
+
+    const absPath = await resolveWorkspaceMatchPath(selectedMatch, workspaceRoots);
+    if (isDisposed || absPath === undefined) {
+      return;
+    }
+    await host.openFile(absPath);
+  };
+
   const renderSkillPanelContent = async (
     skill: Skill,
     allSkills: readonly Skill[],
   ): Promise<{ readonly title: string; readonly html: string }> => {
+    const [rawMarkdownRaw, workspaceDocPresence] = await Promise.all([
+      host.readTextFile(skill.skillFilePath),
+      resolveDocPresenceForSkills([skill]),
+    ]);
     const rawMarkdown =
-      (await host.readTextFile(skill.skillFilePath)) ??
-      `# ${skill.name}\n\n_(Unable to read ${skill.skillFilePath})_`;
+      rawMarkdownRaw ?? `# ${skill.name}\n\n_(Unable to read ${skill.skillFilePath})_`;
     const shadowsLowerScopes = allSkills.filter(
       (other) =>
         other.name === skill.name &&
@@ -234,6 +324,7 @@ export function activateSkillBaseExtension(
       rawMarkdown,
       shadowsLowerScopes,
       role,
+      workspaceDocPresence,
       nonce: createNonce(),
     });
     return { title, html };
@@ -271,14 +362,16 @@ export function activateSkillBaseExtension(
           continue;
         }
         const graphResult = graphRes.ok ? graphRes.value : undefined;
+        const workspaceDocPresence = await resolveDocPresenceForSkills(guideRes.value.skills);
+        if (isDisposed || openPanels.get(panelId) !== entry) {
+          continue;
+        }
         const nextSignature = computeNamespaceGuideMetadataSignature(
           guideRes.value,
           graphResult,
           invocationFilter,
+          workspaceDocPresence,
         );
-        if (isDisposed || openPanels.get(panelId) !== entry) {
-          continue;
-        }
         if (nextSignature === entry.metadataSignature) {
           await entry.panel.postMessage(buildSkillsStatusUpdatedMessage(guideRes.value));
           continue;
@@ -288,6 +381,7 @@ export function activateSkillBaseExtension(
           ...(graphResult !== undefined ? { graphResult } : {}),
           allSkills,
           invocationFilter,
+          workspaceDocPresence,
           nonce: createNonce(),
         });
         const title =
@@ -575,39 +669,49 @@ export function activateSkillBaseExtension(
       return;
     }
     const graphResult = graphRes.ok ? graphRes.value : undefined;
+    const workspaceDocPresence = await resolveDocPresenceForSkills(result.value.skills);
+    if (isDisposed) {
+      return;
+    }
+    const currentExisting = openPanels.get(panelId);
+    if (initialExisting !== undefined && currentExisting !== initialExisting) {
+      return;
+    }
     const invocationFilter = treeProvider.getInvocationFilter();
     const metadataSignature = computeNamespaceGuideMetadataSignature(
       result.value,
       graphResult,
       invocationFilter,
+      workspaceDocPresence,
     );
     const title =
       result.value.guide?.authorDisplayName ?? graphResult?.graph?.authorDisplayName ?? canonical;
 
-    if (existing !== undefined && existing.kind === 'namespace') {
-      if (existing.metadataSignature !== metadataSignature) {
+    if (currentExisting !== undefined && currentExisting.kind === 'namespace') {
+      if (currentExisting.metadataSignature !== metadataSignature) {
         const html = renderNamespaceGuideHtml({
           guideResult: result.value,
           ...(graphResult !== undefined ? { graphResult } : {}),
           allSkills: treeProvider.getSnapshot().skills,
           invocationFilter,
+          workspaceDocPresence,
           nonce: createNonce(),
         });
-        if (isDisposed || openPanels.get(panelId) !== existing) {
+        if (isDisposed || openPanels.get(panelId) !== currentExisting) {
           return;
         }
-        existing.metadataSignature = metadataSignature;
-        existing.panel.update(title, html);
+        currentExisting.metadataSignature = metadataSignature;
+        currentExisting.panel.update(title, html);
       } else {
-        await existing.panel.postMessage(buildSkillsStatusUpdatedMessage(result.value));
-        if (isDisposed || openPanels.get(panelId) !== existing) {
+        await currentExisting.panel.postMessage(buildSkillsStatusUpdatedMessage(result.value));
+        if (isDisposed || openPanels.get(panelId) !== currentExisting) {
           return;
         }
       }
-      if (isDisposed || openPanels.get(panelId) !== existing) {
+      if (isDisposed || openPanels.get(panelId) !== currentExisting) {
         return;
       }
-      existing.panel.reveal();
+      currentExisting.panel.reveal();
       return;
     }
 
@@ -616,6 +720,7 @@ export function activateSkillBaseExtension(
       ...(graphResult !== undefined ? { graphResult } : {}),
       allSkills: treeProvider.getSnapshot().skills,
       invocationFilter,
+      workspaceDocPresence,
       nonce: createNonce(),
     });
     if (isDisposed) {
@@ -690,12 +795,18 @@ export function activateSkillBaseExtension(
       readonly namespace?: unknown;
       readonly scopeId?: unknown;
       readonly skillName?: unknown;
+      readonly pattern?: unknown;
     };
     const type = typeof msg.type === 'string' ? msg.type : '';
 
     if (type === 'copyText' && typeof msg.text === 'string') {
       await host.writeClipboard(msg.text);
       host.showInformationMessage(`SkillBase: Copied "${msg.text}" to clipboard.`);
+      return;
+    }
+
+    if (type === 'openWorkspaceDoc' && typeof msg.pattern === 'string') {
+      await openWorkspaceDoc(msg.pattern);
       return;
     }
 
@@ -1278,23 +1389,14 @@ function formatCompanionSyncMessage(
 ): string | null {
   const installed = results.filter((r) => r.action === 'installed');
   const updated = results.filter((r) => r.action === 'updated');
-  const removedLegacy = [...new Set(results.flatMap((r) => r.removedLegacySkills ?? []))].sort(
-    (a, b) => a.localeCompare(b),
-  );
-  const legacySuffix =
-    removedLegacy.length > 0 ? `; removed legacy ${removedLegacy.join(', ')}` : '';
 
   if (installed.length > 0) {
     const summary = installed.map((r) => `${r.status.name} v${r.status.bundledVersion}`).join(', ');
-    return `SkillBase: Installed companion skill (${summary})${legacySuffix}.`;
+    return `SkillBase: Installed companion skill (${summary}).`;
   }
   if (updated.length > 0) {
     const summary = updated.map((r) => `${r.status.name} v${r.status.bundledVersion}`).join(', ');
-    return `SkillBase: Updated companion skill (${summary})${legacySuffix}.`;
-  }
-  if (removedLegacy.length > 0) {
-    const names = results.map((r) => r.status.name).join(', ');
-    return `SkillBase: Companion skill (${names}) is up-to-date${legacySuffix}.`;
+    return `SkillBase: Updated companion skill (${summary}).`;
   }
   if (!includeUpToDate) {
     return null;

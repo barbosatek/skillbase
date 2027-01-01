@@ -365,9 +365,9 @@ describe('Interactive Ink TUI', () => {
             summary: 'Runs a structured design interview.',
             whenToUse: ['Before writing a spec when design choices are open.'],
             howItWorks: ['Asks one question per branch.'],
-            produces: 'Resolved design decisions',
+            docsRead: [{ path: 'GLOSSARY.md', purpose: 'Loads canonical terms.' }],
+            docsWritten: [{ path: 'docs/specs/*.md', purpose: 'Writes agreed specs.' }],
             taskGroup: 'Planning',
-            externalWrites: ['none'],
             platformLimits: ['Manual slash command'],
             differences: [],
             examples: ['/grill-me design a CLI'],
@@ -376,9 +376,9 @@ describe('Interactive Ink TUI', () => {
           },
           'stale-skill': {
             summary: 'Older summary text.',
-            produces: null,
+            docsRead: [],
+            docsWritten: [],
             taskGroup: 'Planning',
-            externalWrites: [],
             platformLimits: [],
             differences: [],
             examples: [],
@@ -439,7 +439,8 @@ describe('Interactive Ink TUI', () => {
     expect(nsDetailFrame).toContain('1. /grill-me');
     expect(freshDetailFrame).toContain('Runs a structured design interview.');
     expect(freshDetailFrame).toContain('When to use: Before writing a spec');
-    expect(freshDetailFrame).toContain('Resolved design decisions');
+    expect(freshDetailFrame).toContain('Reads: GLOSSARY.md — Loads canonical terms.');
+    expect(freshDetailFrame).toContain('Writes: docs/specs/*.md — Writes agreed specs.');
     expect(freshDetailFrame).toContain('/grill-me design a CLI');
     expect(missingDetailFrame).toContain('/skillbase-setup missing-skill');
     expect(missingDetailFrame).toContain('Missing skill frontmatter');

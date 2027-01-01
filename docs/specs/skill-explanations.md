@@ -1,5 +1,7 @@
 # Feature Spec: Skill Explanations & Companion Skill
 
+> **Superseded in part by [ADR-0010](../adr/0010-workspace-doc-references-and-editorial-learn-ux.md):** See [Workspace Doc References, Pre-Release Schema Cleanup, and Editorial Learn UX](workspace-doc-references-and-editorial-learn-ux.md) for the current `docsRead` / `docsWritten` **Workspace Doc Reference** schema, `/skillbase-setup` `v2.0.0` (with legacy companion cleanup removed), and the boxless editorial **Skill Inspector** UX.
+
 ## Goal
 
 Give users clear, consistent **Skill Explanations** and **Namespace Guides** for installed skills across the CLI, Ink TUI, and VS Code extension without adding LLM SDKs or API keys to SkillBase.
