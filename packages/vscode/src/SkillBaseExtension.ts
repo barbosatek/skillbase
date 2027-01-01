@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {
+  countUniqueConflicts,
   formatInvocationFilterLabel,
   INVOCATION_FILTERS,
   isInvocationFilter,
+  matchesInvocationFilter,
+  UNASSIGNED_NAMESPACE,
   type BatchDeleteOptions,
   type BatchToggleOptions,
   type CompanionSkillInstallResult,
@@ -113,6 +116,8 @@ interface OpenInspectorEntry {
   readonly scopeId: string;
   readonly skillName: string;
   readonly qualifiedId: string;
+  readonly physicalState: Skill['physicalState'];
+  readonly isSameNamespaceDuplicate: boolean;
   readonly panel: WebviewPanelHandle;
 }
 
@@ -342,10 +347,20 @@ export function activateSkillBaseExtension(
         return;
       }
       if (entry.kind === 'skill') {
+        const exactCopy = allSkills.find(
+          (s) =>
+            s.scopeId === entry.scopeId &&
+            s.qualifiedId === entry.qualifiedId &&
+            s.physicalState === entry.physicalState,
+        );
         const latest =
-          allSkills.find(
-            (s) => s.scopeId === entry.scopeId && s.qualifiedId === entry.qualifiedId,
-          ) ?? allSkills.find((s) => s.scopeId === entry.scopeId && s.name === entry.skillName);
+          exactCopy ??
+          (entry.isSameNamespaceDuplicate
+            ? undefined
+            : (allSkills.find(
+                (s) => s.scopeId === entry.scopeId && s.qualifiedId === entry.qualifiedId,
+              ) ??
+              allSkills.find((s) => s.scopeId === entry.scopeId && s.name === entry.skillName)));
         if (latest === undefined) {
           entry.panel.dispose();
           openPanels.delete(panelId);
@@ -423,9 +438,7 @@ export function activateSkillBaseExtension(
     decorationProvider.update(snapshot.skills);
     statusBar.update(snapshot.skills);
 
-    const conflictCount = new Set(
-      snapshot.skills.filter((s) => s.isConflicted).map((s) => `${s.scopeId}\0${s.name}`),
-    ).size;
+    const conflictCount = countUniqueConflicts(snapshot.skills);
     const staleCount = snapshot.skills.filter((s) => s.explanationStatus === 'stale').length;
     const attentionCount = conflictCount + staleCount;
     if (attentionCount > 0) {
@@ -716,7 +729,8 @@ export function activateSkillBaseExtension(
     const prompted = new Set<string>();
 
     for (const target of targetSkills) {
-      if (prompted.has(target.name)) {
+      const groupKey = `${target.scopeId}\0${target.name}`;
+      if (prompted.has(groupKey)) {
         continue;
       }
       const peers = allSkills.filter((s) => s.scopeId === target.scopeId && s.name === target.name);
@@ -726,7 +740,7 @@ export function activateSkillBaseExtension(
       if (uniqueIds.length <= 1) {
         continue;
       }
-      prompted.add(target.name);
+      prompted.add(groupKey);
       const skipLabel = 'Skip (leave disabled)';
       const chosen = await host.showQuickPick([...uniqueIds, skipLabel], {
         placeHolder: `Conflict on "${target.name}" — choose which copy to enable`,
@@ -734,7 +748,7 @@ export function activateSkillBaseExtension(
       if (chosen === undefined) {
         return 'cancelled';
       }
-      decisions[target.name] = chosen === skipLabel ? 'skip' : chosen;
+      decisions[groupKey] = chosen === skipLabel ? 'skip' : chosen;
     }
 
     if (Object.keys(decisions).length > 0) {
@@ -760,7 +774,11 @@ export function activateSkillBaseExtension(
     if (mode === 'enable') {
       const targeted = treeProvider
         .getSnapshot()
-        .skills.filter((s) => (s.namespace ?? 'unassigned') === namespaceKey);
+        .skills.filter(
+          (s) =>
+            (s.namespace ?? UNASSIGNED_NAMESPACE) === namespaceKey &&
+            (invocationFilter === 'all' || matchesInvocationFilter(s, invocationFilter)),
+        );
       const resolved = await collectBatchEnableConflictOptions(targeted, baseOpts);
       if (resolved === 'cancelled') {
         return;
@@ -862,7 +880,7 @@ export function activateSkillBaseExtension(
       return;
     }
     const panel = host.openWebviewPanel(panelId, title, html, async (rawMessage) => {
-      await handleWebviewMessage(rawMessage);
+      await handleWebviewMessage(rawMessage, undefined, canonical);
     });
     panel.onDidDispose(() => {
       if (openPanels.get(panelId)?.panel === panel) {
@@ -906,21 +924,27 @@ export function activateSkillBaseExtension(
       return;
     }
 
+    const isSameNamespaceDuplicate = skill.conflictKind === 'same-namespace';
     const panel = host.openWebviewPanel(
       panelId,
       rendered.title,
       rendered.html,
       async (rawMessage) => {
+        const snapshotSkills = treeProvider.getSnapshot().skills;
         const latest =
-          treeProvider
-            .getSnapshot()
-            .skills.find(
-              (s) => s.scopeId === skill.scopeId && s.qualifiedId === skill.qualifiedId,
-            ) ??
-          treeProvider
-            .getSnapshot()
-            .skills.find((s) => s.scopeId === skill.scopeId && s.name === skill.name) ??
-          skill;
+          snapshotSkills.find(
+            (s) =>
+              s.scopeId === skill.scopeId &&
+              s.qualifiedId === skill.qualifiedId &&
+              s.physicalState === skill.physicalState,
+          ) ??
+          (isSameNamespaceDuplicate
+            ? skill
+            : (snapshotSkills.find(
+                (s) => s.scopeId === skill.scopeId && s.qualifiedId === skill.qualifiedId,
+              ) ??
+              snapshotSkills.find((s) => s.scopeId === skill.scopeId && s.name === skill.name) ??
+              skill));
         await handleWebviewMessage(rawMessage, latest);
       },
     );
@@ -932,11 +956,17 @@ export function activateSkillBaseExtension(
       scopeId: skill.scopeId,
       skillName: skill.name,
       qualifiedId: skill.qualifiedId,
+      physicalState: skill.physicalState,
+      isSameNamespaceDuplicate,
       panel,
     });
   };
 
-  const handleWebviewMessage = async (rawMessage: unknown, contextSkill?: Skill): Promise<void> => {
+  const handleWebviewMessage = async (
+    rawMessage: unknown,
+    contextSkill?: Skill,
+    contextNamespace?: string,
+  ): Promise<void> => {
     if (typeof rawMessage !== 'object' || rawMessage === null) {
       return;
     }
@@ -967,14 +997,28 @@ export function activateSkillBaseExtension(
       return;
     }
 
+    const findScopedSkillForWebview = (scopeId: string, skillName: string): Skill | undefined => {
+      const allSkills = treeProvider.getSnapshot().skills;
+      if (contextNamespace !== undefined) {
+        const nsMatch = allSkills.find(
+          (s) =>
+            s.scopeId === scopeId &&
+            s.name === skillName &&
+            (s.namespace ?? UNASSIGNED_NAMESPACE) === contextNamespace,
+        );
+        if (nsMatch !== undefined) {
+          return nsMatch;
+        }
+      }
+      return allSkills.find((s) => s.scopeId === scopeId && s.name === skillName);
+    };
+
     if (
       type === 'openSkillInspector' &&
       typeof msg.scopeId === 'string' &&
       typeof msg.skillName === 'string'
     ) {
-      const target = treeProvider
-        .getSnapshot()
-        .skills.find((s) => s.scopeId === msg.scopeId && s.name === msg.skillName);
+      const target = findScopedSkillForWebview(msg.scopeId, msg.skillName);
       if (target !== undefined) {
         await openSkillInspectorPanel(target, true);
       }
@@ -995,9 +1039,7 @@ export function activateSkillBaseExtension(
       const target =
         contextSkill ??
         (typeof msg.scopeId === 'string' && typeof msg.skillName === 'string'
-          ? treeProvider
-              .getSnapshot()
-              .skills.find((s) => s.scopeId === msg.scopeId && s.name === msg.skillName)
+          ? findScopedSkillForWebview(msg.scopeId, msg.skillName)
           : undefined);
       if (target !== undefined) {
         await toggleSingleSkill(target);
@@ -1105,9 +1147,11 @@ export function activateSkillBaseExtension(
       host.showInformationMessage('SkillBase: No matching skills found.');
       return undefined;
     }
-    const labelMap = new Map(
-      candidates.map((s) => [`${s.namespace ?? 'unassigned'}/${s.name} (${s.scopeLabel})`, s]),
-    );
+    const formatQuickPickSkillLabel = (s: Skill): string => {
+      const dupSuffix = s.conflictKind === 'same-namespace' ? ` [${s.physicalState}]` : '';
+      return `${s.qualifiedId} (${s.scopeLabel})${dupSuffix}`;
+    };
+    const labelMap = new Map(candidates.map((s) => [formatQuickPickSkillLabel(s), s]));
     const chosen = await host.showQuickPick([...labelMap.keys()], {
       placeHolder: 'Select a skill',
     });
@@ -1275,7 +1319,8 @@ export function activateSkillBaseExtension(
       const labelMap = new Map(
         attentionSkills.map((s) => {
           const tag = s.status === 'conflict' ? '[CONFLICT]' : '[STALE]';
-          return [`${tag} ${s.namespace ?? 'unassigned'}/${s.name} (${s.scopeLabel})`, s];
+          const dupSuffix = s.conflictKind === 'same-namespace' ? ` [${s.physicalState}]` : '';
+          return [`${tag} ${s.qualifiedId} (${s.scopeLabel})${dupSuffix}`, s];
         }),
       );
       const chosen = await host.showQuickPick([...labelMap.keys()], {
@@ -1390,7 +1435,7 @@ export function activateSkillBaseExtension(
             treeProvider
               .getSnapshot()
               .skills.filter((s) => s.isConflicted)
-              .map((s) => s.namespace ?? 'unassigned'),
+              .map((s) => s.namespace ?? UNASSIGNED_NAMESPACE),
           ),
         ].sort((a, b) => a.localeCompare(b));
         if (namespaces.length === 0) {

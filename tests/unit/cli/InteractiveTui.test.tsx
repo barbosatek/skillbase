@@ -463,7 +463,7 @@ describe('Interactive Ink TUI', () => {
     expect(closedFrame).not.toContain('Select an individual skill');
   });
 
-  it('Given cross-namespace conflicted skills and same-namespace duplicates in the TUI, when pressing Space on a disabled rival and pressing x on a namespace group, then swap and bulk resolve update disk cleanly', async () => {
+  it('Given cross-namespace conflicted skills and same-namespace duplicates in the TUI, when pressing Space on a disabled rival, enabling a conflicted namespace group, and pressing x on namespace or skill rows, then swap, interactive batch conflict selection, and bulk resolve update disk cleanly', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -486,14 +486,20 @@ describe('Interactive Ink TUI', () => {
     const instance = render(<App service={service} />);
     await flushUi();
 
-    // Row 0 = backnotprop/pstack, Row 1 = disabled tdd under backnotprop/pstack
-    instance.stdin.write('j'); // select backnotprop/pstack/tdd
+    // Act — 1. Pressing x on cross-namespace-only group (row 0 = backnotprop/pstack) refuses cleanly
+    instance.stdin.write('x');
     await flushUi();
-    instance.stdin.write(' '); // auto-swap!
+    const noSameNsFrame = instance.lastFrame() ?? '';
+
+    // Act — 2. Pressing Space on disabled rival (row 1 = backnotprop/pstack/tdd) auto-swaps
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write(' ');
     await flushUi();
     const afterSwapFrame = instance.lastFrame() ?? '';
+    const activeAfterSwap = await fs.readFile('/repo/.agents/skills/tdd/SKILL.md');
 
-    // Row 2 = mattpocock/skills group -> press x then n (keep newer)
+    // Act — 3. Pressing x then n on mattpocock/skills group (row 2) bulk-resolves dup keeping newer
     instance.stdin.write('j');
     await flushUi();
     instance.stdin.write('x');
@@ -502,31 +508,51 @@ describe('Interactive Ink TUI', () => {
     instance.stdin.write('n');
     await flushUi();
     const afterResolveFrame = instance.lastFrame() ?? '';
+    const dupActiveAfterResolve = await fs.exists('/repo/.agents/skills/dup');
+    const dupDisabledAfterResolve = await fs.exists(
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md',
+    );
+
+    // Act — 4. Pressing Space on mattpocock/skills (0/2 active now) opens interactive batch conflict prompt for tdd -> choose [2] mattpocock/skills/tdd
+    instance.stdin.write(' ');
+    await flushUi();
+    const batchConflictPromptFrame = instance.lastFrame() ?? '';
+    instance.stdin.write('2');
+    await flushUi();
+    const activeAfterBatchChoose = await fs.readFile('/repo/.agents/skills/tdd/SKILL.md');
+
+    // Act — 5. Cancel resolve via Esc then keep older on single conflicted skill
+    instance.stdin.write('k'); // back to backnotprop/pstack/tdd
+    await flushUi();
+    instance.stdin.write('x');
+    await flushUi();
+    instance.stdin.write('\x1b');
+    await flushUi();
+    const cancelledResolveFrame = instance.lastFrame() ?? '';
+
+    instance.stdin.write('x');
+    await flushUi();
+    instance.stdin.write('o');
+    await flushUi();
+    const singleResolvedFrame = instance.lastFrame() ?? '';
+
+    instance.unmount();
 
     // Assert
+    expect(noSameNsFrame).toContain(
+      'No same-namespace duplicate conflicts in "backnotprop/pstack"',
+    );
     expect(afterSwapFrame).toContain(
       'Enabled backnotprop/pstack/tdd (disabled mattpocock/skills/tdd).',
     );
-    expect(await fs.readFile('/repo/.agents/skills/tdd/SKILL.md')).toContain('Pstack TDD');
+    expect(activeAfterSwap).toContain('Pstack TDD');
     expect(resolvePromptFrame).toContain('[n] Keep newer');
     expect(afterResolveFrame).toContain('Resolved 1 conflict(s) in "mattpocock/skills"');
-    expect(await fs.exists('/repo/.agents/skills/dup')).toBe(false);
-    expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md')).toBe(
-      true,
-    );
-
-    // Also test cancelling resolve on a conflicted skill and pressing x on a non-conflicted row
-    instance.stdin.write('k'); // back to backnotprop/pstack/tdd (cross-namespace conflict)
-    await flushUi();
-    instance.stdin.write('x');
-    await flushUi();
-    instance.stdin.write('\x1b'); // cancel via Esc
-    await flushUi();
-    instance.stdin.write('x');
-    await flushUi();
-    instance.stdin.write('o'); // keep older on single conflicted skill
-    await flushUi();
-
-    instance.unmount();
+    expect(dupActiveAfterResolve).toBe(false);
+    expect(dupDisabledAfterResolve).toBe(true);
+    expect(batchConflictPromptFrame).toContain('Conflict (1/1) on "tdd"');
+    expect(activeAfterBatchChoose).toContain('Matt TDD');
+    expect(cancelledResolveFrame).toContain('Resolve cancelled.');
+    expect(singleResolvedFrame).toContain('Resolved "tdd"');
   });
 });

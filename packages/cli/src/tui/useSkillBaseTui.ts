@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   INVOCATION_FILTERS,
+  matchesInvocationFilter,
+  UNASSIGNED_NAMESPACE,
+  type BatchToggleOptions,
   type InvocationFilter,
   type NamespaceGuide,
   type Skill,
@@ -54,6 +57,21 @@ export type PendingResolve =
       readonly skill: Skill;
     };
 
+export interface BatchConflictPromptItem {
+  readonly scopeId: string;
+  readonly skillName: string;
+  readonly candidates: readonly string[];
+}
+
+export interface PendingBatchConflicts {
+  readonly groupType: 'namespace' | 'set';
+  readonly groupKey: string;
+  readonly label: string;
+  readonly items: readonly BatchConflictPromptItem[];
+  readonly currentIndex: number;
+  readonly decisions: Readonly<Record<string, string | 'skip'>>;
+}
+
 export interface TuiState {
   readonly loading: boolean;
   readonly skills: readonly Skill[];
@@ -68,6 +86,7 @@ export interface TuiState {
   readonly showDetails: boolean;
   readonly pendingDelete: PendingDelete | null;
   readonly pendingResolve: PendingResolve | null;
+  readonly pendingBatchConflicts: PendingBatchConflicts | null;
   readonly statusMessage: string | null;
   readonly isError: boolean;
   readonly moveSelection: (delta: number) => void;
@@ -87,6 +106,8 @@ export interface TuiState {
   readonly requestResolveSelected: () => void;
   readonly cancelResolve: () => void;
   readonly confirmResolveAction: (keep: 'newer' | 'older') => Promise<void>;
+  readonly chooseBatchConflictOption: (choice: string | 'skip') => Promise<void>;
+  readonly cancelBatchConflicts: () => void;
   readonly refresh: () => Promise<void>;
 }
 
@@ -107,6 +128,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   const [showDetails, setShowDetails] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [pendingResolve, setPendingResolve] = useState<PendingResolve | null>(null);
+  const [pendingBatchConflicts, setPendingBatchConflicts] = useState<PendingBatchConflicts | null>(
+    null,
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
 
@@ -270,33 +294,61 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     }
 
     // Group row toggle
-    const filterOpts = invocationFilter !== 'all' ? { invocationFilter } : {};
-    if (row.groupType === 'namespace') {
+    const filterOpts: BatchToggleOptions = invocationFilter !== 'all' ? { invocationFilter } : {};
+    if (row.groupType === 'namespace' || (row.groupType === 'set' && row.groupKey !== '(no set)')) {
       const shouldDisable = row.enabledCount > 0;
-      const result = shouldDisable
-        ? await service.disableNamespace(row.groupKey, filterOpts)
-        : await service.enableNamespace(row.groupKey, filterOpts);
-      if (!mountedRef.current) {
-        return;
+      if (!shouldDisable) {
+        const targeted = skills.filter((s) => {
+          if (invocationFilter !== 'all' && !matchesInvocationFilter(s, invocationFilter)) {
+            return false;
+          }
+          return row.groupType === 'namespace'
+            ? (s.namespace ?? UNASSIGNED_NAMESPACE) === row.groupKey
+            : s.sets.includes(row.groupKey);
+        });
+        const conflictItems: BatchConflictPromptItem[] = [];
+        const seen = new Set<string>();
+        for (const target of targeted) {
+          const groupKey = `${target.scopeId}\0${target.name}`;
+          if (seen.has(groupKey)) {
+            continue;
+          }
+          const peers = skills.filter(
+            (s) => s.scopeId === target.scopeId && s.name === target.name,
+          );
+          const uniqueIds = [...new Set(peers.map((p) => p.qualifiedId))].sort((a, b) =>
+            a.localeCompare(b),
+          );
+          if (uniqueIds.length > 1) {
+            seen.add(groupKey);
+            conflictItems.push({
+              scopeId: target.scopeId,
+              skillName: target.name,
+              candidates: uniqueIds,
+            });
+          }
+        }
+        if (conflictItems.length > 0) {
+          setPendingBatchConflicts({
+            groupType: row.groupType,
+            groupKey: row.groupKey,
+            label: row.label,
+            items: conflictItems,
+            currentIndex: 0,
+            decisions: {},
+          });
+          return;
+        }
       }
-      if (!result.ok) {
-        setStatusMessage(result.error.message);
-        setIsError(true);
-      } else {
-        setStatusMessage(
-          `${shouldDisable ? 'Disabled' : 'Enabled'} namespace "${row.label}": ${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts.`,
-        );
-        setIsError(result.value.conflicts.length > 0);
-      }
-      await loadData();
-      return;
-    }
 
-    if (row.groupType === 'set' && row.groupKey !== '(no set)') {
-      const shouldDisable = row.enabledCount > 0;
-      const result = shouldDisable
-        ? await service.disableSet(row.groupKey, filterOpts)
-        : await service.enableSet(row.groupKey, filterOpts);
+      const result =
+        row.groupType === 'namespace'
+          ? shouldDisable
+            ? await service.disableNamespace(row.groupKey, filterOpts)
+            : await service.enableNamespace(row.groupKey, filterOpts)
+          : shouldDisable
+            ? await service.disableSet(row.groupKey, filterOpts)
+            : await service.enableSet(row.groupKey, filterOpts);
       if (!mountedRef.current) {
         return;
       }
@@ -304,8 +356,10 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
         setStatusMessage(result.error.message);
         setIsError(true);
       } else {
+        const swappedNote =
+          result.value.warnings.length > 0 ? ` (${result.value.warnings[0]})` : '';
         setStatusMessage(
-          `${shouldDisable ? 'Disabled' : 'Enabled'} set "${row.label}": ${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts.`,
+          `${shouldDisable ? 'Disabled' : 'Enabled'} ${row.groupType} "${row.label}": ${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts.${swappedNote}`,
         );
         setIsError(result.value.conflicts.length > 0);
       }
@@ -315,7 +369,67 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
 
     setStatusMessage('Select an individual skill to toggle within a scope.');
     setIsError(false);
-  }, [clampedIndex, invocationFilter, loadData, rows, service]);
+  }, [clampedIndex, invocationFilter, loadData, rows, service, skills]);
+
+  const cancelBatchConflicts = useCallback(() => {
+    setPendingBatchConflicts(null);
+    setStatusMessage('Batch enable cancelled.');
+    setIsError(false);
+  }, []);
+
+  const chooseBatchConflictOption = useCallback(
+    async (choice: string | 'skip') => {
+      if (pendingBatchConflicts === null) {
+        return;
+      }
+      const currentItem = pendingBatchConflicts.items[pendingBatchConflicts.currentIndex];
+      if (currentItem === undefined) {
+        return;
+      }
+      const decisionKey = `${currentItem.scopeId}\0${currentItem.skillName}`;
+      const nextDecisions = {
+        ...pendingBatchConflicts.decisions,
+        [decisionKey]: choice,
+      };
+      const nextIndex = pendingBatchConflicts.currentIndex + 1;
+      if (nextIndex < pendingBatchConflicts.items.length) {
+        setPendingBatchConflicts({
+          ...pendingBatchConflicts,
+          currentIndex: nextIndex,
+          decisions: nextDecisions,
+        });
+        return;
+      }
+
+      const completed = pendingBatchConflicts;
+      setPendingBatchConflicts(null);
+      const batchOpts: BatchToggleOptions = {
+        ...(invocationFilter !== 'all' ? { invocationFilter } : {}),
+        conflictStrategy: 'per-skill-decisions',
+        conflictDecisions: nextDecisions,
+      };
+      const result =
+        completed.groupType === 'namespace'
+          ? await service.enableNamespace(completed.groupKey, batchOpts)
+          : await service.enableSet(completed.groupKey, batchOpts);
+      if (!mountedRef.current) {
+        return;
+      }
+      if (!result.ok) {
+        setStatusMessage(result.error.message);
+        setIsError(true);
+      } else {
+        const swappedNote =
+          result.value.warnings.length > 0 ? ` (${result.value.warnings[0]})` : '';
+        setStatusMessage(
+          `Enabled ${completed.groupType} "${completed.label}": ${result.value.succeeded.length} changed, ${result.value.conflicts.length} conflicts.${swappedNote}`,
+        );
+        setIsError(result.value.conflicts.length > 0);
+      }
+      await loadData();
+    },
+    [invocationFilter, loadData, pendingBatchConflicts, service],
+  );
 
   const requestDeleteSelected = useCallback(() => {
     const row = rows[clampedIndex];
@@ -463,8 +577,13 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       return;
     }
     if (row.kind === 'group' && row.groupType === 'namespace') {
-      if (row.conflictCount === 0) {
-        setStatusMessage(`No conflicts in "${row.label}".`);
+      const hasSameNsDuplicates = skills.some(
+        (s) =>
+          (s.namespace ?? UNASSIGNED_NAMESPACE) === row.groupKey &&
+          s.conflictKind === 'same-namespace',
+      );
+      if (!hasSameNsDuplicates) {
+        setStatusMessage(`No same-namespace duplicate conflicts in "${row.label}".`);
         setIsError(false);
         return;
       }
@@ -475,9 +594,9 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       setPendingResolve({ kind: 'skill', skill: row.skill });
       return;
     }
-    setStatusMessage('Select a conflicted skill or namespace with conflicts to resolve.');
+    setStatusMessage('Select a conflicted skill or namespace with duplicate conflicts to resolve.');
     setIsError(false);
-  }, [clampedIndex, rows]);
+  }, [clampedIndex, rows, skills]);
 
   const cancelResolve = useCallback(() => {
     setPendingResolve(null);
@@ -547,6 +666,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     showDetails,
     pendingDelete,
     pendingResolve,
+    pendingBatchConflicts,
     statusMessage,
     isError,
     moveSelection,
@@ -564,6 +684,8 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
     requestResolveSelected,
     cancelResolve,
     confirmResolveAction,
+    chooseBatchConflictOption,
+    cancelBatchConflicts,
     refresh,
   };
 }

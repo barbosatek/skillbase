@@ -1,13 +1,15 @@
 import path from 'node:path';
-import type {
-  ActiveProvenanceEntry,
-  CustomScopeConfig,
-  DomainError,
-  Manifest,
-  Result,
-  UserConfig,
+import {
+  err,
+  ok,
+  parseQualifiedSkillId,
+  type ActiveProvenanceEntry,
+  type CustomScopeConfig,
+  type DomainError,
+  type Manifest,
+  type Result,
+  type UserConfig,
 } from '../domain/types.js';
-import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
 export function createEmptyManifest(): Manifest {
@@ -121,6 +123,14 @@ export class ManifestStore {
       });
     }
 
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 2) {
+      return err({
+        code: 'InvalidManifest',
+        message: `Manifest at ${manifestPath} has unsupported schemaVersion ${String(parsed.schemaVersion)} (expected 2).`,
+        details: { path: manifestPath, schemaVersion: String(parsed.schemaVersion) },
+      });
+    }
+
     const namespaces: Record<string, string> = {};
     if (parsed.namespaces !== undefined) {
       if (!isRecord(parsed.namespaces)) {
@@ -183,6 +193,15 @@ export class ManifestStore {
             message: `Manifest set "${setName}" at ${manifestPath} must be a string array.`,
             details: { path: manifestPath, setName },
           });
+        }
+        for (const item of rawList) {
+          if (parseQualifiedSkillId(item) === null) {
+            return err({
+              code: 'InvalidManifest',
+              message: `Manifest set "${setName}" at ${manifestPath} contains unqualified skill entry "${item}" (expected "<namespace>/<skill-name>").`,
+              details: { path: manifestPath, setName, item },
+            });
+          }
         }
         sets[setName] = [...new Set(rawList)].sort((a, b) => a.localeCompare(b));
       }

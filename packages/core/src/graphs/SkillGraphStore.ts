@@ -56,9 +56,7 @@ function isBand(value: unknown): value is SkillGraphBand {
 }
 
 function isEdgeKind(value: unknown): value is SkillGraphEdgeKind {
-  return (
-    typeof value === 'string' && (SKILL_GRAPH_EDGE_KINDS as readonly string[]).includes(value)
-  );
+  return typeof value === 'string' && (SKILL_GRAPH_EDGE_KINDS as readonly string[]).includes(value);
 }
 
 export function createEmptySkillGraphsDocument(): SkillGraphsDocument {
@@ -251,10 +249,7 @@ function normalizeJourney(raw: unknown): SkillGraphJourney | null {
   };
 }
 
-function normalizeNamespaceGraph(
-  nsKey: string,
-  raw: unknown,
-): NamespaceSkillGraph | null {
+function normalizeNamespaceGraph(nsKey: string, raw: unknown): NamespaceSkillGraph | null {
   if (!isRecord(raw)) {
     return null;
   }
@@ -265,9 +260,7 @@ function normalizeNamespaceGraph(
   }
 
   const layers = Array.isArray(raw.layers)
-    ? raw.layers
-        .map(normalizeLayer)
-        .filter((item): item is SkillGraphLayer => item !== null)
+    ? raw.layers.map(normalizeLayer).filter((item): item is SkillGraphLayer => item !== null)
     : [];
   const layerIds = new Set(layers.map((l) => l.id));
 
@@ -468,6 +461,7 @@ export class SkillGraphStore {
     graphsPath: string,
     deletedNames: ReadonlySet<string>,
     warnings: string[],
+    deletedByNamespace?: ReadonlyMap<string, ReadonlySet<string>>,
   ): Promise<boolean> {
     if (!(await this.fs.exists(graphsPath))) {
       return false;
@@ -482,27 +476,28 @@ export class SkillGraphStore {
     const nextNamespaces: Record<string, NamespaceSkillGraph> = {};
 
     for (const [nsKey, graph] of Object.entries(document.namespaces)) {
-      const nextNodes = graph.nodes.filter((n) => !deletedNames.has(n.id));
-      const nextEdges = graph.edges.filter(
-        (e) => !deletedNames.has(e.from) && !deletedNames.has(e.to),
-      );
+      const nsSpecificDeleted = deletedByNamespace?.get(nsKey);
+      const isDeleted = (skillId: string): boolean =>
+        deletedNames.has(skillId) || (nsSpecificDeleted?.has(skillId) ?? false);
+      const nextNodes = graph.nodes.filter((n) => !isDeleted(n.id));
+      const nextEdges = graph.edges.filter((e) => !isDeleted(e.from) && !isDeleted(e.to));
       const nextJourneys = graph.journeys
         .map((j) => ({
           ...j,
           steps: j.steps
-            .filter((s) => !deletedNames.has(s.node))
+            .filter((s) => !isDeleted(s.node))
             .map((s) => ({
               ...s,
-              invokes: s.invokes.filter((inv) => !deletedNames.has(inv)),
+              invokes: s.invokes.filter((inv) => !isDeleted(inv)),
             })),
         }))
         .filter((j) => j.steps.length > 0);
       const nextRouter =
-        graph.mentalModel.routerSkill !== null && deletedNames.has(graph.mentalModel.routerSkill)
+        graph.mentalModel.routerSkill !== null && isDeleted(graph.mentalModel.routerSkill)
           ? null
           : graph.mentalModel.routerSkill;
       const nextSetup =
-        graph.mentalModel.setupSkill !== null && deletedNames.has(graph.mentalModel.setupSkill)
+        graph.mentalModel.setupSkill !== null && isDeleted(graph.mentalModel.setupSkill)
           ? null
           : graph.mentalModel.setupSkill;
 

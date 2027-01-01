@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
-import type { SkillBaseService } from '@skillbase/core';
+import { countUniqueConflicts, type SkillBaseService } from '@skillbase/core';
 import { DetailPane } from './DetailPane.js';
 import { FilterBar } from './FilterBar.js';
 import { Header } from './Header.js';
@@ -20,6 +20,28 @@ export function App(props: AppProps): React.ReactElement {
   const tui = useSkillBaseTui(service);
 
   useInput((input, key) => {
+    if (tui.pendingBatchConflicts !== null) {
+      if (key.escape) {
+        tui.cancelBatchConflicts();
+        return;
+      }
+      if (input === 's' || input === 'S') {
+        void tui.chooseBatchConflictOption('skip');
+        return;
+      }
+      const item = tui.pendingBatchConflicts.items[tui.pendingBatchConflicts.currentIndex];
+      const numeric = Number.parseInt(input, 10);
+      if (
+        item !== undefined &&
+        Number.isInteger(numeric) &&
+        numeric >= 1 &&
+        numeric <= item.candidates.length
+      ) {
+        void tui.chooseBatchConflictOption(item.candidates[numeric - 1]!);
+      }
+      return;
+    }
+
     if (tui.pendingResolve !== null) {
       if (key.escape || input === 'c' || input === 'C') {
         tui.cancelResolve();
@@ -157,7 +179,7 @@ export function App(props: AppProps): React.ReactElement {
 
   const enabledCount = tui.skills.filter((s) => s.physicalState === 'active').length;
   const disabledCount = tui.skills.filter((s) => s.physicalState === 'disabled').length;
-  const conflictCount = tui.skills.filter((s) => s.isConflicted).length;
+  const conflictCount = countUniqueConflicts(tui.skills);
 
   const start = Math.max(
     0,
@@ -203,6 +225,7 @@ export function App(props: AppProps): React.ReactElement {
         isSearching={tui.isSearching}
         pendingDelete={tui.pendingDelete}
         pendingResolve={tui.pendingResolve}
+        pendingBatchConflicts={tui.pendingBatchConflicts}
       />
     </Box>
   );

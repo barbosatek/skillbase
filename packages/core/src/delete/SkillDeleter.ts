@@ -19,10 +19,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 interface ScopeDeleteBucket {
   readonly scope: Scope;
-  readonly deletedSkills: Skill[];
   readonly deletedQualifiedIds: Set<string>;
   readonly deletedActiveNames: Set<string>;
   readonly deletedUnconflictedNames: Set<string>;
+  readonly deletedNamesByNamespace: Map<string, Set<string>>;
 }
 
 export class SkillDeleter {
@@ -43,11 +43,17 @@ export class SkillDeleter {
     const warnings: string[] = [];
     const bucketsByScope = new Map<string, ScopeDeleteBucket>();
 
-    // Track how many copies of a skill name exist per scope in this delete batch.
+    // Track how many copies of a skill name / qualifiedId are being deleted per scope in this batch.
     const batchCountByScopeAndName = new Map<string, number>();
+    const batchCountByScopeAndQualifiedId = new Map<string, number>();
     for (const { skill } of params.items) {
-      const k = `${skill.scopeId}\0${skill.name}`;
-      batchCountByScopeAndName.set(k, (batchCountByScopeAndName.get(k) ?? 0) + 1);
+      const nameKey = `${skill.scopeId}\0${skill.name}`;
+      batchCountByScopeAndName.set(nameKey, (batchCountByScopeAndName.get(nameKey) ?? 0) + 1);
+      const qKey = `${skill.scopeId}\0${skill.qualifiedId}`;
+      batchCountByScopeAndQualifiedId.set(
+        qKey,
+        (batchCountByScopeAndQualifiedId.get(qKey) ?? 0) + 1,
+      );
     }
 
     for (const { skill, scope } of params.items) {
@@ -79,21 +85,37 @@ export class SkillDeleter {
       if (bucket === undefined) {
         bucket = {
           scope,
-          deletedSkills: [],
           deletedQualifiedIds: new Set(),
           deletedActiveNames: new Set(),
           deletedUnconflictedNames: new Set(),
+          deletedNamesByNamespace: new Map(),
         };
         bucketsByScope.set(scope.id, bucket);
       }
-      bucket.deletedSkills.push(skill);
-      bucket.deletedQualifiedIds.add(skill.qualifiedId);
+
+      const deletedSameQualifiedCount =
+        batchCountByScopeAndQualifiedId.get(`${skill.scopeId}\0${skill.qualifiedId}`) ?? 1;
+      const isQualifiedFullyDeleted =
+        skill.conflictKind !== 'same-namespace' || deletedSameQualifiedCount >= 2;
+      if (isQualifiedFullyDeleted) {
+        bucket.deletedQualifiedIds.add(skill.qualifiedId);
+        if (skill.namespace !== null) {
+          const nsSet = bucket.deletedNamesByNamespace.get(skill.namespace) ?? new Set<string>();
+          nsSet.add(skill.name);
+          bucket.deletedNamesByNamespace.set(skill.namespace, nsSet);
+        }
+      }
+
       if (skill.physicalState === 'active') {
         bucket.deletedActiveNames.add(skill.name);
       }
-      const totalPeers = skill.conflictingPeerIds.length + 1;
+
+      const totalCopiesForName =
+        skill.conflictKind === 'same-namespace'
+          ? 2 + skill.conflictingPeerIds.length
+          : 1 + skill.conflictingPeerIds.length;
       const deletedCount = batchCountByScopeAndName.get(`${skill.scopeId}\0${skill.name}`) ?? 1;
-      if (!skill.isConflicted || deletedCount >= totalPeers) {
+      if (!skill.isConflicted || deletedCount >= totalCopiesForName) {
         bucket.deletedUnconflictedNames.add(skill.name);
       }
     }
@@ -111,18 +133,22 @@ export class SkillDeleter {
         if (cleanedLockfile) {
           lockfileUpdated = true;
         }
-        if (this.explanationStore !== undefined) {
+        if (this.explanationStore !== undefined && bucket.deletedQualifiedIds.size > 0) {
           await this.explanationStore.pruneSkills(
             bucket.scope.explanationsPath,
             bucket.deletedQualifiedIds,
             warnings,
           );
         }
-        if (this.graphStore !== undefined && bucket.deletedUnconflictedNames.size > 0) {
+        if (
+          this.graphStore !== undefined &&
+          (bucket.deletedUnconflictedNames.size > 0 || bucket.deletedNamesByNamespace.size > 0)
+        ) {
           await this.graphStore.pruneSkills(
             bucket.scope.graphsPath,
             bucket.deletedUnconflictedNames,
             warnings,
+            bucket.deletedNamesByNamespace,
           );
         }
       }

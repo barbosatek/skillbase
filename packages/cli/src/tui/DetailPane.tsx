@@ -1,6 +1,10 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import type { NamespaceGuide } from '@skillbase/core';
+import {
+  formatSkillModifiedDate,
+  UNASSIGNED_NAMESPACE,
+  type NamespaceGuide,
+} from '@skillbase/core';
 import type { TuiRow } from './tuiModel.js';
 
 export interface DetailPaneProps {
@@ -63,19 +67,20 @@ export function DetailPane(props: DetailPaneProps): React.ReactElement {
 
   const { skill } = row;
   const explanation = skill.explanation;
+  const modifiedDate = formatSkillModifiedDate(skill.modifiedAtMs);
 
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} marginTop={1}>
       <Text bold color="cyan">
-        {skill.name} ({skill.namespace ?? 'unassigned'} • {skill.scopeLabel} • {skill.physicalState}
-        )
+        {skill.name} ({skill.namespace ?? UNASSIGNED_NAMESPACE} • {skill.scopeLabel} •{' '}
+        {skill.physicalState})
       </Text>
       {skill.isConflicted ? (
         <Text color="yellow">
           Conflict ({skill.conflictKind ?? 'conflict'}):{' '}
           {skill.conflictingPeerIds.length > 0
             ? `competes with ${skill.conflictingPeerIds.join(', ')}`
-            : `duplicate copy (modified ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)})`}
+            : `duplicate copy${modifiedDate !== null ? ` (modified ${modifiedDate})` : ''}`}
         </Text>
       ) : null}
       {skill.explanationStatus === 'missing' || explanation === null ? (

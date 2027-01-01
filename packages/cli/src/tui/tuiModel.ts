@@ -1,4 +1,5 @@
 import {
+  compareSkillCopies,
   formatInvocationFilterLabel,
   matchesInvocationFilter,
   type InvocationFilter,
@@ -82,16 +83,7 @@ function buildGroupedRows(
 
   for (const key of sortedKeys) {
     const entry = groups.get(key)!;
-    const sortedSkills = [...entry.skills].sort((a, b) => {
-      const nameCmp = a.name.localeCompare(b.name);
-      if (nameCmp !== 0) {
-        return nameCmp;
-      }
-      if (a.physicalState !== b.physicalState) {
-        return a.physicalState === 'active' ? -1 : 1;
-      }
-      return a.qualifiedId.localeCompare(b.qualifiedId);
-    });
+    const sortedSkills = [...entry.skills].sort(compareSkillCopies);
     const enabledCount = sortedSkills.filter((s) => s.physicalState === 'active').length;
     const conflictCount = sortedSkills.filter((s) => s.isConflicted).length;
 

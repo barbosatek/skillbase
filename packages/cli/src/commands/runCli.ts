@@ -3,9 +3,11 @@ import {
   formatNamespaceGuideMarkdown,
   formatSkillExplanationMarkdown,
   formatSkillGraphMermaid,
+  formatSkillModifiedDate,
   INVOCATION_FILTERS,
   isInvocationFilter,
   SkillBaseService,
+  UNASSIGNED_NAMESPACE,
   type BatchToggleOptions,
   type CompanionSkillInstallResult,
   type ConflictResolution,
@@ -133,8 +135,14 @@ function formatStatusBadge(skill: Skill): string {
   return skill.physicalState === 'active' ? '[enabled]' : '[disabled]';
 }
 
-function formatDateYmd(mtimeMs: number): string {
-  return new Date(mtimeMs).toISOString().slice(0, 10);
+function resolveBatchNamespaceTarget(
+  target: string | undefined,
+  namespaceFilter: string | undefined,
+): string | undefined {
+  if (target !== undefined && target.endsWith('/*')) {
+    return target.slice(0, -2);
+  }
+  return target === undefined ? namespaceFilter : undefined;
 }
 
 function formatSkillList(skills: readonly Skill[]): string {
@@ -144,7 +152,7 @@ function formatSkillList(skills: readonly Skill[]): string {
 
   const lines: string[] = [];
   for (const skill of skills) {
-    const ns = skill.namespace ?? 'unassigned';
+    const ns = skill.namespace ?? UNASSIGNED_NAMESPACE;
     const badge = formatStatusBadge(skill);
     const extras: string[] = [];
     if (skill.invocationMode !== 'both') {
@@ -156,8 +164,11 @@ function formatSkillList(skills: readonly Skill[]): string {
     if (skill.shadowedBy !== null) {
       extras.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
     }
-    if (skill.conflictKind === 'same-namespace' && skill.modifiedAtMs > 0) {
-      extras.push(`modified ${formatDateYmd(skill.modifiedAtMs)}`);
+    if (skill.conflictKind === 'same-namespace') {
+      const formattedDate = formatSkillModifiedDate(skill.modifiedAtMs);
+      if (formattedDate !== null) {
+        extras.push(`modified ${formattedDate}`);
+      }
     }
     if (skill.conflictingPeerIds.length > 0) {
       extras.push(`conflicts with ${skill.conflictingPeerIds.join(', ')}`);
@@ -225,7 +236,7 @@ function formatDeletePreview(batch: DeleteBatchResult, heading: string): string 
   for (const item of batch.deleted) {
     const notes: string[] = [item.scopeLabel];
     if (item.status === 'conflict') {
-      notes.push('conflict: removes both active and disabled copies');
+      notes.push('conflicted copy: removes only this copy');
     }
     if (item.isSymlink) {
       notes.push('symlink only; target kept');
@@ -457,7 +468,8 @@ export async function runCli(
           const decisions: Record<string, string | 'skip'> = {};
           const prompted = new Set<string>();
           for (const targetSkill of targetedRes.value) {
-            if (prompted.has(targetSkill.name)) {
+            const groupKey = `${targetSkill.scopeId}\0${targetSkill.name}`;
+            if (prompted.has(groupKey)) {
               continue;
             }
             const peers = allRes.value.filter(
@@ -465,8 +477,8 @@ export async function runCli(
             );
             const uniqueNamespaces = new Set(peers.map((p) => p.qualifiedId));
             if (uniqueNamespaces.size > 1) {
-              prompted.add(targetSkill.name);
-              decisions[targetSkill.name] = await options.chooseConflict(targetSkill.name, peers);
+              prompted.add(groupKey);
+              decisions[groupKey] = await options.chooseConflict(targetSkill.name, peers);
             }
           }
           if (Object.keys(decisions).length > 0) {
@@ -501,12 +513,7 @@ export async function runCli(
     }
 
     const target = positionals[1];
-    const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
-    const batchNamespace = isNamespaceWildcard
-      ? target.slice(0, -2)
-      : target === undefined
-        ? namespaceFilter
-        : undefined;
+    const batchNamespace = resolveBatchNamespaceTarget(target, namespaceFilter);
 
     if (batchNamespace !== undefined) {
       const batchResult =
@@ -570,12 +577,7 @@ export async function runCli(
     const dryRun = flags['dry-run'] === true;
     const autoYes = flags.yes === true || flags.y === true;
     const deleteAllInScope = flags.all === true;
-    const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
-    const batchNamespace = isNamespaceWildcard
-      ? target.slice(0, -2)
-      : target === undefined
-        ? namespaceFilter
-        : undefined;
+    const batchNamespace = resolveBatchNamespaceTarget(target, namespaceFilter);
 
     const runDelete = async (isDryRun: boolean) => {
       if (setFilter !== undefined) {
@@ -662,12 +664,7 @@ export async function runCli(
     const keepRaw = typeof flags.keep === 'string' ? flags.keep.trim() : '';
     const dryRun = flags['dry-run'] === true;
     const autoYes = flags.yes === true || flags.y === true;
-    const isNamespaceWildcard = target !== undefined && target.endsWith('/*');
-    const bulkNamespace = isNamespaceWildcard
-      ? target.slice(0, -2)
-      : target === undefined
-        ? namespaceFilter
-        : undefined;
+    const bulkNamespace = resolveBatchNamespaceTarget(target, namespaceFilter);
 
     if (keepRaw.length === 0 || (target === undefined && bulkNamespace === undefined)) {
       io.stderr(
@@ -735,9 +732,50 @@ export async function runCli(
       return 0;
     }
 
+    const previewResult = await service.resolveConflict(target!, keep, {
+      ...singleTargetOptions,
+      dryRun: true,
+    });
+    if (!previewResult.ok) {
+      io.stderr(`Error [${previewResult.error.code}]: ${previewResult.error.message}\n`);
+      return 1;
+    }
+
+    if (dryRun || previewResult.value.removedPaths.length === 0) {
+      if (asJson) {
+        io.stdout(`${JSON.stringify({ outcome: previewResult.value }, null, 2)}\n`);
+      } else {
+        io.stdout(`${formatResolveOutcomeLine(previewResult.value, true)}\n`);
+        if (previewResult.value.reason !== undefined) {
+          io.stdout(`  [warning] ${previewResult.value.reason}\n`);
+        }
+      }
+      return 0;
+    }
+
+    if (!autoYes) {
+      if (options.isTTY !== true || options.confirm === undefined) {
+        io.stderr(
+          `Refusing to permanently remove ${previewResult.value.removedPaths.length} conflicting copy(ies) for "${previewResult.value.skillName}" without --yes in non-interactive mode.\n`,
+        );
+        return 1;
+      }
+      io.stdout(`${formatResolveOutcomeLine(previewResult.value, true)}\n`);
+      for (const removed of previewResult.value.removedPaths) {
+        io.stdout(`  remove: ${removed}\n`);
+      }
+      const confirmed = await options.confirm(
+        `Permanently remove ${previewResult.value.removedPaths.length} rival copy(ies) for "${previewResult.value.skillName}" (keep ${previewResult.value.keptQualifiedId})? [y/N] `,
+      );
+      if (!confirmed) {
+        io.stdout('Aborted.\n');
+        return 0;
+      }
+    }
+
     const result = await service.resolveConflict(target!, keep, {
       ...singleTargetOptions,
-      dryRun,
+      dryRun: false,
     });
     if (!result.ok) {
       io.stderr(`Error [${result.error.code}]: ${result.error.message}\n`);
@@ -746,9 +784,12 @@ export async function runCli(
     if (asJson) {
       io.stdout(`${JSON.stringify({ outcome: result.value }, null, 2)}\n`);
     } else {
-      io.stdout(`${formatResolveOutcomeLine(result.value, dryRun)}\n`);
+      io.stdout(`${formatResolveOutcomeLine(result.value, false)}\n`);
       if (result.value.reason !== undefined) {
         io.stdout(`  [warning] ${result.value.reason}\n`);
+      }
+      for (const warning of result.value.warnings ?? []) {
+        io.stdout(`  [warning] ${warning}\n`);
       }
     }
     return 0;

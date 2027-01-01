@@ -30,6 +30,28 @@ export function parseQualifiedSkillId(
   return { namespace, skillName };
 }
 
+export function formatSkillModifiedDate(mtimeMs: number): string | null {
+  if (!Number.isFinite(mtimeMs) || mtimeMs <= 0) {
+    return null;
+  }
+  return new Date(mtimeMs).toISOString().slice(0, 10);
+}
+
+export function countUniqueConflicts(skills: readonly Skill[]): number {
+  return new Set(skills.filter((s) => s.isConflicted).map((s) => `${s.scopeId}\0${s.name}`)).size;
+}
+
+export function compareSkillCopies(a: Skill, b: Skill): number {
+  const nameCmp = a.name.localeCompare(b.name);
+  if (nameCmp !== 0) {
+    return nameCmp;
+  }
+  if (a.physicalState !== b.physicalState) {
+    return a.physicalState === 'active' ? -1 : 1;
+  }
+  return a.qualifiedId.localeCompare(b.qualifiedId);
+}
+
 export type InvocationMode = 'both' | 'user-only' | 'model-only' | 'none';
 
 export type InvocationFilter = 'all' | 'user-only' | 'user-invocable' | 'model-invocable';
@@ -428,6 +450,7 @@ export interface ResolveOutcome {
   readonly removedPaths: readonly string[];
   readonly action: 'resolved' | 'skipped';
   readonly reason?: string;
+  readonly warnings?: readonly string[];
 }
 
 export interface ResolveBatchResult {

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Text } from 'ink';
+import { formatSkillModifiedDate } from '@skillbase/core';
 import type { TuiRow } from './tuiModel.js';
 
 export interface SkillRowProps {
@@ -44,8 +45,11 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
     badges.push('stale');
   }
   if (skill.isConflicted) {
-    if (skill.conflictKind === 'same-namespace' && skill.modifiedAtMs > 0) {
-      badges.push(`dup ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)}`);
+    if (skill.conflictKind === 'same-namespace') {
+      const formattedDate = formatSkillModifiedDate(skill.modifiedAtMs);
+      if (formattedDate !== null) {
+        badges.push(`dup ${formattedDate}`);
+      }
     }
     badges.push('CONFLICT');
   }

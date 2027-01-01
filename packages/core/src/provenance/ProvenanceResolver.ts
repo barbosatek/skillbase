@@ -62,16 +62,16 @@ export function resolveProvenance(params: {
     }
   }
 
-  const activeProv = params.manifest.activeProvenance?.[params.skillName];
+  const activeProvenance = params.manifest.activeProvenance?.[params.skillName];
   if (
-    activeProv !== undefined &&
+    activeProvenance !== undefined &&
     params.contentHash !== undefined &&
-    activeProv.contentHash === params.contentHash
+    activeProvenance.contentHash === params.contentHash
   ) {
-    if (activeProv.namespace === UNASSIGNED_NAMESPACE) {
+    if (activeProvenance.namespace === UNASSIGNED_NAMESPACE) {
       return { namespace: null, source: 'active-provenance' };
     }
-    const normalized = normalizeNamespace(activeProv.namespace);
+    const normalized = normalizeNamespace(activeProvenance.namespace);
     if (normalized !== null) {
       return { namespace: normalized, source: 'active-provenance' };
     }

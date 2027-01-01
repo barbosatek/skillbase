@@ -1,5 +1,8 @@
 import {
+  compareSkillCopies,
+  formatSkillModifiedDate,
   matchesInvocationFilter,
+  UNASSIGNED_NAMESPACE,
   type InvocationFilter,
   type Skill,
   type SkillBaseService,
@@ -185,16 +188,17 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       descParts.push('no explanation');
     }
     if (skill.isConflicted) {
-      if (skill.conflictKind === 'same-namespace' && skill.modifiedAtMs > 0) {
-        descParts.push(
-          `${skill.physicalState} • ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)}`,
-        );
+      if (skill.conflictKind === 'same-namespace') {
+        const modifiedDate = formatSkillModifiedDate(skill.modifiedAtMs);
+        if (modifiedDate !== null) {
+          descParts.push(`${skill.physicalState} • ${modifiedDate}`);
+        }
       }
       descParts.push('CONFLICT');
     }
 
     const tooltipLines = [
-      `${skill.namespace ?? 'unassigned'}/${skill.name} [${skill.physicalState}${skill.isConflicted ? ' • conflict' : ''}]`,
+      `${skill.qualifiedId} [${skill.physicalState}${skill.isConflicted ? ' • conflict' : ''}]`,
       `Scope: ${skill.scopeLabel}`,
     ];
     if (skill.invocationMode !== 'both') {
@@ -219,14 +223,15 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
         `Cross-namespace conflict with: ${skill.conflictingPeerIds.join(', ')}. Enabling this copy automatically disables the active rival.`,
       );
     } else if (skill.conflictKind === 'same-namespace') {
+      const modifiedDate = formatSkillModifiedDate(skill.modifiedAtMs);
       tooltipLines.push(
-        `Same-namespace duplicate (modified ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)}). Resolve to keep one copy.`,
+        `Same-namespace duplicate${modifiedDate !== null ? ` (modified ${modifiedDate})` : ''}. Resolve to keep one copy.`,
       );
     }
 
     const encodedNodeArg = encodeURIComponent(JSON.stringify([{ kind: 'skill', skill }]));
     const tooltipMarkdownLines = [
-      `**${skill.namespace ?? 'unassigned'}/${skill.name}** \`${skill.physicalState}\`${skill.isConflicted ? ' `conflict`' : ''} • \`${skill.scopeLabel}\``,
+      `**${skill.qualifiedId}** \`${skill.physicalState}\`${skill.isConflicted ? ' `conflict`' : ''} • \`${skill.scopeLabel}\``,
       '',
       skill.explanation?.summary ?? skill.description ?? '_No explanation stored yet._',
       '',
@@ -275,7 +280,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
 
     if (this.groupMode === 'namespace') {
       for (const skill of visibleSkills) {
-        const key = skill.namespace ?? 'unassigned';
+        const key = skill.namespace ?? UNASSIGNED_NAMESPACE;
         const list = groups.get(key) ?? [];
         list.push(skill);
         groups.set(key, list);
@@ -329,16 +334,7 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
       groupType: this.groupMode,
       groupKey: key,
       label: key,
-      skills: [...(groups.get(key) ?? [])].sort((a, b) => {
-        const nameCmp = a.name.localeCompare(b.name);
-        if (nameCmp !== 0) {
-          return nameCmp;
-        }
-        if (a.physicalState !== b.physicalState) {
-          return a.physicalState === 'active' ? -1 : 1;
-        }
-        return a.qualifiedId.localeCompare(b.qualifiedId);
-      }),
+      skills: [...(groups.get(key) ?? [])].sort(compareSkillCopies),
     }));
   }
 

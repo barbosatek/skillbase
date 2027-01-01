@@ -494,7 +494,7 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     fake.quickPickQueue.push(undefined); // cancel toggleSkill QuickPick
     await fake.runCommand('skillbase.toggleSkill');
 
-    fake.quickPickQueue.push('unassigned/dup (workspace)', 'disabled');
+    fake.quickPickQueue.push('unassigned/dup (workspace) [active]', 'disabled');
     await fake.runCommand('skillbase.resolveConflict'); // resolves dup keeping disabled
 
     // No conflicts left -> resolveConflict informs user
@@ -973,5 +973,73 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
       true,
     );
     expect(fake.infoMessages.some((m) => m.includes('Resolved 1 conflict(s)'))).toBe(true);
+    expect(fake.infoMessages.some((m) => m.includes('No duplicate conflicts to resolve'))).toBe(
+      true,
+    );
+  });
+
+  it('Given a Namespace Guide with cross-namespace conflicts and a disabled same-namespace duplicate Inspector panel, when opening or acting from webview messages, then each webview targets its exact namespace and physical copy', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills' },
+          dup: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nMatt TDD\n',
+      '/repo/.agents/skills-disabled/backnotprop/pstack/tdd/SKILL.md':
+        '---\nname: tdd\n---\nPstack TDD\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive Dup\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md':
+        '---\nname: dup\n---\nDisabled Dup\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createFakeVsCodeHost(['/repo']);
+    const messageHandlers = new Map<string, (msg: unknown) => Promise<void> | void>();
+    const wrappedHost: VsCodeHost = {
+      ...fake.host,
+      openWebviewPanel: (panelId, title, html, onMessage) => {
+        messageHandlers.set(panelId, onMessage);
+        return fake.host.openWebviewPanel(panelId, title, html, onMessage);
+      },
+    };
+    const ext = activateSkillBaseExtension(wrappedHost, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const mpChildren = await ext.treeProvider.getChildren(mpGroup);
+    const disabledDupNode = mpChildren.find(
+      (c) => c.kind === 'skill' && c.skill.name === 'dup' && c.skill.physicalState === 'disabled',
+    )!;
+    const wsScopeId = `workspace:agent-skills:${path.resolve('/repo')}`;
+
+    // Act — 1. Open Namespace Guide for mattpocock/skills and click tdd -> must open mattpocock/skills/tdd (NOT backnotprop/pstack/tdd!)
+    await fake.runCommand('skillbase.viewNamespaceGuide', mpGroup);
+    await messageHandlers.get('namespace:mattpocock/skills')?.({
+      type: 'openSkillInspector',
+      scopeId: wsScopeId,
+      skillName: 'tdd',
+    });
+
+    // Act — 2. Open Inspector for disabled dup copy -> header Resolve Conflict button has no hardcoded data-keep, and openRawSkillFile opens the disabled copy path
+    await fake.runCommand('skillbase.openSkillFile', disabledDupNode);
+    const disabledDupPanelId = `skill:${wsScopeId}:dup:disabled`;
+    const disabledDupWebview = fake.openedWebviews.find((w) => w.panelId === disabledDupPanelId);
+    await messageHandlers.get(disabledDupPanelId)?.({ type: 'openRawSkillFile' });
+
+    ext.dispose();
+
+    // Assert
+    expect(
+      fake.openedWebviews.some((w) => w.panelId === `skill:${wsScopeId}:mattpocock/skills/tdd`),
+    ).toBe(true);
+    expect(disabledDupWebview?.html).toContain(
+      '<button class="primary" data-action="resolveConflict">Resolve Conflict</button>',
+    );
+    expect(fake.openedPreviews).toContain(
+      path.resolve('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md'),
+    );
   });
 });

@@ -1,11 +1,13 @@
-import type {
-  InvocationFilter,
-  InvocationMode,
-  NamespaceGraphResult,
-  NamespaceGuideResult,
-  Skill,
-  WorkspaceDocPresence,
-  WorkspaceDocReference,
+import {
+  formatSkillModifiedDate,
+  UNASSIGNED_NAMESPACE,
+  type InvocationFilter,
+  type InvocationMode,
+  type NamespaceGraphResult,
+  type NamespaceGuideResult,
+  type Skill,
+  type WorkspaceDocPresence,
+  type WorkspaceDocReference,
 } from '@skillbase/core';
 import {
   LEARN_FLOW_STYLES,
@@ -531,6 +533,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
   const defaultToRaw = skill.explanation === null;
   const explainCmd = `/skillbase-setup ${skill.name}`;
   const stateKey = `${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`;
+  const modifiedDate = formatSkillModifiedDate(skill.modifiedAtMs);
 
   const conflictBanner =
     skill.conflictKind === 'cross-namespace'
@@ -546,7 +549,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
                 ? `<button class="primary" data-action="toggleSkill">Enable (Swap Rival)</button>`
                 : `<button data-action="toggleSkill">Disable</button>`
             }
-            <button data-action="resolveConflict" data-keep="${escapeHtml(skill.namespace ?? 'unassigned')}">Keep Only This Namespace</button>
+            <button data-action="resolveConflict" data-keep="${escapeHtml(skill.namespace ?? UNASSIGNED_NAMESPACE)}">Keep Only This Namespace</button>
           </div>
         </div>`
       : skill.status === 'conflict'
@@ -554,8 +557,11 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
             <div>
               <strong>Same-Namespace Duplicate Conflict</strong><br/>
               <span>Active: <code>${escapeHtml(skill.activePath)}</code></span><br/>
-              <span>Disabled: <code>${escapeHtml(skill.disabledPath)}</code></span><br/>
-              <span>Modified: <code>${escapeHtml(new Date(skill.modifiedAtMs).toISOString().slice(0, 10))}</code></span>
+              <span>Disabled: <code>${escapeHtml(skill.disabledPath)}</code></span>${
+                modifiedDate !== null
+                  ? `<br/><span>Modified: <code>${escapeHtml(modifiedDate)}</code></span>`
+                  : ''
+              }
             </div>
             <div class="actions">
               <button class="primary" data-action="resolveConflict" data-keep="newer">Keep Newer</button>
@@ -677,7 +683,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
 
   const toggleBtn =
     skill.conflictKind === 'same-namespace'
-      ? `<button class="primary" data-action="resolveConflict" data-keep="active">Resolve Conflict</button>`
+      ? `<button class="primary" data-action="resolveConflict">Resolve Conflict</button>`
       : `<button class="primary" data-action="toggleSkill">${
           skill.physicalState === 'active'
             ? 'Disable'

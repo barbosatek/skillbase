@@ -6,10 +6,13 @@ export {
 } from './adapters/HarnessAdapter.js';
 export { SkillDeleter } from './delete/SkillDeleter.js';
 export {
+  compareSkillCopies,
+  countUniqueConflicts,
   deriveInvocationMode,
   err,
   formatInvocationFilterLabel,
   formatQualifiedSkillId,
+  formatSkillModifiedDate,
   INVOCATION_FILTER_LABELS,
   INVOCATION_FILTERS,
   isInvocationFilter,

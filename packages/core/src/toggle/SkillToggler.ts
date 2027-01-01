@@ -1,11 +1,5 @@
 import path from 'node:path';
-import type {
-  DomainError,
-  Result,
-  Skill,
-  ToggleBatchResult,
-  ToggleOutcome,
-} from '../domain/types.js';
+import type { DomainError, Result, Skill, ToggleOutcome } from '../domain/types.js';
 import { err, ok } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
@@ -206,55 +200,5 @@ export class SkillToggler {
       scopeId: skill.scopeId,
       action: 'disabled',
     });
-  }
-
-  async toggleBatch(
-    skills: readonly Skill[],
-    mode: 'enable' | 'disable',
-    disabledRootDirByScope: ReadonlyMap<string, string> = new Map(),
-  ): Promise<ToggleBatchResult> {
-    const succeeded: ToggleOutcome[] = [];
-    const skipped: ToggleOutcome[] = [];
-    const conflicts: ToggleOutcome[] = [];
-    const warnings: string[] = [];
-
-    for (const skill of skills) {
-      const disabledRootDir =
-        disabledRootDirByScope.get(skill.scopeId) ?? path.dirname(skill.disabledPath);
-      const outcomeResult =
-        mode === 'enable'
-          ? await this.enableSkill(skill, disabledRootDir)
-          : await this.disableSkill(skill);
-
-      if (outcomeResult.ok) {
-        if (outcomeResult.value.action === 'skipped') {
-          skipped.push(outcomeResult.value);
-        } else {
-          succeeded.push(outcomeResult.value);
-        }
-      } else if (
-        outcomeResult.error.code === 'SkillConflict' ||
-        outcomeResult.error.code === 'SameNamespaceDuplicate'
-      ) {
-        conflicts.push({
-          skillName: skill.name,
-          qualifiedId: skill.qualifiedId,
-          scopeId: skill.scopeId,
-          action: 'conflict',
-          reason: outcomeResult.error.message,
-        });
-        warnings.push(outcomeResult.error.message);
-      } else {
-        skipped.push({
-          skillName: skill.name,
-          qualifiedId: skill.qualifiedId,
-          scopeId: skill.scopeId,
-          action: 'skipped',
-          reason: outcomeResult.error.message,
-        });
-      }
-    }
-
-    return { succeeded, skipped, conflicts, warnings };
   }
 }

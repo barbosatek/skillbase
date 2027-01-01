@@ -777,12 +777,13 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       '/home/dev/.agents/skills/implement/SKILL.md': '---\nname: implement\n---\nglobal impl',
       '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nglobal tdd',
       '/home/dev/.agents/skillbase.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         namespaces: {
           'grill-me': 'mattpocock/skills',
           implement: 'mattpocock/skills',
           tdd: 'mattpocock/skills',
         },
+        activeProvenance: {},
         sets: {},
       }),
     });

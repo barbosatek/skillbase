@@ -206,7 +206,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
 
     // Resolve conflict keeping active copy
     const resolveRes = execSkillbase(
-      ['resolve', 'tdd', '--keep', 'active', '--scope', 'workspace'],
+      ['resolve', 'tdd', '--keep', 'active', '--yes', '--scope', 'workspace'],
       envOpts,
     );
     expect(resolveRes.exitCode).toBe(0);
@@ -708,7 +708,7 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
       envOpts,
     );
     const resolveRes = execSkillbase(
-      ['resolve', 'tdd', '--keep', 'mattpocock/skills', '--scope', 'workspace', '--json'],
+      ['resolve', 'tdd', '--keep', 'mattpocock/skills', '--yes', '--scope', 'workspace', '--json'],
       envOpts,
     );
 

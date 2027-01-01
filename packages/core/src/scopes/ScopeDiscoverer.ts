@@ -1,12 +1,6 @@
 import path from 'node:path';
 import type { HarnessAdapter } from '../adapters/HarnessAdapter.js';
-import type {
-  CustomScopeConfig,
-  Scope,
-  ScopeKind,
-  ShadowInfo,
-  Skill,
-} from '../domain/types.js';
+import type { CustomScopeConfig, Scope, ScopeKind, ShadowInfo, Skill } from '../domain/types.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 
 const ALWAYS_SKIPPED_DIRS = new Set([
@@ -77,9 +71,7 @@ export class ScopeDiscoverer {
         const root = path.resolve(rawRoot);
         if (root !== normalizedHome) {
           const label =
-            params.workspaceRoots.length === 1
-              ? 'workspace'
-              : `workspace:${path.basename(root)}`;
+            params.workspaceRoots.length === 1 ? 'workspace' : `workspace:${path.basename(root)}`;
           pushScope(
             adapter.createScope({
               id: `workspace:${adapter.id}:${root}`,
@@ -208,7 +200,7 @@ export function annotateShadowedSkills(skills: readonly Skill[]): Skill[] {
 
   const dominantByName = new Map<string, Skill>();
   for (const [name, group] of byName.entries()) {
-    const activeCandidates = group.filter((skill) => skill.status !== 'disabled');
+    const activeCandidates = group.filter((skill) => skill.physicalState === 'active');
     if (activeCandidates.length === 0) {
       continue;
     }

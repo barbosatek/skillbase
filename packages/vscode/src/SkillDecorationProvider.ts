@@ -1,4 +1,4 @@
-import type { Skill } from '@skillbase/core';
+import { formatSkillModifiedDate, type Skill } from '@skillbase/core';
 import type {
   Disposable,
   FileDecorationDescriptor,
@@ -54,10 +54,11 @@ export class SkillDecorationProvider implements FileDecorationProviderLike {
     }
 
     if (skill.isConflicted) {
+      const modifiedDate = formatSkillModifiedDate(skill.modifiedAtMs);
       const tooltip =
         skill.conflictKind === 'cross-namespace' && skill.conflictingPeerIds.length > 0
           ? `Conflict: competes with ${skill.conflictingPeerIds.join(', ')}`
-          : `Same-namespace duplicate (modified ${new Date(skill.modifiedAtMs).toISOString().slice(0, 10)})`;
+          : `Same-namespace duplicate${modifiedDate !== null ? ` (modified ${modifiedDate})` : ''}`;
       return {
         badge: '!',
         colorId: 'error',

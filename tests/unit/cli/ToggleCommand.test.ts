@@ -81,8 +81,23 @@ describe('CLI enable, disable, and resolve commands', () => {
       io: badResolveIo.io,
     });
 
+    const unconfirmedResolveIo = createCapturedIo();
+    const unconfirmedResolveCode = await runCli(['resolve', 'dup', '--keep', 'active'], {
+      service,
+      io: unconfirmedResolveIo.io,
+      isTTY: false,
+    });
+
+    const ttyAbortIo = createCapturedIo();
+    const ttyAbortCode = await runCli(['resolve', 'dup', '--keep', 'active'], {
+      service,
+      io: ttyAbortIo.io,
+      isTTY: true,
+      confirm: async () => false,
+    });
+
     const resolveIo = createCapturedIo();
-    const resolveCode = await runCli(['resolve', 'dup', '--keep', 'active'], {
+    const resolveCode = await runCli(['resolve', 'dup', '--keep', 'active', '--yes'], {
       service,
       io: resolveIo.io,
     });
@@ -94,6 +109,10 @@ describe('CLI enable, disable, and resolve commands', () => {
     expect(conflictCode).toBe(1);
     expect(conflictIo.getStderr()).toContain('SameNamespaceDuplicate');
     expect(badResolveCode).toBe(1);
+    expect(unconfirmedResolveCode).toBe(1);
+    expect(unconfirmedResolveIo.getStderr()).toContain('--yes');
+    expect(ttyAbortCode).toBe(0);
+    expect(ttyAbortIo.getStdout()).toContain('Aborted.');
     expect(resolveCode).toBe(0);
     expect(resolveIo.getStdout()).toContain('Resolved conflict for dup');
     expect(missingTargetCode).toBe(1);

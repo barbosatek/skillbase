@@ -8,7 +8,7 @@
 
 Multiple third-party skill collections routinely ship distinct skills with the same folder name (for example, `tdd` and `teach` in both `mattpocock/skills` and `backnotprop/pstack`, or `reflect` in both `poteto/brainmaxxing` and `backnotprop/pstack`). Because AI agent harnesses load active skills from a flat directory (`<skills-dir>/<skill-name>/SKILL.md`) and external installers (`npx skills`) overwrite the single flat key `skills[name]` in `.skill-lock.json`, SkillBase's original flat `<skills-dir>-disabled/<skill-name>` layout and single-record `Conflict` model caused three problems:
 
-1. **Lost disabled provenance:** Installing a second pack with the same skill name overwrote `.skill-lock.json`, erasing the disabled copy's original namespace.
+1. **Lost disabled provenance:** Installing a second collection with the same skill name overwrote `.skill-lock.json`, erasing the disabled copy's original namespace.
 2. **Hidden rival copies:** Scanning merged active and disabled folders into one `Skill` record per `(scope, name)`, so the disabled namespace lost the skill from its tree and graphs instead of showing both competing copies with conflict warnings.
 3. **No mutual-exclusion swapping or dual-disable:** A flat disabled directory could hold at most one disabled copy per name, blocking users from disabling both namespaces simultaneously or switching cleanly between competing copies.
 
@@ -20,7 +20,7 @@ Because SkillBase is pre-release and unpublished, we can replace the flat `v1` l
    - Store disabled skills at `<skills-dir>-disabled/<namespace>/<skill-name>/` (for example, `.agents/skills-disabled/mattpocock/skills/tdd/` or `.agents/skills-disabled/unassigned/my-skill/`).
    - Scan `<skills-dir>-disabled/` recursively for leaf directories containing the harness's skill file (`SKILL.md`); derive each disabled copy's namespace directly from its relative parent path under `<skills-dir>-disabled/`.
    - When `namespace set` changes a disabled skill's namespace, move it from `<skills-dir>-disabled/<old-ns>/<name>` to `<skills-dir>-disabled/<new-ns>/<name>`.
-   - Trade-off accepted: changing depth inside `skills-disabled/` means relative symlinks pointing outside the skill folder do not resolve while disabled, though moving back to `<skills-dir>/<name>` restores their exact original depth on enable.
+   - Because nested folders inside `skills-disabled/` change directory depth relative to `<skills-dir>/<skill-name>`, SkillBase rewrites relative symlink targets across depths on move (`disable`, `enable`, `namespace set/clear`) so disabled relative symlinks remain discoverable and valid at both depths, restoring their exact original relative target on enable.
 
 2. **Hash-Guarded Active Provenance in `skillbase.json` (`schemaVersion: 2`):**
    - Keep `.skill-lock.json` untouched on toggle/swap (`ADR-0001` manager-only boundary).
@@ -64,4 +64,4 @@ Because SkillBase is pre-release and unpublished, we can replace the flat `v1` l
 ### Negative / Trade-offs
 
 - Clean-break `schemaVersion: 2` requires regenerating existing local `skillbase.json` and `skillbase-explanations.json` files and reorganizing existing flat `skills-disabled/` folders once (acceptable because SkillBase is unpublished).
-- Relative symlinks inside a skill folder (rare; harnesses link _to_ `.agents/skills/<name>` rather than from inside it) will not resolve while disabled, though they work again immediately upon re-enable.
+- Relative symlinks moving between `<skills-dir>/<name>` and `<skills-dir>-disabled/<namespace>/<name>` require recreating the link with an adjusted relative target across depths (handled transparently by `moveSkillEntry`).

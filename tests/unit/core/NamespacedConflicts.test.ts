@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SkillBaseService } from '@skillbase/core';
+import { ManifestStore, SkillBaseService } from '@skillbase/core';
 import { InMemoryFileSystem } from '../../helpers/InMemoryFileSystem.js';
 
 describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', () => {
-  it('DisableAndEnable_NamespacedAndUnassignedSkills_MovesUnderNamespaceFolderAndPrunesEmptyParents', async () => {
+  it('Given namespaced and unassigned active skills, when disabling and re-enabling them, then they move under their namespace folder and empty parent directories are pruned', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -49,7 +49,7 @@ describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', ()
     expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock')).toBe(false);
   });
 
-  it('DiscoverAndSwap_TwoNamespacesSharingSkillName_EmitsBothCopiesSwapsAndPreservesHashGuardedProvenance', async () => {
+  it('Given two namespaces sharing a skill name, when discovering and swapping copies, then both copies are emitted and hash-guarded active provenance is preserved', async () => {
     // Arrange: Matt's tdd is disabled in skills-disabled/mattpocock/skills/tdd; pstack's tdd is active & in lockfile
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -149,7 +149,7 @@ describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', ()
     }
   });
 
-  it('BatchEnable_PreferTargetSkipConflictsPerSkillDecisionsAndIntraBatchTie_HandlesAllConflictStrategies', async () => {
+  it('Given cross-namespace conflicts, when running batch enable across prefer-target, skip-conflicts, per-skill-decisions, and intra-batch ties, then each conflict strategy behaves cleanly', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -214,7 +214,7 @@ describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', ()
     expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(false);
   });
 
-  it('SameNamespaceDuplicates_DisableBlockedAndBulkResolveByMtime_KeepsNewerOrOlderCleanly', async () => {
+  it('Given same-namespace duplicates with distinct mtimes, when disabling and bulk-resolving by mtime, then blind overwrite is blocked and newer copies are kept', async () => {
     // Arrange: two skills in mattpocock/skills both have same-namespace duplicates with explicit mtimes
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -276,7 +276,7 @@ describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', ()
     }
   });
 
-  it('SetNamespaceAndQualifiedExplanations_DisabledSkillMoveAndDualExplanations_StayIsolated', async () => {
+  it('Given competing copies with qualified explanations, when discovering skills and moving a disabled skill namespace, then dual explanations stay isolated and disabled folders relocate cleanly', async () => {
     // Arrange
     const fs = new InMemoryFileSystem({
       '/repo/skills-lock.json': JSON.stringify({
@@ -350,7 +350,7 @@ describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', ()
     expect(await fs.exists('/repo/.agents/skills-disabled/mattpocock')).toBe(false);
   });
 
-  it('SwapRollbackAndInvalidActiveProvenance_RollbackRestoresRivalAndManifestValidatesProvenance', async () => {
+  it('Given swap failure, invalid activeProvenance, and tied mtimes, when swapping, discovering, and resolving, then rollback restores the rival, invalid manifest errors, and tie warning is returned', async () => {
     // Arrange: rival already has a same-namespace disabled copy -> swap blocked with SameNamespaceDuplicate;
     // also test atomic rollback if second rename throws, and invalid activeProvenance manifest rejection.
     const fs = new InMemoryFileSystem({
@@ -427,5 +427,219 @@ describe('Namespaced Disabled Directory and Switchable Conflicts (ADR-0011)', ()
     if (tieResolve.ok) {
       expect(tieResolve.value.reason).toContain('equal');
     }
+  });
+
+  it('Given two disabled conflicted workspace copies and an active global copy, when discoverSkills runs, then the global active copy is not marked shadowed by disabled workspace copies', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/home/dev/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nGlobal active\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/tdd/SKILL.md':
+        '---\nname: tdd\n---\nWorkspace Matt disabled\n',
+      '/repo/.agents/skills-disabled/backnotprop/pstack/tdd/SKILL.md':
+        '---\nname: tdd\n---\nWorkspace Pstack disabled\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const result = await service.discoverSkills();
+
+    // Assert
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const globalTdd = result.value.find((s) => s.scopeKind === 'global' && s.name === 'tdd');
+    expect(globalTdd?.shadowedBy).toBeNull();
+  });
+
+  it('Given a same-namespace duplicate and a cross-namespace conflict with explanations, sets, and graphs, when deleting one copy or resolving a conflict, then surviving metadata is kept while removed namespace metadata is pruned', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          dup: { source: 'mattpocock/skills' },
+          tdd: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: {
+          core: ['mattpocock/skills/dup', 'mattpocock/skills/tdd', 'backnotprop/pstack/tdd'],
+        },
+      }),
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 2,
+        skills: {
+          'mattpocock/skills/dup': {
+            summary: 'Keep dup explanation',
+            docsRead: [],
+            docsWritten: [],
+            contentHash: 'h1',
+            updatedAt: '2027-01-01T00:00:00Z',
+          },
+          'backnotprop/pstack/tdd': {
+            summary: 'Prune pstack explanation',
+            docsRead: [],
+            docsWritten: [],
+            contentHash: 'h2',
+            updatedAt: '2027-01-01T00:00:00Z',
+          },
+        },
+        namespaces: {},
+      }),
+      '/repo/.agents/skillbase-graphs.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': {
+            namespace: 'mattpocock/skills',
+            authorDisplayName: null,
+            mentalModel: {
+              headline: 'M',
+              summary: 'M',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 's', label: 'S', band: 'spine', color: '#fff' }],
+            nodes: [{ id: 'tdd', layer: 's', order: 0, role: 'Matt TDD' }],
+            edges: [],
+            journeys: [],
+            sourceHash: 'hm',
+            updatedAt: '2027-01-01T00:00:00Z',
+          },
+          'backnotprop/pstack': {
+            namespace: 'backnotprop/pstack',
+            authorDisplayName: null,
+            mentalModel: {
+              headline: 'P',
+              summary: 'P',
+              routerSkill: null,
+              setupSkill: null,
+              principles: [],
+            },
+            layers: [{ id: 's', label: 'S', band: 'spine', color: '#fff' }],
+            nodes: [{ id: 'tdd', layer: 's', order: 0, role: 'Pstack TDD' }],
+            edges: [],
+            journeys: [],
+            sourceHash: 'hp',
+            updatedAt: '2027-01-01T00:00:00Z',
+          },
+        },
+      }),
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive dup\n',
+      '/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md':
+        '---\nname: dup\n---\nDisabled dup\n',
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nMatt TDD\n',
+      '/repo/.agents/skills-disabled/backnotprop/pstack/tdd/SKILL.md':
+        '---\nname: tdd\n---\nPstack TDD\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act — 1. Delete disabled copy of same-namespace duplicate `dup`
+    const delDup = await service.deleteSkill('mattpocock/skills/dup', {
+      scopeFilter: 'workspace',
+      physicalState: 'disabled',
+    });
+    // Act — 2. Resolve cross-namespace conflict `tdd` with namespaceFilter keeping mattpocock/skills
+    const resolveTdd = await service.resolveConflict('tdd', 'mattpocock/skills', {
+      scopeFilter: 'workspace',
+      namespaceFilter: 'mattpocock/skills',
+    });
+    const manifestAfter = JSON.parse(await fs.readFile('/repo/.agents/skillbase.json')) as {
+      sets: Record<string, string[]>;
+    };
+    const explanationsAfter = JSON.parse(
+      await fs.readFile('/repo/.agents/skillbase-explanations.json'),
+    ) as { skills: Record<string, unknown> };
+    const graphsAfter = JSON.parse(await fs.readFile('/repo/.agents/skillbase-graphs.json')) as {
+      namespaces: Record<string, { nodes: Array<{ id: string }> }>;
+    };
+
+    // Assert
+    expect(delDup.ok).toBe(true);
+    expect(resolveTdd.ok).toBe(true);
+    expect(explanationsAfter.skills['mattpocock/skills/dup']).toBeDefined();
+    expect(explanationsAfter.skills['backnotprop/pstack/tdd']).toBeUndefined();
+    expect(manifestAfter.sets.core).toEqual(['mattpocock/skills/dup', 'mattpocock/skills/tdd']);
+    expect(graphsAfter.namespaces['mattpocock/skills']?.nodes.map((n) => n.id)).toEqual(['tdd']);
+    expect(graphsAfter.namespaces['backnotprop/pstack']?.nodes).toEqual([]);
+  });
+
+  it('Given a schemaVersion 1 manifest or unqualified set entries, when ManifestStore reads it, then InvalidManifest is returned', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/v1.json': JSON.stringify({ schemaVersion: 1, namespaces: {}, sets: {} }),
+      '/bare-set.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: { core: ['tdd'] },
+      }),
+    });
+    const store = new ManifestStore(fs);
+
+    // Act
+    const v1Res = await store.readManifest('/v1.json');
+    const bareSetRes = await store.readManifest('/bare-set.json');
+
+    // Assert
+    expect(v1Res.ok).toBe(false);
+    if (!v1Res.ok) expect(v1Res.error.code).toBe('InvalidManifest');
+    expect(bareSetRes.ok).toBe(false);
+    if (!bareSetRes.ok) expect(bareSetRes.error.code).toBe('InvalidManifest');
+  });
+
+  it('Given manual namespace overrides, unassigned assignment, and same-namespace --keep namespace, when mutating namespaces and swapping, then stale overrides clear cleanly and ambiguous keep is rejected', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { tdd: { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: { tdd: 'custom/ns' },
+        activeProvenance: {},
+        sets: { dev: ['custom/ns/tdd'] },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\nCustom TDD\n',
+      '/repo/.agents/skills-disabled/backnotprop/pstack/tdd/SKILL.md':
+        '---\nname: tdd\n---\nPstack TDD\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive\n',
+      '/repo/.agents/skills-disabled/unassigned/dup/SKILL.md': '---\nname: dup\n---\nDisabled\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act 1: swap in backnotprop/pstack/tdd -> stale manifest.namespaces['tdd'] must NOT hijack it back to custom/ns!
+    const swapRes = await service.enableSkill('backnotprop/pstack/tdd');
+    const afterSwap = await service.discoverSkills({ scopeFilter: 'workspace' });
+
+    // Act 2: setNamespace active skill to 'unassigned' and clearNamespace rewrites sets
+    const setUnassigned = await service.setNamespace('backnotprop/pstack/tdd', 'unassigned');
+    const clearNs = await service.clearNamespace('custom/ns/tdd', { physicalState: 'disabled' });
+    const manifestAfter = JSON.parse(await fs.readFile('/repo/.agents/skillbase.json')) as {
+      sets: Record<string, string[]>;
+    };
+
+    // Act 3: --keep <namespace> on same-namespace duplicate returns AmbiguousSkill
+    const ambigResolve = await service.resolveConflict('dup', 'unassigned');
+
+    // Assert
+    expect(swapRes.ok).toBe(true);
+    expect(afterSwap.ok).toBe(true);
+    if (afterSwap.ok) {
+      const activeTdd = afterSwap.value.find(
+        (s) => s.name === 'tdd' && s.physicalState === 'active',
+      );
+      expect(activeTdd?.qualifiedId).toBe('backnotprop/pstack/tdd');
+    }
+    expect(setUnassigned.ok).toBe(true);
+    if (setUnassigned.ok) {
+      expect(setUnassigned.value.namespace).toBeNull();
+      expect(setUnassigned.value.qualifiedId).toBe('unassigned/tdd');
+    }
+    expect(clearNs.ok).toBe(true);
+    expect(manifestAfter.sets.dev).toEqual(['unassigned/tdd']);
+    expect(ambigResolve.ok).toBe(false);
+    if (!ambigResolve.ok) expect(ambigResolve.error.code).toBe('AmbiguousSkill');
   });
 });
