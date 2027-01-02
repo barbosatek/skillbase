@@ -1636,6 +1636,7 @@
           return;
         }
         skill.status = explicitNextStatus || (skill.status === 'enabled' ? 'disabled' : 'enabled');
+        skill.physicalState = skill.status === 'enabled' ? 'active' : 'disabled';
         renderSidebarAndStatus();
         const nsSet = skill.namespace ? new Set([skill.namespace]) : null;
         broadcastStatusSync(nsSet, new Set([`${skill.scopeId}:${skill.name}`]), false);
@@ -1653,6 +1654,7 @@
           }
           if (s.status !== targetStatus) {
             s.status = targetStatus;
+            s.physicalState = targetStatus === 'enabled' ? 'active' : 'disabled';
             changed++;
             if (s.namespace) affectedNs.add(s.namespace);
             affectedKeys.add(`${s.scopeId}:${s.name}`);
