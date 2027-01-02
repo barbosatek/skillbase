@@ -39,7 +39,7 @@
 
   <!-- Header -->
   <text x="40" y="48" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.02em">The SkillBase Test Pyramid</text>
-  <text x="40" y="72" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="500">256 automated tests across 48 suites · Unit &amp; Integration tests run on every build (≥90% unit line coverage enforced)</text>
+  <text x="40" y="72" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="500">302 automated tests across 63 suites · Unit &amp; Integration tests run on every build (≥90% unit line coverage enforced)</text>
 
   <!-- ===================================================================== -->
   <!-- LEFT SIDE: ICONIC TEST PYRAMID + ISOLATION / SPEED AXES               -->
@@ -121,13 +121,13 @@
     <rect x="612" y="202" width="628" height="100" rx="10" fill="#151c27" stroke="#2c3e59" stroke-width="1" />
     <rect x="612" y="202" width="4" height="100" rx="2" fill="#76a6e8" />
     <!-- Tests -->
-    <text x="630" y="236" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">12 tests</text>
+    <text x="630" y="236" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">13 tests</text>
     <text x="630" y="256" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">5 suites</text>
     <!-- Coverage & Lines -->
     <text x="772" y="236" fill="#9ac0f2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="15" font-weight="700">Full-stack E2E</text>
     <text x="772" y="256" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Compiled binaries &amp; browser</text>
     <!-- Run Time -->
-    <text x="998" y="236" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~25s</text>
+    <text x="998" y="236" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~6s</text>
     <text x="998" y="256" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">pnpm test:e2e</text>
     <!-- Gate -->
     <rect x="1116" y="220" width="106" height="26" rx="13" fill="#1f2d42" stroke="#5a8ed6" stroke-width="1" />
@@ -142,13 +142,13 @@
     <rect x="612" y="318" width="628" height="104" rx="10" fill="#151c27" stroke="#2e4a73" stroke-width="1" />
     <rect x="612" y="318" width="4" height="104" rx="2" fill="#477fd1" />
     <!-- Tests -->
-    <text x="630" y="352" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">26 tests</text>
-    <text x="630" y="372" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">11 suites</text>
+    <text x="630" y="352" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">38 tests</text>
+    <text x="630" y="372" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">19 suites</text>
     <!-- Coverage & Lines -->
-    <text x="772" y="352" fill="#6cb6ff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">45.2% lines</text>
-    <text x="772" y="372" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">5,764 / 12,759 · 74.3% fn</text>
+    <text x="772" y="352" fill="#6cb6ff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">69.0% lines</text>
+    <text x="772" y="372" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">8,358 / 12,112 · 91.4% fn</text>
     <!-- Run Time -->
-    <text x="998" y="352" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~2.1s</text>
+    <text x="998" y="352" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~2.4s</text>
     <text x="998" y="372" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">test:integration</text>
     <!-- Gate -->
     <rect x="1116" y="336" width="106" height="26" rx="13" fill="#12312a" stroke="#4ec9b0" stroke-width="1" />
@@ -163,20 +163,20 @@
     <rect x="612" y="438" width="628" height="106" rx="10" fill="#151c27" stroke="#2b5a8e" stroke-width="1.2" />
     <rect x="612" y="438" width="4" height="106" rx="2" fill="#4ec9b0" />
     <!-- Tests -->
-    <text x="630" y="472" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">218 tests</text>
-    <text x="630" y="492" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">32 suites</text>
+    <text x="630" y="472" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">251 tests</text>
+    <text x="630" y="492" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">39 suites</text>
     <!-- Coverage & Lines -->
-    <text x="772" y="472" fill="#4ec9b0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">91.3% lines</text>
-    <text x="772" y="492" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">10,948 / 11,991 · 99.2% fn</text>
+    <text x="772" y="472" fill="#4ec9b0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">94.1% lines</text>
+    <text x="772" y="492" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">11,281 / 11,991 · 100% fn</text>
     <!-- Run Time -->
-    <text x="998" y="472" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~4.2s</text>
+    <text x="998" y="472" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~4.1s</text>
     <text x="998" y="492" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">pnpm test:unit</text>
     <!-- Gate -->
     <rect x="1116" y="456" width="106" height="26" rx="13" fill="#12312a" stroke="#4ec9b0" stroke-width="1.2" />
     <text x="1169" y="473" text-anchor="middle" fill="#a8f5e5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" font-weight="700">Required ≥90%</text>
     <!-- Bottom scope line -->
     <line x1="630" y1="510" x2="1222" y2="510" stroke="#222c3c" stroke-width="1" />
-    <text x="630" y="529" fill="#9db2ce" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Verifies: Core domain &amp; conflicts · CLI &amp; Ink TUI · VS Code renderers · Build gate (86.1% branches)</text>
+    <text x="630" y="529" fill="#9db2ce" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Verifies: Core domain &amp; conflicts · CLI &amp; Ink TUI · VS Code renderers · Build gate (89.4% branches)</text>
   </g>
 
   <!-- Subtle footer strip: Per-package unit coverage breakdown -->
@@ -185,16 +185,16 @@
   <line x1="250" y1="603" x2="250" y2="625" stroke="#263245" stroke-width="1" />
 
   <text x="268" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">packages/core</text>
-  <text x="366" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">91.4%</text>
-  <text x="410" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(5,767/6,311)</text>
+  <text x="366" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">92.9%</text>
+  <text x="410" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(5,860/6,311)</text>
 
   <text x="524" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">packages/cli</text>
-  <text x="615" y="619" fill="#58a6ff" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">88.8%</text>
-  <text x="659" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(2,178/2,453)</text>
+  <text x="615" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">96.9%</text>
+  <text x="659" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(2,377/2,453)</text>
 
   <text x="774" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">packages/vscode</text>
-  <text x="886" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">92.9%</text>
-  <text x="930" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(2,896/3,118)</text>
+  <text x="886" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">94.2%</text>
+  <text x="930" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(2,937/3,118)</text>
 
   <text x="1048" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">scripts</text>
   <text x="1104" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">98.2%</text>

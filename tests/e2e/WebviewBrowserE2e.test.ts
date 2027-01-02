@@ -433,4 +433,62 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     expect(helperPopoverText).toContain('/style-checker');
     expect(helperHiddenAfterEsc).toBe(true);
   }, 25000);
+
+  it('Given a unified Learn Namespace Guide in Chromium, when toggling a Hub skill dot, receiving live skillsStatusUpdated postMessages, and pivoting via Coach Used By links, then DOM state updates in place without resetting user search or camera', async () => {
+    // Arrange
+    expect(browser).not.toBeNull();
+    const page = await browser!.newPage({ viewport: { width: 1200, height: 860 } });
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    // Act — search in Hub, click inline status dot, then dispatch live skillsStatusUpdated postMessage
+    await page.setContent(buildTestNamespaceHtml(), { waitUntil: 'load' });
+    const searchInput = page.locator('#learn-hub-search');
+    await searchInput.fill('implement', { timeout: 3000 });
+    const dotBtn = page.locator('.ed-row[data-skill-name="implement-code"] .ed-dot-btn');
+    await dotBtn.click({ timeout: 3000 });
+
+    const postedAfterDot = await page.evaluate<Array<{ type: string; skillName?: string }>>(
+      'globalThis.__postedMessages',
+    );
+
+    await page.evaluate(
+      `globalThis.dispatchEvent(new MessageEvent('message', { data: { type: 'skillsStatusUpdated', enabledCount: 5, totalCount: 6, skills: [{ name: 'implement-code', status: 'disabled' }] } }))`,
+    );
+
+    const searchStillPreserved = await searchInput.inputValue({ timeout: 3000 });
+    const rowDisabledAfterMsg = await page
+      .locator('.ed-row[data-skill-name="implement-code"]')
+      .evaluate((el) =>
+        (el as { classList: { contains(c: string): boolean } }).classList.contains('is-disabled'),
+      );
+
+    // Clear search, open Single-Skill Focus Graph for style-checker (a helper invoked by implement-code),
+    // then pivot upstream via Coach Used By link to implement-code
+    await searchInput.fill('', { timeout: 3000 });
+    await page.locator('.ed-row[data-open-skill-graph="style-checker"]').click({ timeout: 3000 });
+    const usedByLink = page
+      .locator('.lw-fork-pill[data-open-skill-graph="implement-code"]')
+      .first();
+    const usedByCount = await usedByLink.count();
+    await usedByLink.click({ timeout: 3000 });
+    const pivotedToCallerHeading = await page
+      .locator('.lw-skill-cmd')
+      .textContent({ timeout: 3000 });
+
+    await page.close();
+
+    // Assert
+    expect(errors).toEqual([]);
+    expect(postedAfterDot).toContainEqual(
+      expect.objectContaining({ type: 'toggleSkill', skillName: 'implement-code' }),
+    );
+    expect(searchStillPreserved).toBe('implement');
+    expect(rowDisabledAfterMsg).toBe(true);
+    expect(usedByCount).toBe(1);
+    expect(pivotedToCallerHeading?.trim()).toBe('/implement-code');
+  }, 25000);
 });

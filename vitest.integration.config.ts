@@ -17,5 +17,24 @@ export default defineConfig({
     environment: 'node',
     passWithNoTests: false,
     testTimeout: 20000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary', 'lcov'],
+      include: [
+        'scripts/build-gate.mjs',
+        'packages/core/src/**/*.ts',
+        'packages/cli/src/**/*.ts',
+        'packages/cli/src/**/*.tsx',
+        'packages/vscode/src/**/*.ts',
+      ],
+      exclude: [
+        '**/index.ts',
+        'packages/cli/src/bin.ts',
+        'packages/cli/src/tui/launchTui.tsx',
+        'packages/vscode/src/extension.ts',
+        'packages/vscode/src/vscodeRuntime.ts',
+        '**/*.d.ts',
+      ],
+    },
   },
 });

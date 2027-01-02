@@ -273,7 +273,7 @@ All sidecar stores are deterministic, key-sorted JSON files co-located with each
 
 ## Development & Verification
 
-![SkillBase Test Pyramid — 256 automated tests across 48 suites with 91.3% unit line coverage enforced on every build](docs/assets/test-pyramid.svg)
+![SkillBase Test Pyramid — 302 automated tests across 63 suites with 94.1% unit line coverage enforced on every build](docs/assets/test-pyramid.svg)
 
 Required build test levels are configured in [build-levels.json](build-levels.json) and enforced by [scripts/build.mjs](scripts/build.mjs):
 
