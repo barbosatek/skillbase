@@ -386,7 +386,6 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     });
     const guideHtml = renderNamespaceGuideHtml({
       guideResult: guideRes.value,
-      allSkills: discovered.value,
       invocationFilter: 'all',
       nonce: 'abc123',
     });
@@ -619,7 +618,7 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(grillPanel!.disposed).toBe(true);
   });
 
-  it('renderNamespaceGuideHtml_SkillsDirectoryWithAndWithoutJourneys_RendersGroupedCardsSearchInvocationFiltersWorkflowDisclosureAndConflictRouting', async () => {
+  it('renderNamespaceGuideHtml_UnifiedHubWithAndWithoutJourneys_RendersWorkflowStripSwissDirectoryFiltersAndConflictRouting', async () => {
     // Arrange
     const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
     const tddMd = '---\nname: tdd\n---\n# TDD\n';
@@ -752,13 +751,11 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     const htmlWithJourneys = renderNamespaceGuideHtml({
       guideResult: guideRes.value,
       graphResult: graphWithJourneys,
-      allSkills: discovered.value,
       invocationFilter: 'all',
       nonce: 'nonce-sk-1',
     });
     const htmlWithoutJourneys = renderNamespaceGuideHtml({
       guideResult: guideRes.value,
-      allSkills: discovered.value,
       invocationFilter: 'all',
       nonce: 'nonce-sk-2',
     });
@@ -1017,7 +1014,6 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         guide: null,
         skills: [{ ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace }],
       },
-      allSkills: [{ ...baseSkill, scopeId: evilScopeId, namespace: evilNamespace }],
       invocationFilter: 'all',
       nonce: 'nonce-safe-json-2',
     });
@@ -1061,7 +1057,6 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
         guide: null,
         skills: [skill],
       },
-      allSkills: [skill],
       invocationFilter: 'all',
       nonce: 'nonce-copy-2',
     });
@@ -1177,6 +1172,19 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     const arrows = formatArrows('idea -> spec->code');
     const wsFirstIndex = indexSkillsByWorkspacePrecedence([wsTdd, globalTdd, globalOnly]);
     const globalFirstIndex = indexSkillsByWorkspacePrecedence([globalTdd, wsTdd, globalOnly]);
+    const nestedTdd = {
+      ...wsTdd,
+      scopeKind: 'nested' as const,
+      scopeId: 'nested:agent-skills:/repo/pkg',
+    };
+    const disabledWsTdd = {
+      ...wsTdd,
+      physicalState: 'disabled' as const,
+      status: 'conflict' as const,
+    };
+    const nestedIndex = indexSkillsByWorkspacePrecedence([wsTdd, nestedTdd, globalTdd]);
+    const activeOverDisabledIndex = indexSkillsByWorkspacePrecedence([wsTdd, disabledWsTdd]);
+    const disabledFirstIndex = indexSkillsByWorkspacePrecedence([disabledWsTdd, wsTdd]);
     const stateContract: NamespaceGuideWebviewState = {
       mode: 'skill',
       journeyId: null,
@@ -1197,6 +1205,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(arrows).toBe('idea → spec → code');
     expect(wsFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
     expect(globalFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
+    expect(nestedIndex.get('tdd')?.scopeKind).toBe('nested');
+    expect(activeOverDisabledIndex.get('tdd')?.physicalState).toBe('active');
+    expect(disabledFirstIndex.get('tdd')?.physicalState).toBe('active');
     expect(wsFirstIndex.get('global-only')?.scopeKind).toBe('global');
     expect(stateContract.mode).toBe('skill');
     expect(stateContract.focusSkillId).toBe('tdd');

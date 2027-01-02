@@ -219,7 +219,6 @@ function buildTestNamespaceHtml(): string {
   const html = renderNamespaceGuideHtml({
     guideResult,
     graphResult,
-    allSkills: skills,
     invocationFilter: 'all',
     nonce: 'e2e-nonce',
     workspaceDocPresence,

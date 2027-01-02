@@ -174,7 +174,6 @@ describe('Conflict and active count invariants across surfaces (GAP-04)', () => 
     // Act
     const html = renderNamespaceGuideHtml({
       guideResult,
-      allSkills: skills,
       invocationFilter: 'all',
       nonce: 'test-nonce',
     });

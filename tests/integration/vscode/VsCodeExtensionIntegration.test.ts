@@ -545,7 +545,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(updatedHtml).toContain('planning');
   });
 
-  it('Given real skillbase-graphs.json on disk, when opening Namespace Guides across three namespaces, then smart default routes to Learn with journeys, Graph with empty journeys, and Skills with /skillbase-setup banner when no graph exists', async () => {
+  it('Given real skillbase-graphs.json on disk, when opening Namespace Guides across three namespaces, then unified Learn Hub renders workflows with journeys, Skills Directory for graph-only, and /skillbase-setup banner when no graph exists', async () => {
     // Arrange
     const root = await createTempDir('skillbase-vscode-learn-int-');
     const homeDir = path.join(root, 'home');
@@ -698,7 +698,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
     expect(skillsHtml).toContain('/skillbase-setup acme/no-graph');
   });
 
-  it('Given real workspace skills including a conflicted skill on disk, when toggling a normal skill from an open Namespace Guide Skills card and clicking a Conflict pill, then the normal skill moves to skills-disabled on disk while the Conflict pill opens Skill Inspector without modifying either directory', async () => {
+  it('Given real workspace skills including a conflicted skill on disk, when toggling a normal skill from an open Namespace Guide Hub row and clicking a Conflict status dot, then the normal skill moves to skills-disabled on disk while the Conflict dot opens Skill Inspector without modifying either directory', async () => {
     // Arrange
     const root = await createTempDir('skillbase-vscode-skills-dir-int-');
     const homeDir = path.join(root, 'home');

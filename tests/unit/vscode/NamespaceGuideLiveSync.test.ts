@@ -548,7 +548,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     ext.dispose();
   });
 
-  it('renderNamespaceGuideHtml_EmittedWebviewScriptsHandleSkillsStatusUpdated_UpdatesHeaderCardsGraphAndLearnInPlaceWithoutResettingState', async () => {
+  it('renderNamespaceGuideHtml_EmittedWebviewScriptsHandleSkillsStatusUpdated_UpdatesHubRowsJourneyAndSingleSkillNodesInPlaceWithoutResettingState', async () => {
     // Arrange
     const grillMd = '---\nname: grill-me\ndisable-model-invocation: true\n---\n# Grill Me\n';
     const tddMd = '---\nname: tdd\n---\n# TDD\n';
@@ -616,7 +616,6 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     const html = renderNamespaceGuideHtml({
       guideResult: guideRes.value,
       graphResult,
-      allSkills: discovered.value,
       invocationFilter: 'all',
       nonce: 'nonce-sync-vm',
     });
@@ -889,7 +888,6 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       docRoot.listeners.clear();
       const globalListeners = new Map<string, Array<(ev: unknown) => void>>();
       let persistedState: Record<string, unknown> = { ...initialState };
-      const postedByWebview: unknown[] = [];
 
       const sandbox: Record<string, unknown> = {
         document: {
@@ -903,7 +901,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
             docRoot.addEventListener(type, fn),
         },
         acquireVsCodeApi: () => ({
-          postMessage: (msg: unknown) => postedByWebview.push(msg),
+          postMessage: () => {},
           getState: () => persistedState,
           setState: (next: Record<string, unknown>) => {
             persistedState = next;
@@ -913,24 +911,6 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
           const list = globalListeners.get(type) ?? [];
           list.push(fn);
           globalListeners.set(type, list);
-        },
-        dispatchEvent: (ev: { readonly type: string }) => {
-          for (const fn of globalListeners.get(ev.type) ?? []) {
-            fn(ev);
-          }
-          return true;
-        },
-        CustomEvent: class CustomEvent {
-          constructor(
-            public readonly type: string,
-            init?: { readonly detail?: unknown },
-          ) {
-            this.detail = init?.detail;
-          }
-          readonly detail: unknown;
-        },
-        Event: class Event {
-          constructor(public readonly type: string) {}
         },
         requestAnimationFrame: () => 1,
         cancelAnimationFrame: () => {},
@@ -959,7 +939,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       };
     };
 
-    // Case 1: Journey mode preserves camera transform, focus mode, docs toggle, and open helper popover while updating SVG node statuses
+    // Act 1: Journey mode receives skillsStatusUpdated + foreign namespace update
     const journeyRun = runWithInitialState({
       namespace: 'mattpocock/skills',
       mode: 'journey',
@@ -985,7 +965,15 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         { scopeId, name: 'tdd', status: 'conflict', sets: [] },
       ],
     });
+    journeyRun.dispatchMessage({
+      type: 'skillsStatusUpdated',
+      namespace: 'other/namespace',
+      enabledCount: 99,
+      totalCount: 99,
+      skills: [{ scopeId, name: 'grill-me', status: 'enabled', sets: [] }],
+    });
 
+    // Assert 1: Journey SVG node statuses update in place while preserving camera, focus mode, docs toggle, and popover
     const lwNodes = docRoot.querySelector('#lw-nodes')!.children;
     const lwGrill = lwNodes.find((n) => n.getAttribute('data-step-skill') === 'grill-me')!;
     const lwTdd = lwNodes.find((n) => n.getAttribute('data-peek-helper') === 'tdd')!;
@@ -999,17 +987,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       true,
     );
 
-    // Foreign namespace update is ignored
-    journeyRun.dispatchMessage({
-      type: 'skillsStatusUpdated',
-      namespace: 'other/namespace',
-      enabledCount: 99,
-      totalCount: 99,
-      skills: [{ scopeId, name: 'grill-me', status: 'enabled', sets: [] }],
-    });
-    expect(lwGrill.getAttribute('data-lw-skill-status')).toBe('disabled');
-
-    // Case 2: Hub mode updates active count & row status dots in place without losing search query, and conflict routes to openSkillInspector
+    // Act 2: Hub mode receives skillsStatusUpdated while preserving search input
     const hubRun = runWithInitialState({
       namespace: 'mattpocock/skills',
       mode: 'hub',
@@ -1041,6 +1019,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     const grillDotBtn = grillRow.querySelector('.ed-dot-btn')!;
     const tddDotBtn = tddRow.querySelector('.ed-dot-btn')!;
 
+    // Assert 2: Hub active count, row dots, conflict routing, and search query stay in sync
     expect(nsMetaEl.textContent).toBe('0/2 active');
     expect(hubSearch.value).toBe('keep-my-query');
     expect(grillRow.classList.contains('is-disabled')).toBe(true);
@@ -1051,7 +1030,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     expect(tddDotBtn.getAttribute('data-action')).toBe('openSkillInspector');
     expect(tddDotBtn.querySelector('.status-dot')!.className).toBe('status-dot conflict');
 
-    // Resolve tdd back to enabled -> dot returns to toggleSkill and subsequent search renders from updated in-memory data.skills
+    // Act 3: Resolve conflict back to enabled and trigger Hub search re-render
     hubRun.dispatchMessage({
       type: 'skillsStatusUpdated',
       namespace: 'mattpocock/skills',
@@ -1062,17 +1041,20 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         { scopeId, name: 'tdd', status: 'enabled', sets: [] },
       ],
     });
-    expect(nsMetaEl.textContent).toBe('1/2 active');
-    expect(tddDotBtn.getAttribute('data-action')).toBe('toggleSkill');
-    expect(tddDotBtn.querySelector('.status-dot')!.className).toBe('status-dot enabled');
-
+    const tddActionAfterResolve = tddDotBtn.getAttribute('data-action');
+    const tddDotClassAfterResolve = tddDotBtn.querySelector('.status-dot')!.className;
     for (const fn of learnRoot.listeners.get('input') ?? []) {
       fn({ target: { id: 'learn-hub-search', value: 'grill-me' } });
     }
+
+    // Assert 3: Resolved dot returns to toggleSkill and subsequent search renders updated in-memory statuses
+    expect(nsMetaEl.textContent).toBe('1/2 active');
+    expect(tddActionAfterResolve).toBe('toggleSkill');
+    expect(tddDotClassAfterResolve).toBe('status-dot enabled');
     expect(learnRoot.innerHTML).toContain('ed-row is-disabled');
     expect(learnRoot.innerHTML).toContain('status-dot disabled');
 
-    // Case 3: Single-Skill Focus mode updates centered focused node and helper card statuses in place without resetting camera
+    // Act 4: Single-Skill Focus mode receives skillsStatusUpdated with custom camera pan/zoom
     const skillRun = runWithInitialState({
       namespace: 'mattpocock/skills',
       mode: 'skill',
@@ -1090,6 +1072,8 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         { scopeId, name: 'tdd', status: 'enabled', sets: [] },
       ],
     });
+
+    // Assert 4: Centered focused card and helper card update statuses in place without resetting camera
     const skillNodes = docRoot.querySelector('#lw-nodes')!.children;
     const focusedGrill = skillNodes.find(
       (n) => n.getAttribute('data-peek-focused') === 'grill-me',
@@ -1273,7 +1257,6 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     const html = renderNamespaceGuideHtml({
       guideResult: guideRes.value,
       graphResult,
-      allSkills: discovered.value,
       invocationFilter: 'all',
       workspaceDocPresence: {
         'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },

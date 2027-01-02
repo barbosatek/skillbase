@@ -399,7 +399,6 @@ export function activateSkillBaseExtension(
         const html = renderNamespaceGuideHtml({
           guideResult: guideRes.value,
           ...(graphResult !== undefined ? { graphResult } : {}),
-          allSkills,
           invocationFilter,
           workspaceDocPresence,
           nonce: createNonce(),
@@ -936,7 +935,6 @@ export function activateSkillBaseExtension(
         const html = renderNamespaceGuideHtml({
           guideResult: result.value,
           ...(graphResult !== undefined ? { graphResult } : {}),
-          allSkills: treeProvider.getSnapshot().skills,
           invocationFilter,
           workspaceDocPresence,
           nonce: createNonce(),
@@ -962,7 +960,6 @@ export function activateSkillBaseExtension(
     const html = renderNamespaceGuideHtml({
       guideResult: result.value,
       ...(graphResult !== undefined ? { graphResult } : {}),
-      allSkills: treeProvider.getSnapshot().skills,
       invocationFilter,
       workspaceDocPresence,
       nonce: createNonce(),

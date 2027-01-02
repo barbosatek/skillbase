@@ -137,7 +137,6 @@ export interface SingleSkillConstellationLayoutInput {
 export interface LearnFlowSkillMeta {
   readonly scopeId: string;
   readonly status: 'enabled' | 'disabled' | 'conflict';
-  readonly physicalState: 'active' | 'disabled';
   readonly invocationMode: string;
   readonly taskGroup: string | null;
   readonly summary: string;
@@ -176,6 +175,15 @@ export const LEARN_LAYOUT_METRICS = {
   STEP_DX: 366,
   SINGLE_SIDE_DX: 396,
   SINGLE_SIDE_GAP_Y: 104,
+  SINGLE_MAX_SIDE: 4,
+  SINGLE_MAX_HELPERS: 3,
+  SINGLE_MAX_DETOURS: 3,
+  SINGLE_DOC_HELPER_GAP: 34,
+  SINGLE_DETOUR_GAP_X: 24,
+  HELPER_DOC_BYPASS_SHOULDER: 0.44,
+  HELPER_DOC_BYPASS_BOW_X: 64,
+  HELPER_DOC_BYPASS_BOW_Y: 20,
+  HELPER_DOC_BYPASS_ENTRY_Y: 44,
   ROW_DY: 304,
   COLS_PER_ROW: 3,
   TIER_THRESHOLD: 5,
@@ -622,7 +630,7 @@ export function computeSingleSkillConstellationLayout(
 
   const sideNodes: SingleSkillLayoutSideNode[] = [];
   const placeColumn = (ids: readonly string[], x: number, zone: 'left' | 'right'): void => {
-    const limited = ids.slice(0, 4);
+    const limited = ids.slice(0, LEARN_LAYOUT_METRICS.SINGLE_MAX_SIDE);
     const gap = LEARN_LAYOUT_METRICS.SINGLE_SIDE_GAP_Y;
     const totalH = (limited.length - 1) * gap;
     limited.forEach((id, idx) => {
@@ -664,11 +672,13 @@ export function computeSingleSkillConstellationLayout(
     .reduce((acc, d) => Math.max(acc, d.cy + d.h / 2), centerNode.cy + centerNode.h / 2);
   const helperCy = Math.max(
     LEARN_LAYOUT_METRICS.SINGLE_HELPER_DY,
-    lowestDocBottom + 34 + LEARN_LAYOUT_METRICS.HELPER_H / 2,
+    lowestDocBottom +
+      LEARN_LAYOUT_METRICS.SINGLE_DOC_HELPER_GAP +
+      LEARN_LAYOUT_METRICS.HELPER_H / 2,
   );
 
   const helperNodes: ProgressiveLayoutHelperNode[] = [];
-  const limitedHelpers = bottomIds.slice(0, 3);
+  const limitedHelpers = bottomIds.slice(0, LEARN_LAYOUT_METRICS.SINGLE_MAX_HELPERS);
   if (limitedHelpers.length > 0) {
     const startX = -((limitedHelpers.length - 1) * LEARN_LAYOUT_METRICS.HELPER_DX) / 2;
     limitedHelpers.forEach((id, idx) => {
@@ -684,16 +694,16 @@ export function computeSingleSkillConstellationLayout(
   }
 
   const detourNodes: ProgressiveLayoutDetourNode[] = [];
-  const limitedDetours = topIds.slice(0, 3);
+  const limitedDetours = topIds.slice(0, LEARN_LAYOUT_METRICS.SINGLE_MAX_DETOURS);
   if (limitedDetours.length > 0) {
-    const gap = LEARN_LAYOUT_METRICS.DETOUR_W + 24;
+    const gap = LEARN_LAYOUT_METRICS.DETOUR_W + LEARN_LAYOUT_METRICS.SINGLE_DETOUR_GAP_X;
     const startX = -((limitedDetours.length - 1) * gap) / 2;
     limitedDetours.forEach((id, idx) => {
-      const nb = edgeByNeighbor.get(id);
+      const neighborEdge = edgeByNeighbor.get(id);
       detourNodes.push({
         target: id,
-        label: nb?.label ?? 'detour',
-        kind: nb?.kind ?? 'detour',
+        label: neighborEdge?.label ?? 'detour',
+        kind: neighborEdge?.kind ?? 'detour',
         cx: startX + idx * gap,
         cy: LEARN_LAYOUT_METRICS.SINGLE_DETOUR_DY,
         w: LEARN_LAYOUT_METRICS.DETOUR_W,
@@ -736,7 +746,6 @@ export function buildLearnFlowPayload(
     skills[name] = {
       scopeId: skill.scopeId,
       status: skill.status,
-      physicalState: skill.physicalState,
       invocationMode: skill.invocationMode,
       taskGroup: skill.explanation?.taskGroup ?? null,
       summary: skill.explanation?.summary ?? skill.description ?? 'No explanation stored yet.',
@@ -752,7 +761,7 @@ export function buildLearnFlowPayload(
 
   return {
     namespace: graphResult.namespace,
-    authorDisplayName: graph?.authorDisplayName ?? displayNameOverride ?? graphResult.namespace,
+    authorDisplayName: displayNameOverride ?? graph?.authorDisplayName ?? graphResult.namespace,
     graphStatus: graphResult.status,
     invocationFilter,
     activeSkillCount,
@@ -882,12 +891,14 @@ body.vscode-high-contrast-light {
   --lw-surface-glass: var(--vscode-editorWidget-background, #000000);
   --ed-hairline: var(--vscode-contrastBorder, #6fc3df);
   --ed-hairline-soft: var(--vscode-contrastBorder, #6fc3df);
+  --ed-fg-3: var(--vscode-editor-foreground, #ffffff);
 }
 body.vscode-high-contrast-light {
   --lw-surface-glass: var(--vscode-editorWidget-background, #ffffff);
   --lw-accent: #00529b;
   --lw-accent-hover: #003f7a;
   --lw-edge-active: #00529b;
+  --ed-fg-3: #1f2328;
   --ed-link: #00529b;
   --ed-link-hover: #003f7a;
 }
@@ -1080,10 +1091,11 @@ button.ed-action-link.primary:hover {
 }
 .ed-search-input::placeholder { color: var(--ed-fg-3); }
 .ed-text-tabs { display: inline-flex; align-items: center; gap: 18px; }
-.ed-text-tab {
+button.ed-text-tab {
   background: transparent;
   border: none;
   border-bottom: 1.5px solid transparent;
+  border-radius: 0;
   padding: 4px 0 11px;
   margin-bottom: -11px;
   color: var(--ed-fg-3);
@@ -1093,8 +1105,18 @@ button.ed-action-link.primary:hover {
   cursor: pointer;
   transition: color 0.14s, border-color 0.14s;
 }
-.ed-text-tab:hover { color: var(--lw-ink-secondary); background: transparent; }
-.ed-text-tab.active { color: var(--lw-ink); border-bottom-color: var(--lw-accent); }
+button.ed-text-tab:hover {
+  color: var(--lw-ink-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+button.ed-text-tab.active,
+button.ed-text-tab.active:hover {
+  color: var(--lw-ink);
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--lw-accent);
+}
 
 .ed-eyebrow {
   font-size: 11px;
@@ -1116,7 +1138,7 @@ button.ed-action-link.primary:hover {
 @media (max-width: 720px) {
   .ed-wf-strip { grid-template-columns: 1fr; }
 }
-.ed-wf-col {
+button.ed-wf-col {
   text-align: left;
   background: transparent;
   border: none;
@@ -1131,14 +1153,16 @@ button.ed-action-link.primary:hover {
   color: var(--lw-ink);
   transition: background 140ms ease, border-color 140ms ease;
 }
-.ed-wf-col:hover {
+button.ed-wf-col:hover {
+  border-color: transparent;
+  border-bottom-color: var(--ed-hairline);
   border-left-color: var(--lw-accent);
   background: linear-gradient(90deg, rgba(82, 169, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 60%, transparent 100%);
 }
-body.vscode-light .ed-wf-col:hover {
+body.vscode-light button.ed-wf-col:hover {
   background: linear-gradient(90deg, rgba(0, 113, 227, 0.06) 0%, rgba(15, 23, 42, 0.01) 60%, transparent 100%);
 }
-.ed-wf-col:hover .ed-wf-name { color: var(--lw-accent); }
+button.ed-wf-col:hover .ed-wf-name { color: var(--lw-accent); }
 .ed-wf-meta {
   display: flex;
   align-items: center;
@@ -1256,7 +1280,7 @@ body.vscode-light .ed-row:hover {
   transition: transform 120ms ease, color 120ms ease;
 }
 .ed-row:hover .ed-arrow { color: var(--lw-accent); transform: translateX(3px); }
-.ed-dot-btn {
+button.ed-dot-btn {
   background: transparent;
   border: none;
   padding: 4px;
@@ -1265,11 +1289,10 @@ body.vscode-light .ed-row:hover {
   display: inline-flex;
   align-items: center;
 }
-.ed-dot-btn:hover { background: transparent; }
-.status-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
-.status-dot.enabled { background: var(--sk-ok, var(--vscode-testing-iconPassed, #4ec9b0)); }
-.status-dot.disabled { background: var(--ed-fg-3); opacity: 0.65; }
-.status-dot.conflict { background: var(--sk-err, var(--vscode-errorForeground, #f14c4c)); }
+button.ed-dot-btn:hover { background: transparent; border: none; }
+button.ed-dot-btn.is-conflict .status-dot { box-shadow: 0 0 0 2.5px var(--sk-err-tint); }
+.ed-row.is-disabled .ed-row-name,
+.ed-row.is-disabled .ed-row-desc { opacity: 0.62; }
 .ed-empty-msg {
   padding: 24px 0;
   font-size: 13px;
@@ -1799,6 +1822,10 @@ body.vscode-light .md-svg-doc-overflow-bg {
 }
 #learn-canvas-wrap.md-focus-mode #lw-edges g {
   opacity: 0.22;
+  transition: opacity 260ms ease;
+}
+#learn-canvas-wrap.md-focus-mode .lw-pulse-main {
+  opacity: 0.18;
   transition: opacity 260ms ease;
 }
 #learn-canvas-wrap.md-focus-mode .md-svg-doc-node.is-muted,
@@ -2857,7 +2884,12 @@ export function renderLearnFlowScript(
     const core = opts.detour ? '#cbb8ff' : opts.helper ? '#f7be59' : '#70b8ff';
     const dur = opts.dur || (opts.helper ? '2.2s' : '2.4s');
     const delay = opts.delay || '0s';
-    const grp = lwSvgEl('g', { 'pointer-events': 'none' });
+    const pulseKindClass = opts.detour
+      ? 'lw-pulse-detour'
+      : opts.helper
+        ? 'lw-pulse-helper'
+        : 'lw-pulse-main';
+    const grp = lwSvgEl('g', { class: pulseKindClass, 'pointer-events': 'none' });
     grp.append(
       lwSvgEl('circle', { r: opts.helper ? 9.5 : 11.5, fill: glow }),
       lwSvgEl('circle', { r: opts.helper ? 2.8 : 3.5, fill: core }),
@@ -3199,7 +3231,7 @@ export function renderLearnFlowScript(
 
     const sideNodes = [];
     const placeCol = (ids, x, zone) => {
-      const limited = ids.slice(0, 4);
+      const limited = ids.slice(0, LW.SINGLE_MAX_SIDE);
       const totalH = (limited.length - 1) * LW.SINGLE_SIDE_GAP_Y;
       limited.forEach((id, i) => {
         sideNodes.push({
@@ -3223,10 +3255,13 @@ export function renderLearnFlowScript(
         if (!d.placedAbove) lowestDocBottom = Math.max(lowestDocBottom, d.cy + d.h / 2);
       }
     }
-    const helperCy = Math.max(LW.SINGLE_HELPER_DY, lowestDocBottom + 34 + LW.HELPER_H / 2);
+    const helperCy = Math.max(
+      LW.SINGLE_HELPER_DY,
+      lowestDocBottom + LW.SINGLE_DOC_HELPER_GAP + LW.HELPER_H / 2,
+    );
 
     const helperNodes = [];
-    const limitedHelpers = bottomIds.slice(0, 3);
+    const limitedHelpers = bottomIds.slice(0, LW.SINGLE_MAX_HELPERS);
     if (limitedHelpers.length > 0) {
       const startX = -((limitedHelpers.length - 1) * LW.HELPER_DX) / 2;
       limitedHelpers.forEach((id, idx) => {
@@ -3243,16 +3278,16 @@ export function renderLearnFlowScript(
     }
 
     const detourNodes = [];
-    const limitedDetours = topIds.slice(0, 3);
+    const limitedDetours = topIds.slice(0, LW.SINGLE_MAX_DETOURS);
     if (limitedDetours.length > 0) {
-      const gap = LW.DETOUR_W + 24;
+      const gap = LW.DETOUR_W + LW.SINGLE_DETOUR_GAP_X;
       const startX = -((limitedDetours.length - 1) * gap) / 2;
       limitedDetours.forEach((id, idx) => {
-        const nb = edgeByNeighbor.get(id);
+        const neighborEdge = edgeByNeighbor.get(id);
         detourNodes.push({
           target: id,
-          label: (nb && nb.label) || 'detour',
-          kind: (nb && nb.kind) || 'detour',
+          label: (neighborEdge && neighborEdge.label) || 'detour',
+          kind: (neighborEdge && neighborEdge.kind) || 'detour',
           cx: startX + idx * gap,
           cy: LW.SINGLE_DETOUR_DY,
           w: LW.DETOUR_W,
@@ -4049,11 +4084,12 @@ export function renderLearnFlowScript(
     });
   }
 
-  function renderSingleSkillConstellation(skillId, animateOverride) {
+  function renderSingleSkillConstellation(skillId, animateOverride, preserveCamera) {
     const svg = document.getElementById('learn-svg');
     const wrap = document.getElementById('learn-canvas-wrap');
     if (!svg || !wrap) return;
 
+    const savedCam = preserveCamera && state.camInit ? Object.assign({}, state.cam) : null;
     cancelCameraAnimations();
     const layout = computeSingleSkillLayout(skillId);
     lastLayout = layout;
@@ -4064,7 +4100,7 @@ export function renderLearnFlowScript(
     const pulseLayer = svg.querySelector('#lw-pulses');
     const nodesLayer = svg.querySelector('#lw-nodes');
 
-    const hasBottomDocs = layout.docNodes.some((d) => !d.placedAbove);
+    const hasBottomDocs = state.showCanvasDocs && layout.docNodes.some((d) => !d.placedAbove);
     layout.edges.forEach((e, idx) => {
       const fromPos = layout.posMap.get(e.from);
       const toPos = layout.posMap.get(e.to);
@@ -4090,13 +4126,13 @@ export function renderLearnFlowScript(
       let c1y = isHoriz ? y1 : my;
       let c2x = isHoriz ? mx : x2;
       let c2y = isHoriz ? y2 : my;
-      if (isHelper && hasBottomDocs && Math.abs(dx) > 10) {
-        const dirSign = dx < 0 ? -1 : 1;
-        x1 = fromPos.cx + dirSign * (fromPos.w * 0.44);
-        c1x = x1 + dirSign * 64;
-        c1y = y1 + 20;
-        c2x = x2;
-        c2y = y2 - 44;
+      if (isHelper && hasBottomDocs) {
+        const dirSign = dx < -10 ? -1 : 1;
+        x1 = fromPos.cx + dirSign * (fromPos.w * LW.HELPER_DOC_BYPASS_SHOULDER);
+        c1x = x1 + dirSign * LW.HELPER_DOC_BYPASS_BOW_X;
+        c1y = y1 + LW.HELPER_DOC_BYPASS_BOW_Y;
+        c2x = Math.abs(dx) <= 10 ? x2 + LW.HELPER_DOC_BYPASS_BOW_X : x2;
+        c2y = y2 - LW.HELPER_DOC_BYPASS_ENTRY_Y;
       }
       const d = 'M ' + x1 + ' ' + y1 + ' C ' + c1x + ' ' + c1y + ', ' + c2x + ' ' + c2y + ', ' + x2 + ' ' + y2;
       const pathId = 'lw-s-edge-' + idx;
@@ -4236,6 +4272,12 @@ export function renderLearnFlowScript(
     renderLegendAndDocsToggle(layout);
     bindCanvasNavigation();
 
+    if (savedCam) {
+      state.cam = savedCam;
+      applyCamTransform();
+      return;
+    }
+
     const shouldAnimate = animateOverride !== undefined ? animateOverride : state.camInit;
     frameRaf = globalThis.requestAnimationFrame(() => {
       frameRaf = null;
@@ -4351,7 +4393,7 @@ export function renderLearnFlowScript(
               '<span style="font-size:12px;color:var(--ed-fg-3)">' + filtered.length + ' of ' + data.skillOrder.length + '</span>' +
             '</div>' +
             (grouped.length === 0
-              ? '<p class="ed-empty-msg">No skills match your current filter.</p>'
+              ? '<p class="ed-empty-msg">' + (data.skillOrder.length === 0 ? 'No skills installed in this Namespace yet.' : 'No skills match your current filter.') + '</p>'
               : grouped.map(([groupName, names]) =>
                   '<div class="ed-swiss-group">' +
                     '<div class="ed-swiss-cat">' +
@@ -4649,8 +4691,12 @@ export function renderLearnFlowScript(
       const skillId = openGraphBtn.getAttribute('data-open-skill-graph');
       if (skillId) {
         state.mode = 'skill';
+        state.journeyId = null;
         state.focusSkillId = skillId;
-        if (state.skillHistory[state.skillHistory.length - 1] !== skillId) {
+        const existingIdx = state.skillHistory.indexOf(skillId);
+        if (existingIdx >= 0) {
+          state.skillHistory = state.skillHistory.slice(0, existingIdx + 1);
+        } else {
           state.skillHistory = state.skillHistory.slice(-4).concat([skillId]);
         }
         clearTransientOverlays();
@@ -4848,6 +4894,29 @@ export function renderLearnFlowScript(
       return;
     }
 
+    function refreshActiveCanvas(reRenderFull) {
+      if (state.mode === 'journey') {
+        const j = data.journeys.find((x) => x.id === state.journeyId);
+        if (!j) return;
+        if (reRenderFull) {
+          renderJourneyConstellation(j, true);
+        } else {
+          const nextLayout = computeProgressiveLayout(j);
+          lastLayout = nextLayout;
+          lastBounds = nextLayout.bounds;
+          renderDocLayer(nextLayout);
+          renderLegendAndDocsToggle(nextLayout);
+        }
+      } else if (state.mode === 'skill' && state.focusSkillId) {
+        if (reRenderFull) {
+          renderSingleSkillConstellation(state.focusSkillId, true, false);
+        } else {
+          // Single-skill helper positions depend on bottom doc row count, so redraw while preserving pan/zoom.
+          renderSingleSkillConstellation(state.focusSkillId, false, true);
+        }
+      }
+    }
+
     const docsToggleBtn = target.closest('[data-toggle-canvas-docs]');
     if (docsToggleBtn) {
       state.showCanvasDocs = !state.showCanvasDocs;
@@ -4856,22 +4925,7 @@ export function renderLearnFlowScript(
         renderCanvasPopover(null);
       }
       persistLearnState();
-      if (state.mode === 'journey') {
-        const j = data.journeys.find((x) => x.id === state.journeyId);
-        if (j) {
-          const nextLayout = computeProgressiveLayout(j);
-          lastLayout = nextLayout;
-          lastBounds = nextLayout.bounds;
-          renderDocLayer(nextLayout);
-          renderLegendAndDocsToggle(nextLayout);
-        }
-      } else if (state.mode === 'skill' && state.focusSkillId) {
-        const nextLayout = computeSingleSkillLayout(state.focusSkillId);
-        lastLayout = nextLayout;
-        lastBounds = nextLayout.bounds;
-        renderDocLayer(nextLayout);
-        renderLegendAndDocsToggle(nextLayout);
-      }
+      refreshActiveCanvas(false);
       return;
     }
 
@@ -4883,12 +4937,7 @@ export function renderLearnFlowScript(
       closeAllPopovers(true);
       persistLearnState();
       if (modeChanged) {
-        if (state.mode === 'journey') {
-          const j = data.journeys.find((x) => x.id === state.journeyId);
-          if (j) renderJourneyConstellation(j, true);
-        } else if (state.mode === 'skill' && state.focusSkillId) {
-          renderSingleSkillConstellation(state.focusSkillId, true);
-        }
+        refreshActiveCanvas(true);
       } else {
         syncCameraModeButtons();
         applyCurrentCameraFraming(true);

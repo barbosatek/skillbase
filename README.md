@@ -48,25 +48,23 @@ Manage skills directly inside the VS Code Activity Bar using 100% native sidebar
 
 ### 2. Unified Learn Namespace Guide
 
-Open any **Namespace Guide** in VS Code to explore an author's skills through one tabless **Learn** experience—combining a boxless editorial Hub, guided step-by-step **Learning Journeys**, and an interactive **Single-Skill Focus Graph** with continuous vertex flow animation. Live sidebar toggles sync via incremental `postMessage` updates without resetting your active step, search query, or camera zoom.
+Open any **Namespace Guide** in VS Code to explore a **Namespace** in one tabless **Learn** view. It combines a boxless Editorial Hub, step-by-step **Learning Journeys**, and an interactive **Single-Skill Focus Graph** with continuous vertex flow pulses. Sidebar toggles sync live via `postMessage` without resetting your step, search filter, or camera zoom.
 
 #### Editorial Hub — Guided Workflows & Swiss Skills Directory
 
-Every **Namespace Guide** opens on a clean boxless Hub (`Author`, `active/total` status, inline `Enable All` / `Disable All`, flush search, and `All | You invoke | Internal` text tabs):
+Every **Namespace Guide** opens on a boxless Editorial Hub. The header shows the author name, active count, inline `Enable All` / `Disable All` actions, flush search, and `All | You invoke | Internal` text tabs.
 
-- **Guided Workflows:** Symmetrical 2-column workflow strip with left accent rails (`Start N-step guide →`) and fallback `routerSkill` hint when stored **Learning Journeys** exist.
-- **Skills Directory:** Swiss 2-column layout grouped by Task Group. Click a skill's status dot to toggle it in place (or open the **Skill Inspector** conflict resolver on a `Conflict` dot), or click any skill row to launch its **Single-Skill Focus Graph**.
-
-![SkillBase Learn Task Picker](docs/assets/learn-task-picker.png)
+- **Guided Workflows:** Displays a 2-column workflow strip with left accent rails (`Start N-step guide →`) and a `routerSkill` hint when **Learning Journeys** exist.
+- **Skills Directory:** Groups skills by Task Group in a Swiss 2-column list. Click a status dot to toggle a skill in place, click a red `Conflict` dot to open **Skill Inspector**, or click a skill row to open its **Single-Skill Focus Graph**.
 
 #### Guided Workflows & Single-Skill Focus Graph
 
-Both **Learning Journeys** and **Single-Skill Focus Graphs** share the locked `100vh` split Narrative Coach and animated SVG constellation canvas:
+Both views share the locked `100vh` split Narrative Coach and animated SVG constellation canvas.
 
-- **Guided Workflows:** Progressive 2-tier S-curve SVG constellation with continuous vertex flow pulses (`<animateMotion>`), clickable mini `.md` doc nodes beneath steps (or above steps invoking runtime helpers), static four-corner HUD (contextual legend, **`[ ◎ Focus | ⊡ Fit ]`** + **`[ − | + ]`** camera controls, anchored **`[ ← Prev | Next → ]`** / **`Replay ↺`** stepper, and **`Docs On / Off`** toggle), dismissible Active Step, Runtime Helper, and `N docs` peek popovers (including a `Skill graph →` jump), tree-branch `Alternative Paths`, and always-open `How It Works` / `When to Use`.
-- **Single-Skill Focus Graph:** Click any skill in the Hub (or `Skill graph →` from a popover) to center that skill on the canvas surrounded by upstream (`BEFORE THIS`), downstream (`NEXT STEP`), runtime helpers below, detours/alternatives above, clickable `.md` doc chips, and continuous vertex flow pulses. Click any connected neighbor card to pivot the focus graph with a clickable Coach breadcrumb trail, or click `Inspect ↗` to open its **Skill Inspector**.
+- **Guided Workflows:** Reveals steps progressively along a 2-tier S-curve with continuous `<animateMotion>` flow pulses and clickable `.md` doc nodes. Includes a four-corner HUD (`Focus`/`Fit`, `−`/`+`, `← Prev`/`Next →`/`Replay ↺`, `Docs On / Off`), peek popovers with `Skill graph →`, tree-branch `Alternative Paths`, and always-open details.
+- **Single-Skill Focus Graph:** Centers any selected skill surrounded by upstream, downstream, runtime helper, and detour cards. Displays clickable `.md` doc chips, continuous flow pulses, neighbor pivoting with Coach breadcrumbs, and `Inspect ↗`.
 
-![SkillBase Skill Graph Focus Reflow Mode](docs/assets/skill-graph-focus-reflow.png)
+![SkillBase VS Code Learn Constellation](docs/assets/learn-constellation.png)
 
 ---
 
@@ -272,7 +270,7 @@ pnpm test:e2e      # Isolated E2E tests against compiled CLI binary and VS Code 
 - [GLOSSARY.md](GLOSSARY.md) — Canonical domain vocabulary and terms to avoid.
 - [CODING_STANDARDS.md](CODING_STANDARDS.md) — Implementation conventions and pre-PR checklist.
 - [TESTING_STANDARDS.md](TESTING_STANDARDS.md) — Test levels, coverage gates, and regression-test rules.
-- [docs/adr/](docs/adr/) — Accepted Architecture Decision Records (`ADR-0001` through [`ADR-0010`](docs/adr/0010-workspace-doc-references-and-editorial-learn-ux.md)).
+- [docs/adr/](docs/adr/) — Accepted Architecture Decision Records (`ADR-0001` through [`ADR-0013`](docs/adr/0013-unified-learn-hub-and-single-skill-focus-graph.md)).
 - [docs/specs/](docs/specs/) — Feature specifications ([SkillBase v1](docs/specs/skillbase-v1.md), [Invocation Filter](docs/specs/invocation-filter.md), [Skill Deletion](docs/specs/skill-deletion.md), [Skill Explanations](docs/specs/skill-explanations.md), [Skill Graphs](docs/specs/skill-graph.md), [VS Code Enhanced Native Workbench](docs/specs/vscode-enhanced-native-workbench.md), [Unified `skillbase-setup` & Learn View](docs/specs/unified-setup-and-learn-view.md), [Workspace Doc References & Editorial Learn UX](docs/specs/workspace-doc-references-and-editorial-learn-ux.md)).
 - [docs/ux-mocks/index.html](docs/ux-mocks/index.html) — Standalone 1:1 VS Code extension baseline mock powered directly by the real webview renderers and workspace data (regenerate with `node scripts/generate-ux-baseline.mjs`).
 - [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) — Issue tracker, labels, branch, and PR conventions.

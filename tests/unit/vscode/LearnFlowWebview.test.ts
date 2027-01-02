@@ -533,7 +533,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
         skills: resultWithInjection.skills,
       },
       graphResult: resultWithInjection,
-      allSkills: resultWithInjection.skills,
       invocationFilter: 'all',
       nonce: 'strict-nonce-42',
     });
@@ -653,7 +652,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
         skills: missingResult.skills,
       },
       graphResult: missingResult,
-      allSkills: missingResult.skills,
       invocationFilter: 'all',
       nonce: 'n-fallback',
     });
@@ -693,7 +691,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
         skills: zeroJourneyResult.skills,
       },
       graphResult: zeroJourneyResult,
-      allSkills: zeroJourneyResult.skills,
       invocationFilter: 'user-only',
       nonce: 'n-zero',
     });
@@ -1587,7 +1584,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const guideHtml = renderNamespaceGuideHtml({
       guideResult: { namespace: graphResult.namespace, guide: null, skills: graphResult.skills },
       graphResult,
-      allSkills: graphResult.skills,
       invocationFilter: 'all',
       nonce: 'cleanup-nonce',
     });
@@ -1638,14 +1634,16 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       mode: 'hub',
     });
 
-    // Act 1: Filter Hub by Internal invocation tab -> shows only model-only skills in Skills Directory
+    // Act 1: Filter Hub by Internal invocation tab
     const internalBtn = harness.querySelector('[data-hub-inv="internal"]')!;
     harness.getById('learn-root')!.dispatch('click', { target: internalBtn });
     const internalHtml = harness.getById('learn-root')!.innerHTML;
+
+    // Assert 1: Only model-only skills remain in Skills Directory
     expect(internalHtml).toContain('data-open-skill-graph="domain-modeling"');
     expect(internalHtml).not.toContain('data-open-skill-graph="grill-me"');
 
-    // Act 2: Switch back to All and click /write-a-prd row -> opens Single-Skill Focus Graph
+    // Act 2: Switch back to All and click /write-a-prd row
     const allBtn = harness.querySelector('[data-hub-inv="all"]')!;
     harness.getById('learn-root')!.dispatch('click', { target: allBtn });
     const prdRow = harness.querySelector('[data-open-skill-graph="write-a-prd"]')!;
@@ -1657,9 +1655,10 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const helperCard = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
     const upstreamCard = harness.querySelector('[data-open-skill-graph="grill-me"]')!;
 
-    // Assert 2: Focus Graph shows Coach panel, upstream, helper, continuous pulses, and center peek popover
+    // Assert 2: Focus Graph shows Coach panel, upstream, helper, continuous pulses, and center card
     expect(harness.getPersistedState().mode).toBe('skill');
     expect(harness.getPersistedState().focusSkillId).toBe('write-a-prd');
+    expect(harness.getPersistedState().journeyId).toBeNull();
     expect(focusHtml).toContain('Focused skill');
     expect(focusHtml).toContain('/write-a-prd');
     expect(focusHtml).toContain('Inspect ↗');
@@ -1668,23 +1667,170 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(helperCard).toBeDefined();
     expect(upstreamCard).toBeDefined();
 
-    // Act 3: Click center focused card -> opens Focused Skill Peek Popover
+    // Act 3: Click center focused card
     harness.getById('learn-root')!.dispatch('click', { target: centerCard });
+
+    // Assert 3: Opens Focused Skill Peek Popover
     expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(false);
     expect(harness.getById('canvas-popover')!.innerHTML).toContain('Focused skill');
 
-    // Act 4: Click upstream neighbor -> pivots Focus Graph to /grill-me and adds breadcrumb trail
+    // Act 4: Click upstream neighbor to pivot to /grill-me, then click /write-a-prd breadcrumb to unwind
     harness.getById('learn-root')!.dispatch('click', { target: upstreamCard });
-    expect(harness.getPersistedState().focusSkillId).toBe('grill-me');
-    expect(harness.getById('learn-root')!.innerHTML).toContain(
-      'data-open-skill-graph="write-a-prd"',
-    );
+    const pivotedHtml = harness.getById('learn-root')!.innerHTML;
+    const breadcrumbPrd = harness.querySelector('[data-open-skill-graph="write-a-prd"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: breadcrumbPrd });
+    const unwoundHtml = harness.getById('learn-root')!.innerHTML;
 
-    // Act 5: Click ← All skills & workflows -> returns cleanly to Hub
+    // Assert 4: Pivoting adds breadcrumb and clicking breadcrumb unwinds history without duplicating /write-a-prd
+    expect(pivotedHtml).toContain('data-open-skill-graph="write-a-prd"');
+    expect(harness.getPersistedState().focusSkillId).toBe('write-a-prd');
+    expect(unwoundHtml).not.toContain('› /write-a-prd');
+
+    // Act 5: Click ← All skills & workflows
     const backBtn = harness.querySelector('[data-back-tasks]')!;
     harness.getById('learn-root')!.dispatch('click', { target: backBtn });
+
+    // Assert 5: Returns cleanly to Hub
     expect(harness.getPersistedState().mode).toBe('hub');
     expect(harness.getById('learn-root')!.innerHTML).toContain('Skills Directory');
+  });
+
+  it('renderNamespaceGuideHtml_GuideDisplayNameOverrideAndThemeTokens_MatchesTabTitleAndPreservesLightHighContrastFocusStyles', () => {
+    // Arrange
+    const graphResult = makeGraphResult({
+      graph: makeGraph({ authorDisplayName: 'Graph Author Name' }),
+    });
+
+    // Act
+    const html = renderNamespaceGuideHtml({
+      guideResult: {
+        namespace: 'mattpocock/skills',
+        guide: {
+          authorDisplayName: 'Guide Display Override',
+          aliases: [],
+          suggestedWorkflow: [],
+          updatedAt: '2026-12-30T00:00:00.000Z',
+        },
+        skills: graphResult.skills,
+      },
+      graphResult,
+      invocationFilter: 'all',
+      nonce: 'token-check-nonce',
+    });
+
+    // Assert: displayNameOverride wins over graph.authorDisplayName, and restored theme/flush/focus CSS rules exist
+    expect(html).toContain('<title>Guide Display Override</title>');
+    expect(html).toContain('<h1 class="ed-title">Guide Display Override</h1>');
+    expect(html).toContain('"authorDisplayName":"Guide Display Override"');
+    expect(html).toContain('--sk-ok: #0d9488;');
+    expect(html).toContain('--sk-err: var(--vscode-errorForeground, #d1242f);');
+    expect(html).toContain('--ed-fg-3: var(--vscode-editor-foreground, #ffffff);');
+    expect(html).toContain('button.ed-text-tab {');
+    expect(html).toContain('border-radius: 0;');
+    expect(html).toContain('#learn-canvas-wrap.md-focus-mode .lw-pulse-main');
+  });
+
+  it('renderLearnFlowScript_SingleSkillFocusDocsToggleAndEmptyNamespace_RepositionsHelpersPreservingCameraAndClearsJourneyId', () => {
+    // Arrange
+    const focusDocsSkill = makeSkill({
+      name: 'write-a-prd',
+      explanation: {
+        summary: 'Drafts a PRD.',
+        whenToUse: [],
+        howItWorks: [],
+        docsRead: [
+          { path: 'AGENTS.md', purpose: 'Rules.' },
+          { path: 'GLOSSARY.md', purpose: 'Terms.' },
+          { path: 'CODING_STANDARDS.md', purpose: 'Style.' },
+          { path: 'TESTING_STANDARDS.md', purpose: 'Tests.' },
+          { path: 'docs/adr/*.md', purpose: 'ADRs.' },
+          { path: 'docs/specs/*.md', purpose: 'Specs.' },
+        ],
+        docsWritten: [{ path: 'README.md', purpose: 'Overview.' }],
+        taskGroup: 'Planning',
+        platformLimits: [],
+        differences: [],
+        examples: ['/write-a-prd'],
+        contentHash: 'h-prd',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      },
+    });
+    const baseResult = makeGraphResult();
+    const graphWithDetourAndHelper = makeGraph({
+      nodes: [
+        ...baseResult.graph!.nodes,
+        { id: 'rethink-detour', layer: 'detours', order: 0, role: 'Revisit framing' },
+      ],
+      edges: [
+        ...baseResult.graph!.edges,
+        {
+          from: 'write-a-prd',
+          to: 'rethink-detour',
+          kind: 'detour',
+          label: 're-interview',
+          evidence: 'Optional detour.',
+        },
+      ],
+    });
+    const result: NamespaceGraphResult = {
+      ...baseResult,
+      graph: graphWithDetourAndHelper,
+      skills: [
+        ...baseResult.skills.filter((s) => s.name !== 'write-a-prd'),
+        focusDocsSkill,
+        makeSkill({ name: 'domain-modeling', invocationMode: 'model-only', userInvocable: false }),
+        makeSkill({ name: 'rethink-detour' }),
+      ],
+    };
+    const harness = runLearnScriptInHarness(result, {
+      namespace: 'mattpocock/skills',
+      mode: 'skill',
+      journeyId: 'stale-journey',
+      focusSkillId: 'write-a-prd',
+      cameraMode: 'focus',
+      showCanvasDocs: false,
+    });
+    const zoomInBtn = harness.querySelector('[data-learn-zoom="in"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: zoomInBtn });
+    const camTransformBefore = harness.getById('learn-vp')!.getAttribute('transform');
+    const helperBefore = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
+    const transformBefore = helperBefore.getAttribute('transform');
+
+    // Act 1: Toggle Docs On in Single-Skill Focus mode with both detours and helpers
+    const docsToggle = harness.getById('learn-docs-toggle')!;
+    harness.getById('learn-root')!.dispatch('click', { target: docsToggle });
+    const camTransformAfter = harness.getById('learn-vp')!.getAttribute('transform');
+    const helperAfter = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
+    const transformAfter = helperAfter.getAttribute('transform');
+    const mainPulses = harness.querySelectorAll('.lw-pulse-main');
+
+    // Assert 1: Helper card moves down below 3 expanded Focus doc rows while preserving custom camera zoom
+    expect(transformBefore).toBe('translate(0, 164)');
+    expect(transformAfter).toBe('translate(0, 192)');
+    expect(camTransformAfter).toBe(camTransformBefore);
+    expect(mainPulses.length).toBeGreaterThanOrEqual(1);
+
+    // Act 2: Empty namespace Hub shows empty-namespace message instead of filter-mismatch copy
+    const emptyResult: NamespaceGraphResult = {
+      namespace: 'empty/ns',
+      status: 'missing',
+      sourceHash: '',
+      graphsPath: '',
+      graph: null,
+      skills: [],
+    };
+    const emptyHarness = runLearnScriptInHarness(emptyResult, {
+      namespace: 'empty/ns',
+      mode: 'hub',
+    });
+
+    // Assert 2
+    expect(emptyHarness.getById('learn-root')!.innerHTML).toContain(
+      'No skills installed in this Namespace yet.',
+    );
+    expect(emptyHarness.getById('learn-root')!.innerHTML).not.toContain(
+      'No skills match your current filter.',
+    );
   });
 });
 
@@ -2050,10 +2196,10 @@ function runLearnScriptInHarness(
   }
 
   const docRoot = new FakeEl('html');
-  const panelLearn = new FakeEl('section', { id: 'ns-panel-learn', class: 'ns-panel' });
+  const stage = new FakeEl('main', { class: 'ns-stage' });
   const learnRoot = new FakeEl('div', { id: 'learn-root', class: 'learn-wrap' });
-  panelLearn.append(learnRoot);
-  docRoot.append(panelLearn);
+  stage.append(learnRoot);
+  docRoot.append(stage);
 
   let persistedState: Record<string, unknown> = { ...initialSavedState };
   const postedMessages: unknown[] = [];

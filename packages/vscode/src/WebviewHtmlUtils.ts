@@ -43,10 +43,35 @@ export function collectDocPatternsFromSkills(skills: readonly Skill[]): string[]
   return [...patterns].sort((a, b) => a.localeCompare(b));
 }
 
+function scopePrecedenceRank(kind: Skill['scopeKind']): number {
+  switch (kind) {
+    case 'nested':
+      return 3;
+    case 'workspace':
+      return 2;
+    case 'custom':
+      return 1;
+    case 'global':
+      return 0;
+  }
+}
+
 export function indexSkillsByWorkspacePrecedence(skills: readonly Skill[]): Map<string, Skill> {
   const byName = new Map<string, Skill>();
   for (const skill of skills) {
-    if (!byName.has(skill.name) || skill.scopeKind === 'workspace') {
+    const existing = byName.get(skill.name);
+    if (existing === undefined) {
+      byName.set(skill.name, skill);
+      continue;
+    }
+    const nextRank = scopePrecedenceRank(skill.scopeKind);
+    const prevRank = scopePrecedenceRank(existing.scopeKind);
+    if (
+      nextRank > prevRank ||
+      (nextRank === prevRank &&
+        skill.physicalState === 'active' &&
+        existing.physicalState !== 'active')
+    ) {
       byName.set(skill.name, skill);
     }
   }

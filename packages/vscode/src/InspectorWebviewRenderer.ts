@@ -35,7 +35,6 @@ export interface SkillInspectorRenderContext {
 export interface NamespaceGuideRenderContext {
   readonly guideResult: NamespaceGuideResult;
   readonly graphResult?: NamespaceGraphResult;
-  readonly allSkills: readonly Skill[];
   readonly invocationFilter: InvocationFilter;
   readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
   readonly nonce: string;
@@ -125,7 +124,28 @@ function renderMarkdownDocsSectionHtml(
 }
 
 const SHARED_STYLES = `
-:root { color-scheme: light dark; }
+:root {
+  color-scheme: light dark;
+  --sk-ok: var(--vscode-testing-iconPassed, #4ec9b0);
+  --sk-ok-tint: rgba(78, 201, 176, 0.14);
+  --sk-ok-border: rgba(78, 201, 176, 0.34);
+  --sk-err: var(--vscode-errorForeground, #f14c4c);
+  --sk-err-tint: rgba(241, 76, 76, 0.14);
+  --sk-err-border: rgba(241, 76, 76, 0.4);
+}
+body.vscode-light {
+  --sk-ok: #0d9488;
+  --sk-ok-tint: rgba(13, 148, 136, 0.11);
+  --sk-ok-border: rgba(13, 148, 136, 0.34);
+  --sk-err: var(--vscode-errorForeground, #d1242f);
+  --sk-err-tint: rgba(209, 36, 47, 0.1);
+  --sk-err-border: rgba(209, 36, 47, 0.35);
+}
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --sk-ok-border: var(--vscode-contrastBorder, #6fc3df);
+  --sk-err-border: var(--vscode-contrastBorder, #f48771);
+}
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -220,10 +240,10 @@ button.danger:hover {
   border: 1px solid var(--lw-border, transparent);
   font-family: var(--lw-font-mono, var(--vscode-editor-font-family, monospace)); font-size: 12px;
 }
-.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.dot-enabled { background: var(--sk-ok, #4ec9b0); }
-.dot-disabled { background: var(--lw-ink-muted, #858585); }
-.dot-conflict { background: var(--sk-err, #f14c4c); }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: 0 0 7px; }
+.status-dot.enabled { background: var(--sk-ok); }
+.status-dot.disabled { background: var(--ed-fg-3, var(--lw-ink-muted, #858585)); opacity: 0.65; }
+.status-dot.conflict { background: var(--sk-err); }
 `;
 
 const SKILL_INSPECTOR_STYLES = `

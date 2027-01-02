@@ -1471,7 +1471,6 @@
           const raw = RENDERERS.renderNamespaceGuideHtml({
             guideResult,
             graphResult,
-            allSkills: state.skills,
             invocationFilter: state.invocationFilter,
             workspaceDocPresence,
             nonce,
@@ -2642,7 +2641,7 @@
         broadcastStatusSync(target.namespace ? new Set([target.namespace]) : null, new Set([`${target.scopeId}:${target.name}`]), false);
         showToast(
           target.status === 'conflict'
-            ? `Simulated conflict on ${target.name} (check ! badge, Attention Items, and Skills card pill).`
+            ? `Simulated conflict on ${target.name} (check ! badge, Attention Items, and Hub status dot).`
             : `Cleared simulated conflict on ${target.name}.`,
         );
       });
