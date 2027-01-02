@@ -1572,4 +1572,143 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(fake.openedFiles).toHaveLength(3);
     ext.dispose();
   });
+
+  it('SkillSetsTreeDataProvider_FilteringPartialCheckedAndLeafIcons_RendersAccurateDescriptorsAndNotifiesListeners', async () => {
+    // Arrange
+    const { SkillSetsTreeDataProvider } = await import('@skillbase/vscode');
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: {
+          partialSet: ['unassigned/manual-on', 'unassigned/auto-off'],
+          conflictSet: ['unassigned/dup-skill'],
+        },
+      }),
+      '/repo/.agents/skills/manual-on/SKILL.md':
+        '---\nname: manual-on\ndisable-model-invocation: true\n---\n',
+      '/repo/.agents/skills-disabled/unassigned/auto-off/SKILL.md': '---\nname: auto-off\n---\n',
+      '/repo/.agents/skills/dup-skill/SKILL.md': '---\nname: dup-skill\n---\nActive\n',
+      '/repo/.agents/skills-disabled/unassigned/dup-skill/SKILL.md':
+        '---\nname: dup-skill\n---\nDisabled\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const discovered = await service.discoverSkills();
+    const setsRes = await service.listSets();
+    if (!discovered.ok || !setsRes.ok) throw new Error('setup failed');
+
+    const provider = new SkillSetsTreeDataProvider();
+    const changeSpy = vi.fn();
+    const sub = provider.onDidChangeTreeData(changeSpy);
+
+    // Act 1: Update with all invocation modes -> partialSet is 1/2 partial, conflictSet shows warning icon
+    provider.update(discovered.value, setsRes.value, 'all');
+    const rootsAll = await provider.getChildren();
+    const partialGroup = rootsAll.find(
+      (n) => n.kind === 'set-group' && n.set.name === 'partialSet',
+    )!;
+    const conflictGroup = rootsAll.find(
+      (n) => n.kind === 'set-group' && n.set.name === 'conflictSet',
+    )!;
+    const partialItem = provider.getTreeItem(partialGroup);
+    const partialChildren = await provider.getChildren(partialGroup);
+    const conflictChildren = await provider.getChildren(conflictGroup);
+    const leafChildren = await provider.getChildren(partialChildren[0]!);
+
+    // Act 2: Filter to user-only -> partialSet becomes 1/1 active & checked; dispose listener stops notifications
+    provider.update(discovered.value, setsRes.value, 'user-only');
+    const rootsFiltered = await provider.getChildren();
+    const filteredPartial = rootsFiltered.find(
+      (n) => n.kind === 'set-group' && n.set.name === 'partialSet',
+    )!;
+    const filteredItem = provider.getTreeItem(filteredPartial);
+    sub.dispose();
+    provider.update(discovered.value, setsRes.value, 'all');
+
+    // Assert
+    expect(changeSpy).toHaveBeenCalledTimes(2);
+    expect(partialItem.description).toBe('1/2 partial');
+    expect(partialItem.checkboxState).toBe('unchecked');
+    expect(leafChildren).toEqual([]);
+    const onItem = provider.getTreeItem(
+      partialChildren.find((c) => c.kind === 'set-skill' && c.skill.name === 'manual-on')!,
+    );
+    const offItem = provider.getTreeItem(
+      partialChildren.find((c) => c.kind === 'set-skill' && c.skill.name === 'auto-off')!,
+    );
+    const conflictItem = provider.getTreeItem(conflictChildren[0]!);
+    expect(onItem.iconId).toBe('check');
+    expect(offItem.iconId).toBe('circle-outline');
+    expect(conflictItem.iconId).toBe('warning');
+    expect(filteredItem.description).toBe('1/1 active');
+    expect(filteredItem.checkboxState).toBe('checked');
+    expect(filteredItem.checkboxTooltip).toContain('Disable all skills in "partialSet"');
+  });
+
+  it('Given multi-nested workspace scopes, collisions, and skill sets, when running moveSkill, moveGroup, and deleteSet commands in VS Code, then QuickPick scope selection, collision modals, and set deletion execute cleanly', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          tdd: { source: 'mattpocock/skills' },
+          plan: { source: 'mattpocock/skills' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: { core: ['mattpocock/skills/plan'] },
+      }),
+      '/repo/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n# Workspace TDD\n',
+      '/repo/.agents/skills/plan/SKILL.md': '---\nname: plan\n---\n# Workspace Plan\n',
+      '/repo/packages/a/.agents/skills/tdd/SKILL.md': '---\nname: tdd\n---\n# Existing Nested\n',
+      '/repo/packages/b/.agents/skills/keep/SKILL.md': '---\nname: keep\n---\n',
+      '/home/dev/.agents/skills/plan/SKILL.md': '---\nname: plan\n---\n# Existing Global Plan\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const fake = createEnhancedFakeHost(fs, ['/repo']);
+    const ext = activateSkillBaseExtension(fake.host, service, { debounceMs: 20 });
+    await ext.refresh();
+
+    const groups = await ext.treeProvider.getChildren();
+    const mpGroup = groups.find((g) => g.kind === 'group' && g.label === 'mattpocock/skills')!;
+    const mpChildren = await ext.treeProvider.getChildren(mpGroup);
+    const wsTddNode = mpChildren.find(
+      (c) => c.kind === 'skill' && c.skill.name === 'tdd' && c.skill.scopeKind === 'workspace',
+    )!;
+
+    // Act 1: moveSkill to nested:packages/a -> confirms Replace & Move collision modal
+    fake.quickPickQueue.push('nested:packages/a');
+    fake.modalQueue.push('Replace & Move');
+    await fake.runCommand('skillbase.moveSkill', wsTddNode);
+
+    // Act 2: moveGroup on Skill Set `core` to `global` -> confirms Replace & Move collision modal
+    const setRoots = await ext.setsTreeProvider.getChildren();
+    const coreSetNode = setRoots.find((n) => n.kind === 'set-group' && n.set.name === 'core')!;
+    fake.quickPickQueue.push('global');
+    fake.modalQueue.push('Replace & Move');
+    await fake.runCommand('skillbase.moveGroup', coreSetNode);
+
+    // Act 3: deleteSet on `core` -> confirms modal, removes set definition while preserving skill files
+    const updatedSetRoots = await ext.setsTreeProvider.getChildren();
+    const globalCoreSet = updatedSetRoots.find(
+      (n) => n.kind === 'set-group' && n.set.name === 'core',
+    )!;
+    fake.modalQueue.push('Delete Skill Set');
+    await fake.runCommand('skillbase.deleteSet', globalCoreSet);
+
+    // Assert
+    expect(await fs.readFile('/repo/packages/a/.agents/skills/tdd/SKILL.md')).toContain(
+      'Workspace TDD',
+    );
+    expect(await fs.exists('/repo/.agents/skills/tdd/SKILL.md')).toBe(false);
+    expect(await fs.readFile('/home/dev/.agents/skills/plan/SKILL.md')).toContain('Workspace Plan');
+    expect(await fs.exists('/repo/.agents/skills/plan/SKILL.md')).toBe(false);
+    expect(fake.infoMessages.some((m) => m.includes('Deleted skill set "core"'))).toBe(true);
+    expect(await fs.exists('/home/dev/.agents/skills/plan/SKILL.md')).toBe(true);
+
+    ext.dispose();
+  });
 });

@@ -527,4 +527,87 @@ describe('Explanation Store, SHA-256 staleness, openai.yaml, and Companion Skill
     }
     expect(missingNs.ok).toBe(false);
   });
+
+  it('ExplanationStore_MalformedRootsLegacyFieldsInvalidDocsAndReadFailures_ReportsExactErrorsAndWarnsSafely', async () => {
+    // Arrange
+    const { ExplanationStore } = await import('@skillbase/core');
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/non-object.json': '["not", "an", "object"]',
+      '/repo/.agents/invalid-json.json': '{broken json',
+      '/repo/.agents/bad-fields.json': JSON.stringify({
+        schemaVersion: 2,
+        skills: {
+          unqualified: { summary: 'No slash', contentHash: 'h', docsRead: [], docsWritten: [] },
+          'ns/notObj': 'string-entry',
+          'ns/legacy': {
+            summary: '',
+            contentHash: '',
+            produces: 'legacy',
+            externalWrites: ['legacy'],
+            docsRead: 'not-array',
+            docsWritten: [{ path: '', purpose: '' }, 'bad-item'],
+          },
+        },
+        namespaces: 'not-an-object',
+      }),
+      '/repo/.agents/bad-skills-type.json': JSON.stringify({
+        schemaVersion: 2,
+        skills: ['array-not-object'],
+        namespaces: { 'ns/a': 'bad-guide' },
+      }),
+      '/repo/.agents/unreadable.json': '{}',
+    });
+    const origReadFile = fs.readFile.bind(fs);
+    fs.readFile = async (filePath: string) => {
+      if (filePath.endsWith('unreadable.json')) {
+        throw new Error('EACCES: permission denied');
+      }
+      return origReadFile(filePath);
+    };
+    const store = new ExplanationStore(fs);
+    const pruneWarnings: string[] = [];
+
+    // Act
+    const resilientArray = await store.readResilient('/repo/.agents/non-object.json');
+    const resilientReadErr = await store.readResilient('/repo/.agents/unreadable.json');
+    const validateArray = await store.validateAndFormat('/repo/.agents/non-object.json');
+    const validateBroken = await store.validateAndFormat('/repo/.agents/invalid-json.json');
+    const validateReadErr = await store.validateAndFormat('/repo/.agents/unreadable.json');
+    const validateFields = await store.validateAndFormat('/repo/.agents/bad-fields.json');
+    const validateTypes = await store.validateAndFormat('/repo/.agents/bad-skills-type.json');
+    const prunedBroken = await store.pruneSkills(
+      '/repo/.agents/invalid-json.json',
+      new Set(['ns/a']),
+      pruneWarnings,
+    );
+
+    // Assert
+    expect(resilientArray.warning).toContain('must be a JSON object');
+    expect(resilientReadErr.warning).toContain('Could not read explanations file');
+    expect(validateArray.valid).toBe(false);
+    expect(validateArray.errors[0]).toContain('JSON object');
+    expect(validateBroken.valid).toBe(false);
+    expect(validateBroken.errors[0]).toContain('Invalid JSON');
+    expect(validateReadErr.valid).toBe(false);
+    expect(validateReadErr.errors[0]).toContain('Failed to read');
+
+    const fieldErrors = validateFields.errors.join('\n');
+    expect(validateFields.valid).toBe(false);
+    expect(fieldErrors).toContain('namespace-qualified ID');
+    expect(fieldErrors).toContain('skills["ns/notObj"] must be an object');
+    expect(fieldErrors).toContain('produces is no longer supported');
+    expect(fieldErrors).toContain('externalWrites is no longer supported');
+    expect(fieldErrors).toContain('summary must be a non-empty string');
+    expect(fieldErrors).toContain('contentHash must be a non-empty string');
+    expect(fieldErrors).toContain('Field "namespaces" must be an object');
+
+    const typeErrors = validateTypes.errors.join('\n');
+    expect(validateTypes.valid).toBe(false);
+    expect(typeErrors).toContain('Field "skills" must be an object');
+    expect(typeErrors).toContain('namespaces["ns/a"] must be an object');
+
+    expect(prunedBroken).toBe(false);
+    expect(pruneWarnings).toHaveLength(1);
+    expect(pruneWarnings[0]).toContain('Invalid JSON');
+  });
 });

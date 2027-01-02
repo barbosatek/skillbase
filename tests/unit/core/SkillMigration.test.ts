@@ -494,4 +494,55 @@ describe('SkillMigration (Move, Promote, and Demote)', () => {
     expect(await fs.exists('/repo/.agents/skills/clean-one/SKILL.md')).toBe(true);
     expect(await fs.exists('/home/dev/.agents/skills/clean-one/SKILL.md')).toBe(false);
   });
+
+  it('SkillMigrationCoordinator_InvalidMoveOptionsNoNarrowerScopeAndSetConflicts_ReturnsStructuredDomainErrors', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          manual: { source: 'acme/kit' },
+          auto: { source: 'acme/kit' },
+          dup: { source: 'acme/kit' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: { brokenSet: ['acme/kit/dup'] },
+      }),
+      '/repo/.agents/skills/manual/SKILL.md':
+        '---\nname: manual\ndisable-model-invocation: true\n---\n',
+      '/repo/.agents/skills/auto/SKILL.md': '---\nname: auto\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive\n',
+      '/repo/.agents/skills-disabled/acme/kit/dup/SKILL.md': '---\nname: dup\n---\nDisabled\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const moveMissingTo = await service.moveSkill('manual', {});
+    const demoteNoNested = await service.demoteSkill('manual', { fromScope: 'workspace' });
+    const moveConflictedSet = await service.moveSet('brokenSet', { toScope: 'global' });
+    const filteredNsPromote = await service.promoteNamespace('acme/kit', {
+      fromScope: 'workspace',
+      invocationFilter: 'user-only',
+    });
+
+    // Assert
+    expect(moveMissingTo.ok).toBe(false);
+    if (!moveMissingTo.ok) expect(moveMissingTo.error.code).toBe('InvalidArgument');
+
+    expect(demoteNoNested.ok).toBe(false);
+    if (!demoteNoNested.ok) expect(demoteNoNested.error.code).toBe('InvalidTargetScope');
+
+    expect(moveConflictedSet.ok).toBe(false);
+    if (!moveConflictedSet.ok) expect(moveConflictedSet.error.code).toBe('SkillConflict');
+
+    expect(filteredNsPromote.ok).toBe(true);
+    if (filteredNsPromote.ok) {
+      expect(filteredNsPromote.value.moved.map((m) => m.skillName)).toEqual(['manual']);
+    }
+    expect(await fs.exists('/home/dev/.agents/skills/manual/SKILL.md')).toBe(true);
+    expect(await fs.exists('/repo/.agents/skills/auto/SKILL.md')).toBe(true);
+  });
 });

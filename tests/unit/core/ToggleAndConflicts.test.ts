@@ -189,4 +189,130 @@ describe('SkillBaseService toggling and conflict resolution', () => {
     expect(disRes.ok).toBe(false);
     if (!disRes.ok) expect(disRes.error.code).toBe('SkillNotFound');
   });
+
+  it('SkillToggler_CrossDeviceExdevMoveWithNestedSymlink_CopiesRecursivelyRewritesLinkAndRemovesSource', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/shared/ref.md': '# Shared reference\n',
+      '/repo/.agents/skills/exdev-dir/SKILL.md': '---\nname: exdev-dir\n---\n# EXDEV\n',
+      '/repo/.agents/skills/exdev-dir/sub/extra.md': 'nested file',
+    });
+    fs.setSymlinkSync('../../../shared/ref.md', '/repo/.agents/skills/exdev-dir/sub/link.md');
+    const origRename = fs.rename.bind(fs);
+    fs.rename = async (oldPath: string, newPath: string) => {
+      if (oldPath.includes('exdev-dir')) {
+        const exdev = new Error('EXDEV: cross-device link') as NodeJS.ErrnoException;
+        exdev.code = 'EXDEV';
+        throw exdev;
+      }
+      return origRename(oldPath, newPath);
+    };
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const disRes = await service.disableSkill('exdev-dir');
+    const copiedNested = await fs.readFile(
+      '/repo/.agents/skills-disabled/unassigned/exdev-dir/sub/extra.md',
+    );
+    const rewrittenLink = await fs.readlink(
+      '/repo/.agents/skills-disabled/unassigned/exdev-dir/sub/link.md',
+    );
+    const sourceStillExists = await fs.exists('/repo/.agents/skills/exdev-dir');
+
+    // Assert
+    expect(disRes.ok).toBe(true);
+    expect(copiedNested).toBe('nested file');
+    expect(rewrittenLink).toBe('../../../../shared/ref.md');
+    expect(sourceStillExists).toBe(false);
+  });
+
+  it('SkillToggler_AtomicSwapFailureAndRivalDuplicate_RollsBackRivalAndRefusesOverwrite', async () => {
+    // Arrange
+    const { SkillToggler } = await import('@skillbase/core');
+    const fs = new InMemoryFileSystem({
+      '/repo/.agents/skills/shared/SKILL.md': '---\nname: shared\n---\nRival A active\n',
+      '/repo/.agents/skills-disabled/org-b/shared/SKILL.md':
+        '---\nname: shared\n---\nTarget B disabled\n',
+    });
+    const baseSkill = {
+      name: 'shared',
+      description: null,
+      isConflicted: true,
+      conflictKind: 'cross-namespace' as const,
+      conflictingPeerIds: [],
+      modifiedAtMs: 0,
+      scopeId: 'workspace:agent-skills:/repo',
+      scopeKind: 'workspace' as const,
+      scopeLabel: 'workspace',
+      harnessId: 'agent-skills',
+      namespaceSource: 'manifest' as const,
+      userInvocable: true,
+      disableModelInvocation: false,
+      invocationMode: 'both' as const,
+      sets: [],
+      activePath: '/repo/.agents/skills/shared',
+      isSymlink: false,
+      shadowedBy: null,
+      contentHash: 'h',
+      explanation: null,
+      explanationStatus: 'missing' as const,
+    };
+    const rivalA = {
+      ...baseSkill,
+      qualifiedId: 'org-a/shared',
+      namespace: 'org-a',
+      status: 'conflict' as const,
+      physicalState: 'active' as const,
+      disabledPath: '/repo/.agents/skills-disabled/org-a/shared',
+      skillFilePath: '/repo/.agents/skills/shared/SKILL.md',
+    };
+    const targetB = {
+      ...baseSkill,
+      qualifiedId: 'org-b/shared',
+      namespace: 'org-b',
+      status: 'conflict' as const,
+      physicalState: 'disabled' as const,
+      disabledPath: '/repo/.agents/skills-disabled/org-b/shared',
+      skillFilePath: '/repo/.agents/skills-disabled/org-b/shared/SKILL.md',
+    };
+
+    // Act 1: Rival A already has a disabled copy -> swap must refuse with SameNamespaceDuplicate
+    await fs.writeFile('/repo/.agents/skills-disabled/org-a/shared/SKILL.md', 'existing rival');
+    const toggler = new SkillToggler(fs);
+    const blockedSwap = await toggler.enableSkill(targetB, '/repo/.agents/skills-disabled', rivalA);
+
+    // Act 2: Remove rival A disabled copy, then fail second phase of swap -> rival A rolls back to active
+    await fs.rm('/repo/.agents/skills-disabled/org-a/shared', { recursive: true, force: true });
+    const origRename = fs.rename.bind(fs);
+    fs.rename = async (oldPath: string, newPath: string) => {
+      if (oldPath.includes('org-b/shared')) {
+        throw new Error('Simulated disk I/O failure on phase 2');
+      }
+      return origRename(oldPath, newPath);
+    };
+    let caughtError: unknown = null;
+    try {
+      await toggler.enableSkill(targetB, '/repo/.agents/skills-disabled', rivalA);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    // Act 3: Active skill missing on disk -> enableSkill returns SkillNotFound; existing active -> skipped
+    const missingActive = { ...rivalA, activePath: '/repo/.agents/skills/missing-active' };
+    const missingActiveRes = await toggler.enableSkill(missingActive);
+    const alreadyEnabledRes = await toggler.enableSkill(rivalA);
+
+    // Assert
+    expect(blockedSwap.ok).toBe(false);
+    if (!blockedSwap.ok) expect(blockedSwap.error.code).toBe('SameNamespaceDuplicate');
+    expect(caughtError).toBeInstanceOf(Error);
+    expect(await fs.readFile('/repo/.agents/skills/shared/SKILL.md')).toContain('Rival A active');
+    expect(await fs.exists('/repo/.agents/skills-disabled/org-a/shared')).toBe(false);
+    expect(missingActiveRes.ok).toBe(false);
+    if (!missingActiveRes.ok) expect(missingActiveRes.error.code).toBe('SkillNotFound');
+    expect(alreadyEnabledRes).toEqual({
+      ok: true,
+      value: expect.objectContaining({ action: 'skipped', reason: 'Already enabled' }),
+    });
+  });
 });

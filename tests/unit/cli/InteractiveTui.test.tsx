@@ -643,4 +643,87 @@ describe('Interactive Ink TUI', () => {
     expect(afterSetMove).toContain('Moved 1 skill(s) to workspace.');
     expect(await fs.exists('/repo/.agents/skills/grill-me/SKILL.md')).toBe(true);
   });
+
+  it('Given skills, conflicts, and a skill set in the TUI, when cancelling delete and move prompts, resolving clean rows, and deleting a set definition only, then guard messages appear and skill files stay intact', async () => {
+    // Arrange
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: {
+          clean: { source: 'acme/kit' },
+          dup: { source: 'other/kit' },
+        },
+      }),
+      '/repo/.agents/skillbase.json': JSON.stringify({
+        schemaVersion: 2,
+        namespaces: {},
+        activeProvenance: {},
+        sets: { starter: ['acme/kit/clean'] },
+      }),
+      '/repo/.agents/skills/clean/SKILL.md': '---\nname: clean\n---\n',
+      '/repo/.agents/skills/dup/SKILL.md': '---\nname: dup\n---\nActive\n',
+      '/repo/.agents/skills-disabled/other/kit/dup/SKILL.md': '---\nname: dup\n---\nDisabled\n',
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+    const instance = render(<App service={service} />);
+    await flushUi();
+
+    // Act 1: Press x on clean namespace row 0 -> reports no duplicate conflicts
+    instance.stdin.write('x');
+    await flushUi();
+    const resolveCleanNsFrame = instance.lastFrame() ?? '';
+
+    // Act 2: Move to clean skill row 1 -> press x (not conflicted), d then Esc (cancel delete), m then Esc (cancel move)
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write('x');
+    await flushUi();
+    const resolveCleanSkillFrame = instance.lastFrame() ?? '';
+
+    instance.stdin.write('d');
+    await flushUi();
+    instance.stdin.write('\u001b');
+    await flushUi();
+    const cancelDeleteFrame = instance.lastFrame() ?? '';
+
+    instance.stdin.write('m');
+    await flushUi();
+    instance.stdin.write('\u001b');
+    await flushUi();
+    const cancelMoveFrame = instance.lastFrame() ?? '';
+
+    // Act 3: Move down to conflicted skill row (other/kit group -> dup active) -> press m -> refuses move on conflict
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write('j');
+    await flushUi();
+    instance.stdin.write('m');
+    await flushUi();
+    const moveConflictedFrame = instance.lastFrame() ?? '';
+
+    // Act 4: Switch to Sets view (2) -> move to `starter` set -> press d then 's' (delete set definition only)
+    instance.stdin.write('2');
+    await flushUi();
+    // Row 0 is `(no set)` or `starter` (sorted alphabetically: `(no set)` < `starter`? Check `(no set)` first)
+    const setsFrame = instance.lastFrame() ?? '';
+    if (setsFrame.includes('› ▸ (no set)') || setsFrame.includes('› ▾ (no set)')) {
+      instance.stdin.write('j');
+      await flushUi();
+    }
+    instance.stdin.write('d');
+    await flushUi();
+    instance.stdin.write('s');
+    await flushUi();
+    const afterSetOnlyDelete = instance.lastFrame() ?? '';
+
+    instance.unmount();
+
+    // Assert
+    expect(resolveCleanNsFrame).toContain('No same-namespace duplicate conflicts');
+    expect(resolveCleanSkillFrame).toContain('Select a conflicted skill');
+    expect(cancelDeleteFrame).toContain('Delete cancelled.');
+    expect(cancelMoveFrame).toContain('Move cancelled.');
+    expect(moveConflictedFrame).toContain('Resolve conflict on "dup" before moving.');
+    expect(afterSetOnlyDelete).toContain('Deleted skill set "starter" (files kept).');
+    expect(await fs.exists('/repo/.agents/skills/clean/SKILL.md')).toBe(true);
+  });
 });

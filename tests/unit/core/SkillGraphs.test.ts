@@ -831,4 +831,62 @@ describe('Skill Graph Store, Validation, Formatters, and Bundled Graph Companion
       expect(graphRes.value.graphsPath).toBe(wsStatus.graphsPath);
     }
   });
+
+  it('SkillMetadataCoordinator_NamespaceAliasResolutionAndMissingNamespace_MatchesStoredGuideAndGraphOrReturnsNotFound', async () => {
+    // Arrange
+    const grillMd = '---\nname: grill-me\n---\n# Grill\n';
+    const hash = computeNamespaceGraphHash([
+      { name: 'grill-me', contentHash: computeSkillContentHash(grillMd, null) },
+    ]);
+    const fs = new InMemoryFileSystem({
+      '/repo/skills-lock.json': JSON.stringify({
+        skills: { 'grill-me': { source: 'mattpocock/skills' } },
+      }),
+      '/repo/.agents/skills/grill-me/SKILL.md': grillMd,
+      '/repo/.agents/skillbase-explanations.json': JSON.stringify({
+        schemaVersion: 2,
+        skills: {},
+        namespaces: {
+          'mattpocock/skills': {
+            authorDisplayName: 'Matt Pocock',
+            aliases: ['mattpocock'],
+            suggestedWorkflow: ['1. /grill-me'],
+            updatedAt: '2027-01-01T00:00:00.000Z',
+          },
+        },
+      }),
+      '/repo/.agents/skillbase-graphs.json': JSON.stringify({
+        schemaVersion: 1,
+        namespaces: {
+          'mattpocock/skills': createSampleGraph(hash),
+        },
+      }),
+    });
+    const service = new SkillBaseService({ fs, homeDir: '/home/dev', cwd: '/repo' });
+
+    // Act
+    const guideByAlias = await service.getNamespaceGuide('mattpocock');
+    const allGuides = await service.getNamespaceGuides();
+    const graphByAlias = await service.getNamespaceGraph('mattpocock');
+    const missingGraph = await service.getNamespaceGraph('does-not-exist');
+
+    // Assert
+    expect(guideByAlias.ok).toBe(true);
+    if (guideByAlias.ok) {
+      expect(guideByAlias.value.guide?.authorDisplayName).toBe('Matt Pocock');
+    }
+    expect(allGuides.ok).toBe(true);
+    if (allGuides.ok) {
+      expect(allGuides.value['mattpocock/skills']?.authorDisplayName).toBe('Matt Pocock');
+    }
+    expect(graphByAlias.ok).toBe(true);
+    if (graphByAlias.ok) {
+      expect(graphByAlias.value.status).toBe('fresh');
+      expect(graphByAlias.value.graph?.authorDisplayName).toBe('Matt Pocock');
+    }
+    expect(missingGraph.ok).toBe(false);
+    if (!missingGraph.ok) {
+      expect(missingGraph.error.code).toBe('NamespaceNotFound');
+    }
+  });
 });
