@@ -42,7 +42,7 @@ Defined in [ADR-0007](../adr/0007-companion-skill-and-explanation-store.md) and 
 - **Ink TUI:** Press `Enter` or `i` to toggle an inline `DetailPane` for the selected skill or **Namespace** group. Stale skills show a `stale` badge.
 - **VS Code Extension:**
   - Clicking a skill opens the aligned **Skill Inspector** `WebviewPanel` with a segmented `[ Explanation | Raw SKILL.md ]` bar themed with VS Code `--vscode-*` variables. It displays `summary`, `When to Use` (or `When the Agent Triggers This` for `model-only` skills), `How It Works`, `Produces`, `Task Group`, `External Writes`, `Platform Limits`, `Differences from Similar Skills`, and syntax-colored copyable `Examples`, or auto-defaults to `Raw SKILL.md` with a copyable `/skillbase-setup <skill>` banner when missing.
-  - Context menus provide **Open Raw SKILL.md** (`skillbase.openRawSkillFile`) on skills and **View Namespace Guide** (`skillbase.viewNamespaceGuide`) on **Namespace** groups, opening the unified `[ Learn | Graph | Skills ]` **Namespace Guide**.
+  - Context menus provide **Open Raw SKILL.md** (`skillbase.openRawSkillFile`) on skills and **View Namespace Guide** (`skillbase.viewNamespaceGuide`) on **Namespace** groups, opening the unified **Learn** **Namespace Guide**.
   - Hover tooltips show `explanation.summary` plus clickable command links and stale/missing notices.
   - Activation installs or updates `skillbase-setup` and cleans up unmodified legacy companion folders when `skillbase.autoInstallCompanionSkill` is `true` (default).
   - `WorkspaceWatcher` watches `**/.agents/skillbase-explanations.json` for live full refreshes while skill enable/disable toggles sync incrementally via `postMessage`.

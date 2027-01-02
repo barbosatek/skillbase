@@ -628,12 +628,12 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       /\bon(?:click|change|input|load|error|keydown|keyup|mouseover|submit)\s*=/i,
     );
     const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
-    expect(scripts).toHaveLength(4);
+    expect(scripts).toHaveLength(2);
     for (const src of scripts) {
       expect(() => new vm.Script(src)).not.toThrow();
     }
 
-    // Build a lightweight DOM harness to execute all 4 webview scripts in one shared context
+    // Build a lightweight DOM harness to execute the 2 unified webview scripts in one shared context
     class FakeClassList {
       private readonly set = new Set<string>();
       constructor(initial = '') {
@@ -712,24 +712,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       set innerHTML(val: string) {
         this._innerHTML = val;
         // Preserve lightweight child lookup for containers updated during init/render
-        if (this.id === 'sg-svg') {
-          this.children.length = 0;
-          const defs = new FakeElement('defs', { id: 'sg-defs' });
-          const vp = new FakeElement('g', {
-            id: 'sg-viewport',
-            transform: 'translate(24, 24) scale(0.85)',
-          });
-          for (const layerId of [
-            'sg-bands-layer',
-            'sg-edges-layer',
-            'sg-pulses-layer',
-            'sg-nodes-layer',
-            'sg-labels-layer',
-          ]) {
-            vp.append(new FakeElement('g', { id: layerId }));
-          }
-          this.append(defs, vp);
-        } else if (this.id === 'learn-root' && val.includes('learn-svg')) {
+        if (this.id === 'learn-root' && val.includes('learn-svg')) {
           this.children.length = 0;
           const focusClass = val.includes('learn-canvas-wrap md-focus-mode')
             ? 'learn-canvas-wrap md-focus-mode'
@@ -741,7 +724,13 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
             id: 'learn-docs-toggle',
             class: 'md-docs-canvas-toggle',
           });
-          const pop = new FakeElement('div', { id: 'helper-popover', class: 'helper-popover' });
+          const pop = new FakeElement('div', {
+            id: 'helper-popover',
+            class: 'helper-popover',
+            ...(val.includes('id="helper-popover" class="helper-popover" hidden')
+              ? { hidden: '' }
+              : {}),
+          });
           const canvasPop = new FakeElement('div', {
             id: 'canvas-popover',
             class: 'md-docs-popover',
@@ -749,6 +738,36 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
           });
           wrap.append(legend, svg, toggle, pop, canvasPop);
           this.append(wrap);
+        } else if (this.id === 'learn-root' && val.includes('ed-scroll')) {
+          this.children.length = 0;
+          const metaMatch = val.match(/<span class="ns-meta">([^<]*)<\/span>/);
+          const meta = new FakeElement('span', { class: 'ns-meta' });
+          meta.textContent = metaMatch?.[1] ?? '';
+          const searchMatch = val.match(/id="learn-hub-search"[^>]*value="([^"]*)"/);
+          const searchEl = new FakeElement('input', { id: 'learn-hub-search' });
+          searchEl.value = searchMatch?.[1] ?? '';
+          this.append(meta, searchEl);
+          const rowRegex =
+            /<div class="(ed-row[^"]*)" data-open-skill-graph="([^"]+)" data-skill-name="([^"]+)" data-scope-id="([^"]+)">[\s\S]*?<button type="button" class="(ed-dot-btn[^"]*)" data-action="([^"]+)"[^>]*>[\s\S]*?<span class="status-dot ([^"]+)"><\/span>/g;
+          let m: RegExpExecArray | null;
+          while ((m = rowRegex.exec(val)) !== null) {
+            const row = new FakeElement('div', {
+              class: m[1]!,
+              'data-open-skill-graph': m[2]!,
+              'data-skill-name': m[3]!,
+              'data-scope-id': m[4]!,
+            });
+            const dotBtn = new FakeElement('button', {
+              class: m[5]!,
+              'data-action': m[6]!,
+              'data-scope-id': m[4]!,
+              'data-skill-name': m[3]!,
+            });
+            const dot = new FakeElement('span', { class: `status-dot ${m[7]!}` });
+            dotBtn.append(dot);
+            row.append(dotBtn);
+            this.append(row);
+          }
         } else if (this.id === 'learn-svg') {
           this.children.length = 0;
           const vp = new FakeElement('g', {
@@ -857,186 +876,106 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     const bodyEl = new FakeElement('body', { class: 'ns-guide-body vscode-dark' });
     docRoot.append(bodyEl);
 
-    const nsMetaEl = new FakeElement('span', { class: 'ns-meta' });
-    nsMetaEl.textContent = '2/2 active';
-    const segLearn = new FakeElement('button', { class: 'seg-btn active', 'data-ns-seg': 'learn' });
-    const segGraph = new FakeElement('button', { class: 'seg-btn', 'data-ns-seg': 'graph' });
-    const segSkills = new FakeElement('button', { class: 'seg-btn', 'data-ns-seg': 'skills' });
-
-    const panelLearn = new FakeElement('section', { id: 'ns-panel-learn', class: 'ns-panel' });
+    const stage = new FakeElement('main', { class: 'ns-stage' });
     const learnRoot = new FakeElement('div', { id: 'learn-root', class: 'learn-wrap' });
-    panelLearn.append(learnRoot);
-
-    const panelGraph = new FakeElement('section', {
-      id: 'ns-panel-graph',
-      class: 'ns-panel hidden',
-    });
-    const sgCanvasWrap = new FakeElement('div', { id: 'sg-canvas-wrap' });
-    const sgSvg = new FakeElement('svg', { id: 'sg-svg' });
-    sgCanvasWrap.append(sgSvg);
-    panelGraph.append(
-      sgCanvasWrap,
-      new FakeElement('div', { id: 'sg-edge-chips' }),
-      new FakeElement('button', { id: 'sg-lens-reflow' }),
-      new FakeElement('button', { id: 'sg-lens-inplace' }),
-      new FakeElement('button', { id: 'sg-depth-1' }),
-      new FakeElement('button', { id: 'sg-depth-full' }),
-      new FakeElement('input', { id: 'sg-search' }),
-      new FakeElement('button', { id: 'sg-btn-mermaid' }),
-      new FakeElement('button', { id: 'sg-back-full' }),
-      new FakeElement('button', { id: 'sg-ins-close' }),
-      new FakeElement('button', { id: 'sg-ins-open' }),
-      new FakeElement('button', { id: 'sg-zoom-in' }),
-      new FakeElement('button', { id: 'sg-zoom-out' }),
-      new FakeElement('button', { id: 'sg-zoom-fit' }),
-      new FakeElement('div', { id: 'sg-focus-banner', class: 'hidden' }),
-      new FakeElement('strong', { id: 'sg-focus-name' }),
-      new FakeElement('span', { id: 'sg-focus-stats' }),
-      new FakeElement('aside', { id: 'sg-inspector', class: 'hidden' }),
-      new FakeElement('h2', { id: 'sg-ins-name' }),
-      new FakeElement('p', { id: 'sg-ins-role' }),
-      new FakeElement('div', { id: 'sg-ins-body' }),
-    );
+    stage.append(learnRoot);
+    bodyEl.append(stage);
 
     const scopeId = `workspace:agent-skills:${path.resolve('/repo')}`;
-    const panelSkills = new FakeElement('section', {
-      id: 'ns-panel-skills',
-      class: 'ns-panel hidden',
-    });
-    const skillsRoot = new FakeElement('div', { id: 'skills-dir-root' });
-    const searchInput = new FakeElement('input', { id: 'sk-search' });
-    searchInput.value = 'keep-my-query';
-    const wfChipGrill = new FakeElement('button', {
-      class: 'workflow-chip',
-      'data-scope-id': scopeId,
-      'data-skill-name': 'grill-me',
-    });
-    const wfDotGrill = new FakeElement('span', { class: 'status-dot dot-enabled' });
-    wfChipGrill.append(wfDotGrill);
 
-    const gridBody = new FakeElement('div', { id: 'skills-grid-body' });
-    const grillCard = new FakeElement('div', {
-      class: 'sk-card',
-      'data-open-skill-card': '1',
-      'data-scope-id': scopeId,
-      'data-skill-name': 'grill-me',
-    });
-    const grillPill = new FakeElement('button', {
-      class: 'sk-status-pill enabled',
-      'data-action': 'toggleSkill',
-      'data-scope-id': scopeId,
-      'data-skill-name': 'grill-me',
-    });
-    grillPill.innerHTML = '<span class="status-dot enabled"></span>Enabled';
-    grillCard.append(grillPill);
+    const runWithInitialState = (initialState: Record<string, unknown>) => {
+      learnRoot.children.length = 0;
+      learnRoot.listeners.clear();
+      docRoot.listeners.clear();
+      const globalListeners = new Map<string, Array<(ev: unknown) => void>>();
+      let persistedState: Record<string, unknown> = { ...initialState };
+      const postedByWebview: unknown[] = [];
 
-    const tddCard = new FakeElement('div', {
-      class: 'sk-card',
-      'data-open-skill-card': '1',
-      'data-scope-id': scopeId,
-      'data-skill-name': 'tdd',
-    });
-    const tddPill = new FakeElement('button', {
-      class: 'sk-status-pill enabled',
-      'data-action': 'toggleSkill',
-      'data-scope-id': scopeId,
-      'data-skill-name': 'tdd',
-    });
-    tddPill.innerHTML = '<span class="status-dot enabled"></span>Enabled';
-    tddCard.append(tddPill);
-    gridBody.append(grillCard, tddCard);
-    skillsRoot.append(searchInput, wfChipGrill, gridBody);
-    panelSkills.append(skillsRoot);
+      const sandbox: Record<string, unknown> = {
+        document: {
+          body: bodyEl,
+          activeElement: null,
+          getElementById: (id: string) => docRoot.querySelector(`#${id}`),
+          querySelector: (sel: string) => docRoot.querySelector(sel),
+          querySelectorAll: (sel: string) => docRoot.querySelectorAll(sel),
+          createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
+          addEventListener: (type: string, fn: (ev: unknown) => void) =>
+            docRoot.addEventListener(type, fn),
+        },
+        acquireVsCodeApi: () => ({
+          postMessage: (msg: unknown) => postedByWebview.push(msg),
+          getState: () => persistedState,
+          setState: (next: Record<string, unknown>) => {
+            persistedState = next;
+          },
+        }),
+        addEventListener: (type: string, fn: (ev: unknown) => void) => {
+          const list = globalListeners.get(type) ?? [];
+          list.push(fn);
+          globalListeners.set(type, list);
+        },
+        dispatchEvent: (ev: { readonly type: string }) => {
+          for (const fn of globalListeners.get(ev.type) ?? []) {
+            fn(ev);
+          }
+          return true;
+        },
+        CustomEvent: class CustomEvent {
+          constructor(
+            public readonly type: string,
+            init?: { readonly detail?: unknown },
+          ) {
+            this.detail = init?.detail;
+          }
+          readonly detail: unknown;
+        },
+        Event: class Event {
+          constructor(public readonly type: string) {}
+        },
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: () => {},
+        setTimeout,
+        clearTimeout,
+        setInterval,
+        clearInterval,
+        performance: { now: () => 0 },
+        console,
+      };
+      sandbox.window = sandbox;
+      sandbox.globalThis = sandbox;
 
-    bodyEl.append(nsMetaEl, segLearn, segGraph, segSkills, panelLearn, panelGraph, panelSkills);
+      const ctx = vm.createContext(sandbox);
+      for (const src of scripts) {
+        new vm.Script(src).runInContext(ctx);
+      }
 
-    const globalListeners = new Map<string, Array<(ev: unknown) => void>>();
-    let persistedState: Record<string, unknown> = {
+      return {
+        dispatchMessage: (data: unknown) => {
+          for (const fn of globalListeners.get('message') ?? []) {
+            fn({ data });
+          }
+        },
+        getPersistedState: () => persistedState,
+      };
+    };
+
+    // Case 1: Journey mode preserves camera transform, focus mode, docs toggle, and open helper popover while updating SVG node statuses
+    const journeyRun = runWithInitialState({
       namespace: 'mattpocock/skills',
-      segment: 'learn',
+      mode: 'journey',
       journeyId: 'main',
       stepIndex: 0,
       maxRevealed: 0,
       activeHelper: 'tdd',
       cameraMode: 'focus',
       showCanvasDocs: false,
-    };
-    const postedByWebview: unknown[] = [];
-
-    const sandbox: Record<string, unknown> = {
-      document: {
-        body: bodyEl,
-        activeElement: null,
-        getElementById: (id: string) => docRoot.querySelector(`#${id}`),
-        querySelector: (sel: string) => docRoot.querySelector(sel),
-        querySelectorAll: (sel: string) => docRoot.querySelectorAll(sel),
-        createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
-        addEventListener: (type: string, fn: (ev: unknown) => void) =>
-          docRoot.addEventListener(type, fn),
-      },
-      acquireVsCodeApi: () => ({
-        postMessage: (msg: unknown) => postedByWebview.push(msg),
-        getState: () => persistedState,
-        setState: (next: Record<string, unknown>) => {
-          persistedState = next;
-        },
-      }),
-      addEventListener: (type: string, fn: (ev: unknown) => void) => {
-        const list = globalListeners.get(type) ?? [];
-        list.push(fn);
-        globalListeners.set(type, list);
-      },
-      dispatchEvent: (ev: { readonly type: string }) => {
-        for (const fn of globalListeners.get(ev.type) ?? []) {
-          fn(ev);
-        }
-        return true;
-      },
-      CustomEvent: class CustomEvent {
-        constructor(
-          public readonly type: string,
-          init?: { readonly detail?: unknown },
-        ) {
-          this.detail = init?.detail;
-        }
-        readonly detail: unknown;
-      },
-      Event: class Event {
-        constructor(public readonly type: string) {}
-      },
-      requestAnimationFrame: () => 1,
-      cancelAnimationFrame: () => {},
-      setTimeout,
-      clearTimeout,
-      setInterval,
-      clearInterval,
-      performance: { now: () => 0 },
-      console,
-    };
-    sandbox.window = sandbox;
-    sandbox.globalThis = sandbox;
-
-    const ctx = vm.createContext(sandbox);
-    for (const src of scripts) {
-      new vm.Script(src).runInContext(ctx);
-    }
-
-    // Preserve custom camera transforms on Graph & Learn and active Skills search query before message arrives
-    searchInput.value = 'keep-my-query';
-    const sgViewport = docRoot.querySelector('#sg-viewport')!;
-    sgViewport.setAttribute('transform', 'translate(123, 456) scale(1.42)');
+    });
     const lwViewport = docRoot.querySelector('#learn-vp')!;
     lwViewport.setAttribute('transform', 'translate(77, 88) scale(1.15)');
     const helperPopoverBefore = docRoot.querySelector('#helper-popover')!;
     expect(helperPopoverBefore.hasAttribute('hidden')).toBe(false);
 
-    // Act 1: Dispatch skillsStatusUpdated message disabling grill-me and marking tdd conflict
-    const dispatchMessage = (data: unknown) => {
-      for (const fn of globalListeners.get('message') ?? []) {
-        fn({ data });
-      }
-    };
-    dispatchMessage({
+    journeyRun.dispatchMessage({
       type: 'skillsStatusUpdated',
       namespace: 'mattpocock/skills',
       enabledCount: 0,
@@ -1047,28 +986,6 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
       ],
     });
 
-    // Assert 1: Header, workflow chip, Skills cards, Graph SVG nodes, and Learn SVG nodes updated in place!
-    expect(nsMetaEl.textContent).toBe('0/2 active');
-    expect(wfDotGrill.className).toBe('status-dot dot-disabled');
-    expect(searchInput.value).toBe('keep-my-query');
-
-    expect(grillCard.classList.contains('is-disabled')).toBe(true);
-    expect(grillPill.className).toBe('sk-status-pill');
-    expect(grillPill.getAttribute('data-action')).toBe('toggleSkill');
-    expect(grillPill.innerHTML).toContain('Disabled');
-
-    expect(tddCard.classList.contains('is-disabled')).toBe(false);
-    expect(tddPill.className).toBe('sk-status-pill conflict');
-    expect(tddPill.getAttribute('data-action')).toBe('openSkillInspector');
-    expect(tddPill.innerHTML).toContain('Conflict');
-
-    const sgNodes = docRoot.querySelector('#sg-nodes-layer')!.children;
-    const sgGrill = sgNodes.find((n) => n.getAttribute('data-sg-node') === 'grill-me')!;
-    const sgTdd = sgNodes.find((n) => n.getAttribute('data-sg-node') === 'tdd')!;
-    expect(sgGrill.getAttribute('data-sg-status')).toBe('disabled');
-    expect(sgTdd.getAttribute('data-sg-status')).toBe('conflict');
-    expect(sgViewport.getAttribute('transform')).toBe('translate(123, 456) scale(1.42)');
-
     const lwNodes = docRoot.querySelector('#lw-nodes')!.children;
     const lwGrill = lwNodes.find((n) => n.getAttribute('data-step-skill') === 'grill-me')!;
     const lwTdd = lwNodes.find((n) => n.getAttribute('data-peek-helper') === 'tdd')!;
@@ -1076,14 +993,66 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     expect(lwTdd.getAttribute('data-lw-skill-status')).toBe('conflict');
     expect(lwViewport.getAttribute('transform')).toBe('translate(77, 88) scale(1.15)');
     expect(helperPopoverBefore.hasAttribute('hidden')).toBe(false);
-    expect(persistedState.cameraMode).toBe('focus');
-    expect(persistedState.showCanvasDocs).toBe(false);
+    expect(journeyRun.getPersistedState().cameraMode).toBe('focus');
+    expect(journeyRun.getPersistedState().showCanvasDocs).toBe(false);
     expect(docRoot.querySelector('#learn-canvas-wrap')!.classList.contains('md-focus-mode')).toBe(
       true,
     );
 
-    // Act 2: Resolve conflict back to enabled, and verify foreign namespace message is ignored
-    dispatchMessage({
+    // Foreign namespace update is ignored
+    journeyRun.dispatchMessage({
+      type: 'skillsStatusUpdated',
+      namespace: 'other/namespace',
+      enabledCount: 99,
+      totalCount: 99,
+      skills: [{ scopeId, name: 'grill-me', status: 'enabled', sets: [] }],
+    });
+    expect(lwGrill.getAttribute('data-lw-skill-status')).toBe('disabled');
+
+    // Case 2: Hub mode updates active count & row status dots in place without losing search query, and conflict routes to openSkillInspector
+    const hubRun = runWithInitialState({
+      namespace: 'mattpocock/skills',
+      mode: 'hub',
+      search: '',
+      invFilter: 'all',
+    });
+    const hubSearch = docRoot.querySelector('#learn-hub-search')!;
+    hubSearch.value = 'keep-my-query';
+    const nsMetaEl = docRoot.querySelector('.ns-meta')!;
+    expect(nsMetaEl.textContent).toBe('2/2 active');
+
+    hubRun.dispatchMessage({
+      type: 'skillsStatusUpdated',
+      namespace: 'mattpocock/skills',
+      enabledCount: 0,
+      totalCount: 2,
+      skills: [
+        { scopeId, name: 'grill-me', status: 'disabled', sets: [] },
+        { scopeId, name: 'tdd', status: 'conflict', sets: [] },
+      ],
+    });
+
+    const grillRow = docRoot
+      .querySelectorAll('.ed-row[data-skill-name]')
+      .find((r) => r.getAttribute('data-skill-name') === 'grill-me')!;
+    const tddRow = docRoot
+      .querySelectorAll('.ed-row[data-skill-name]')
+      .find((r) => r.getAttribute('data-skill-name') === 'tdd')!;
+    const grillDotBtn = grillRow.querySelector('.ed-dot-btn')!;
+    const tddDotBtn = tddRow.querySelector('.ed-dot-btn')!;
+
+    expect(nsMetaEl.textContent).toBe('0/2 active');
+    expect(hubSearch.value).toBe('keep-my-query');
+    expect(grillRow.classList.contains('is-disabled')).toBe(true);
+    expect(grillDotBtn.getAttribute('data-action')).toBe('toggleSkill');
+    expect(grillDotBtn.querySelector('.status-dot')!.className).toBe('status-dot disabled');
+    expect(tddRow.classList.contains('is-disabled')).toBe(false);
+    expect(tddDotBtn.classList.contains('is-conflict')).toBe(true);
+    expect(tddDotBtn.getAttribute('data-action')).toBe('openSkillInspector');
+    expect(tddDotBtn.querySelector('.status-dot')!.className).toBe('status-dot conflict');
+
+    // Resolve tdd back to enabled -> dot returns to toggleSkill and subsequent search renders from updated in-memory data.skills
+    hubRun.dispatchMessage({
       type: 'skillsStatusUpdated',
       namespace: 'mattpocock/skills',
       enabledCount: 1,
@@ -1093,28 +1062,42 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
         { scopeId, name: 'tdd', status: 'enabled', sets: [] },
       ],
     });
-    dispatchMessage({
-      type: 'skillsStatusUpdated',
-      namespace: 'other/namespace',
-      enabledCount: 99,
-      totalCount: 99,
-      skills: [{ scopeId, name: 'grill-me', status: 'enabled', sets: [] }],
-    });
-
-    // Assert 2
     expect(nsMetaEl.textContent).toBe('1/2 active');
-    expect(tddPill.className).toBe('sk-status-pill enabled');
-    expect(tddPill.getAttribute('data-action')).toBe('toggleSkill');
-    expect(tddPill.innerHTML).toContain('Enabled');
-    expect(sgTdd.getAttribute('data-sg-status')).toBe('enabled');
-    expect(lwTdd.getAttribute('data-lw-skill-status')).toBe('enabled');
+    expect(tddDotBtn.getAttribute('data-action')).toBe('toggleSkill');
+    expect(tddDotBtn.querySelector('.status-dot')!.className).toBe('status-dot enabled');
 
-    // Assert 3: Subsequent Skills directory search re-renders from updated in-memory data.skills
-    for (const fn of skillsRoot.listeners.get('input') ?? []) {
-      fn({ target: { id: 'sk-search', value: 'grill-me' } });
+    for (const fn of learnRoot.listeners.get('input') ?? []) {
+      fn({ target: { id: 'learn-hub-search', value: 'grill-me' } });
     }
-    expect(gridBody.innerHTML).toContain('sk-card is-disabled');
-    expect(gridBody.innerHTML).toContain('Disabled');
+    expect(learnRoot.innerHTML).toContain('ed-row is-disabled');
+    expect(learnRoot.innerHTML).toContain('status-dot disabled');
+
+    // Case 3: Single-Skill Focus mode updates centered focused node and helper card statuses in place without resetting camera
+    const skillRun = runWithInitialState({
+      namespace: 'mattpocock/skills',
+      mode: 'skill',
+      focusSkillId: 'grill-me',
+    });
+    const skillVp = docRoot.querySelector('#learn-vp')!;
+    skillVp.setAttribute('transform', 'translate(42, 64) scale(1.05)');
+    skillRun.dispatchMessage({
+      type: 'skillsStatusUpdated',
+      namespace: 'mattpocock/skills',
+      enabledCount: 1,
+      totalCount: 2,
+      skills: [
+        { scopeId, name: 'grill-me', status: 'disabled', sets: [] },
+        { scopeId, name: 'tdd', status: 'enabled', sets: [] },
+      ],
+    });
+    const skillNodes = docRoot.querySelector('#lw-nodes')!.children;
+    const focusedGrill = skillNodes.find(
+      (n) => n.getAttribute('data-peek-focused') === 'grill-me',
+    )!;
+    const helperTdd = skillNodes.find((n) => n.getAttribute('data-peek-helper') === 'tdd')!;
+    expect(focusedGrill.getAttribute('data-lw-skill-status')).toBe('disabled');
+    expect(helperTdd.getAttribute('data-lw-skill-status')).toBe('enabled');
+    expect(skillVp.getAttribute('transform')).toBe('translate(42, 64) scale(1.05)');
   });
 
   it('openNamespaceGuidePanel_DisposedOrPanelClosedWhileAwaitingAsyncReadsOrPostMessage_DoesNotOpenUpdateOrReveal', async () => {
@@ -1302,7 +1285,7 @@ describe('Namespace Guide Live Incremental Status Sync', () => {
     // Assert: 100vh static outer shell & flex coach scrolling rules
     expect(html).toContain('html:has(body.ns-guide-body)');
     expect(html).toContain('height: 100vh;');
-    expect(html).toContain('#ns-panel-skills:not(.hidden)');
+    expect(html).toContain('.ed-scroll');
     expect(html).toContain('.coach-body > *');
     expect(html).toContain('flex-shrink: 0;');
 

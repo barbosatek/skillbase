@@ -46,33 +46,27 @@ Manage skills directly inside the VS Code Activity Bar using 100% native sidebar
 
 ---
 
-### 2. Unified `[ Learn | Graph | Skills ]` Namespace Guide
+### 2. Unified Learn Namespace Guide
 
-Open any **Namespace Guide** in VS Code to explore an author's skills through one flat toolbar (`Author · active/total` | `[ Learn | Graph | Skills ]` | `Enable All · Disable All`). Live sidebar toggles sync via incremental `postMessage` updates without resetting your active step or camera zoom.
+Open any **Namespace Guide** in VS Code to explore an author's skills through one tabless **Learn** experience—combining a boxless editorial Hub, guided step-by-step **Learning Journeys**, and an interactive **Single-Skill Focus Graph** with continuous vertex flow animation. Live sidebar toggles sync via incremental `postMessage` updates without resetting your active step, search query, or camera zoom.
 
-#### Learn — Task Picker & Guided Progressive Constellation
+#### Editorial Hub — Guided Workflows & Swiss Skills Directory
 
-Default view whenever Learning Journeys exist. Start on the **Task Picker** to choose a realistic workflow prompt, then step through the boxless editorial Coach and locked `100vh` 2-tier S-curve SVG constellation (shown in the hero screenshot above):
+Every **Namespace Guide** opens on a clean boxless Hub (`Author`, `active/total` status, inline `Enable All` / `Disable All`, flush search, and `All | You invoke | Internal` text tabs):
 
-- Clickable mini `.md` doc nodes beneath steps (or above steps that invoke runtime helpers), with live workspace presence tooltips and 1-click file opening.
-- Static four-corner HUD: contextual legend (top-left), **`[ ◎ Focus | ⊡ Fit ]`** + **`[ − | + ]`** camera controls (top-right), anchored **`[ ← Prev | Next → ]`** (`Replay ↺` on the final step) stepper (bottom-center), and **`Docs On / Off`** canvas toggle (bottom-right).
-- Unified dismissible peek popovers for active steps, runtime helpers, and `N docs` overflow docs (with missing files dimmed and disabled), plus tree-branch `Alternative Paths` (hiding the currently active detour) and always-open `How It Works` / `When to Use` in the Coach.
+- **Guided Workflows:** Symmetrical 2-column workflow strip with left accent rails (`Start N-step guide →`) and fallback `routerSkill` hint when stored **Learning Journeys** exist.
+- **Skills Directory:** Swiss 2-column layout grouped by Task Group. Click a skill's status dot to toggle it in place (or open the **Skill Inspector** conflict resolver on a `Conflict` dot), or click any skill row to launch its **Single-Skill Focus Graph**.
 
 ![SkillBase Learn Task Picker](docs/assets/learn-task-picker.png)
 
-#### Graph — Full Mental-Model Map & Focus Reflow
+#### Guided Workflows & Single-Skill Focus Graph
 
-View every skill grouped into 5 semantic bands with 5 evidence-backed typed edge relations (`flows-into`, `invokes`, `detour`, `requires`, `alternative-to`). Select any skill to fade unrelated nodes and glide connected skills into a zero-overlap **Focus Reflow** constellation (`Called By / Upstream`, `Detours & Alternatives`, `Next Steps`, `Calls Under the Hood`) beside the Pivot Inspector drawer.
+Both **Learning Journeys** and **Single-Skill Focus Graphs** share the locked `100vh` split Narrative Coach and animated SVG constellation canvas:
 
-![SkillBase Mental-Model Skill Graph Full Map](docs/assets/skill-graph-overview.png)
+- **Guided Workflows:** Progressive 2-tier S-curve SVG constellation with continuous vertex flow pulses (`<animateMotion>`), clickable mini `.md` doc nodes beneath steps (or above steps invoking runtime helpers), static four-corner HUD (contextual legend, **`[ ◎ Focus | ⊡ Fit ]`** + **`[ − | + ]`** camera controls, anchored **`[ ← Prev | Next → ]`** / **`Replay ↺`** stepper, and **`Docs On / Off`** toggle), dismissible Active Step, Runtime Helper, and `N docs` peek popovers (including a `Skill graph →` jump), tree-branch `Alternative Paths`, and always-open `How It Works` / `When to Use`.
+- **Single-Skill Focus Graph:** Click any skill in the Hub (or `Skill graph →` from a popover) to center that skill on the canvas surrounded by upstream (`BEFORE THIS`), downstream (`NEXT STEP`), runtime helpers below, detours/alternatives above, clickable `.md` doc chips, and continuous vertex flow pulses. Click any connected neighbor card to pivot the focus graph with a clickable Coach breadcrumb trail, or click `Inspect ↗` to open its **Skill Inspector**.
 
 ![SkillBase Skill Graph Focus Reflow Mode](docs/assets/skill-graph-focus-reflow.png)
-
-#### Skills — Scannable Grouped Directory
-
-Filter skills with instant search, `[ All | You invoke | Internal ]` chips, Task Group pills, and an `Open Learn walkthrough →` link when Learning Journeys exist (falling back to a collapsible `Suggested Workflow` disclosure when no journeys are stored). Click any card's `Enabled` or `Disabled` pill to toggle in place, or click a `Conflict` pill to open the **Skill Inspector** conflict resolver.
-
-![SkillBase Grouped Skills Directory](docs/assets/skills-directory.png)
 
 ---
 
@@ -145,7 +139,7 @@ SkillBase stays **100% local and deterministic** with no LLM SDKs, API keys, or 
 
 1. **Install once:** Automatic on VS Code activation, or run `skillbase setup-skill` in the CLI.
 2. **Generate in your harness:** Run `/skillbase-setup` (or pass `<namespace>`, `<skill>`, `explanations only`, `graphs only`, or `--force`). Phase 1 caches per skill by SHA-256 `contentHash`, Phase 2 caches per namespace by `sourceHash`, and both stores validate via `skillbase explain --validate` and `skillbase graph --validate`.
-3. **Explore live:** VS Code watches both sidecar files, resolves live workspace `.md` presence on disk, and refreshes the **Skill Inspector** and unified `[ Learn | Graph | Skills ]` **Namespace Guide** immediately.
+3. **Explore live:** VS Code watches both sidecar files, resolves live workspace `.md` presence on disk, and refreshes the **Skill Inspector** and unified **Learn** **Namespace Guide** immediately.
 
 ## CLI Reference (`skillbase` / `skb`)
 
@@ -207,12 +201,12 @@ SkillBase parses `user-invocable` (default `true`), `disable-model-invocation` (
 
 SkillBase co-locates each **Scope**'s skills, **Disabled Directory**, lockfile, **Manifest**, **Explanation Store**, and **Skill Graph Store** in the same container directory. Global skills stay in `~/.agents/`, repository skills stay inside each repository's `.agents/` folder, and parent folders that only group multiple repositories need no `.agents/` directory of their own.
 
-| Scope | Container Path | Typical Contents | Recommended Git Posture |
-| --- | --- | --- | --- |
-| **Global** | `~/.agents/` | Cross-repo skills and namespaces (`mattpocock/skills`, `addyosmani/agent-skills`, `cursor/plugins`, `skillbase-setup`) | Machine-local (not tracked in a repo) |
-| **Workspace / Repo** | `<repo>/.agents/` | Repository-specific skills (for example, `setup-repo` or team workflows) | Track `skills/`, `skills-lock.json`, `skillbase.json`, and `skillbase-explanations.json`; ignore `skills-disabled/` |
-| **Nested** | `<parent>/<child>/.agents/` | Same as Workspace / Repo for monorepo packages or child repositories under a multi-repo parent folder | Same as Workspace / Repo per child directory |
-| **Custom** | `<parent>/<custom-dir>/` | Non-standard skill directory registered via `skillbase scope add`; sidecar files sit in `<parent>/` beside `<custom-dir>-disabled/` | Managed by the directory owner |
+| Scope                | Container Path              | Typical Contents                                                                                                                    | Recommended Git Posture                                                                                             |
+| -------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Global**           | `~/.agents/`                | Cross-repo skills and namespaces (`mattpocock/skills`, `addyosmani/agent-skills`, `cursor/plugins`, `skillbase-setup`)              | Machine-local (not tracked in a repo)                                                                               |
+| **Workspace / Repo** | `<repo>/.agents/`           | Repository-specific skills (for example, `setup-repo` or team workflows)                                                            | Track `skills/`, `skills-lock.json`, `skillbase.json`, and `skillbase-explanations.json`; ignore `skills-disabled/` |
+| **Nested**           | `<parent>/<child>/.agents/` | Same as Workspace / Repo for monorepo packages or child repositories under a multi-repo parent folder                               | Same as Workspace / Repo per child directory                                                                        |
+| **Custom**           | `<parent>/<custom-dir>/`    | Non-standard skill directory registered via `skillbase scope add`; sidecar files sit in `<parent>/` beside `<custom-dir>-disabled/` | Managed by the directory owner                                                                                      |
 
 ```text
 ~/.agents/                              # Global Scope
@@ -254,7 +248,7 @@ packages/
 │             skillbase-graphs.json), bundled skillbase-setup companion skill, toggle & delete engines
 ├── cli/      Hybrid CLI (`skillbase` / `skb`) with interactive Ink (React) TUI and JSON subcommands
 └── vscode/   Native Activity Bar Skills & Skill Sets views, FileDecorationProvider, drag-and-drop,
-              aligned Skill Inspector, unified [ Learn | Graph | Skills ] Namespace Guide, live watcher
+              aligned Skill Inspector, unified Learn Namespace Guide, live watcher
 ```
 
 All sidecar stores are deterministic, key-sorted JSON files co-located with each scope's skills directory (see [Scope & Directory Layout](#scope--directory-layout)) so teams can commit or `.gitignore` each file independently.
@@ -279,7 +273,7 @@ pnpm test:e2e      # Isolated E2E tests against compiled CLI binary and VS Code 
 - [CODING_STANDARDS.md](CODING_STANDARDS.md) — Implementation conventions and pre-PR checklist.
 - [TESTING_STANDARDS.md](TESTING_STANDARDS.md) — Test levels, coverage gates, and regression-test rules.
 - [docs/adr/](docs/adr/) — Accepted Architecture Decision Records (`ADR-0001` through [`ADR-0010`](docs/adr/0010-workspace-doc-references-and-editorial-learn-ux.md)).
-- [docs/specs/](docs/specs/) — Feature specifications ([SkillBase v1](docs/specs/skillbase-v1.md), [Invocation Filter](docs/specs/invocation-filter.md), [Skill Deletion](docs/specs/skill-deletion.md), [Skill Explanations](docs/specs/skill-explanations.md), [Skill Graphs](docs/specs/skill-graph.md), [VS Code Enhanced Native Workbench](docs/specs/vscode-enhanced-native-workbench.md), [Unified `skillbase-setup` & `[ Learn | Graph | Skills ]`](docs/specs/unified-setup-and-learn-view.md), [Workspace Doc References & Editorial Learn UX](docs/specs/workspace-doc-references-and-editorial-learn-ux.md)).
+- [docs/specs/](docs/specs/) — Feature specifications ([SkillBase v1](docs/specs/skillbase-v1.md), [Invocation Filter](docs/specs/invocation-filter.md), [Skill Deletion](docs/specs/skill-deletion.md), [Skill Explanations](docs/specs/skill-explanations.md), [Skill Graphs](docs/specs/skill-graph.md), [VS Code Enhanced Native Workbench](docs/specs/vscode-enhanced-native-workbench.md), [Unified `skillbase-setup` & Learn View](docs/specs/unified-setup-and-learn-view.md), [Workspace Doc References & Editorial Learn UX](docs/specs/workspace-doc-references-and-editorial-learn-ux.md)).
 - [docs/ux-mocks/index.html](docs/ux-mocks/index.html) — Standalone 1:1 VS Code extension baseline mock powered directly by the real webview renderers and workspace data (regenerate with `node scripts/generate-ux-baseline.mjs`).
 - [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) — Issue tracker, labels, branch, and PR conventions.
 

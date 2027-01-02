@@ -5,6 +5,7 @@
 Developers learning an unfamiliar **Namespace** need to see which user-visible workspace Markdown files each **Skill** reads as inputs and writes as outputs—and why—before running it. Today, `produces` and `externalWrites` in the **Explanation Store** mix arbitrary prose and external tools, miss read dependencies completely, and repeat information across surfaces.
 
 At the same time, the VS Code **Learn** and **Skill Inspector** views carry unnecessary visual and behavioral friction:
+
 - The **Learn** Coach pane duplicates **Runtime Helpers**, **Markdown Docs**, and details already visible on the canvas or 1 click away, while its `← Prev` / `Next →` buttons shift vertically as step lengths change and its `Play` timer advances faster than developers read.
 - Clicking the active step card on the **Learn** canvas jumps directly into a new **Skill Inspector** tab without warning, while clicking outside an open **Runtime Helper** popover fails to dismiss it.
 - On multi-step journeys, `Fit` zooms out to frame every revealed step, shrinking the active step and hiding overflow `.md` docs behind `+N` with no way to focus the active step or inspect hidden docs.
@@ -21,6 +22,7 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 ## User Stories
 
 ### Workspace Doc References & Companion Skill
+
 1. As a developer running `/skillbase-setup`, I want Phase 1 to extract `docsRead` and `docsWritten` as structured `{ path, purpose }` entries for user-visible workspace `.md` files only (excluding OS temp files, non-Markdown files, and internal `SKILL.md` plumbing), so that my **Explanation Store** captures clear Markdown dependencies and outputs.
 2. As a developer running `/skillbase-setup` a second time, I want Phase 1 to skip every skill whose `contentHash` is `fresh` and Phase 2 to skip every namespace whose `sourceHash` is `fresh`, so that unchanged skills and namespaces spend zero tokens.
 3. As a developer editing a single skill in a namespace, I want `/skillbase-setup` Phase 1 to re-extract only that stale skill and Phase 2 to rebuild that stale namespace's **Skill Graph** at the namespace level, so that cross-skill relationships remain accurate without re-extracting unchanged skill explanations.
@@ -31,11 +33,13 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 8. As a developer with no workspace folder open in VS Code, I want every **Workspace Doc Reference** to display calmly as `not in repo` (non-clickable), so that global browsing never throws errors.
 
 ### Pre-Release Cleanup
+
 9. As a maintainer, I want `LEGACY_COMPANION_SKILL_NAMES` (`skillbase-explain`, `skillbase-graph`) cleanup logic and `removedLegacySkills` reporting removed from core, CLI, and VS Code, so that the codebase carries zero dead migration code pre-release.
 10. As a maintainer validating `skillbase-graphs.json`, I want `category`, `userPrompt`, `tagline`, and `steps[].prompt` to be strictly required on every **Learning Journey**, so that incomplete journeys fail validation immediately.
 11. As a maintainer regenerating workspace metadata after the schema change, I want workspace `.agents/skillbase-explanations.json` and `.agents/skillbase-graphs.json` refreshed and validated (`[valid]`), and the throwaway prototype removed with the 1:1 baseline mock regenerated from the shipped extension.
 
 ### Learn Canvas — Markdown Doc Nodes, Focus/Fit Camera, & Static HUD
+
 12. As a learner stepping through a **Learning Journey**, I want compact clickable Markdown doc nodes drawn directly underneath each step card (showing a folded-page icon, direction glyph `↓` / `✎` / `⇄`, and filename), so that I can watch documents flow from step to step.
 13. As a learner on an active step that invokes **Runtime Helpers** below it, I want that active step's Markdown doc nodes to float cleanly above the step card, so that doc stems never cross amber helper curves.
 14. As a learner in **`Fit`** mode on a step that touches more than 2 Markdown files, I want the canvas to display at most 2 doc pills plus a clickable **`N docs`** pill showing total doc count, so that neighboring step cards never overlap horizontally.
@@ -54,6 +58,7 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 27. As a learner switching tabs or reopening a **Namespace Guide**, I want `cameraMode` (`'fit' | 'focus'`) and `showCanvasDocs` (`boolean`) persisted in `vscode.setState()`, so that my canvas preferences survive tab switches.
 
 ### Consistent Peek Popovers & Boxless Editorial Learn Coach
+
 28. As a learner clicking the **active step card** on the **Learn** canvas, I want a frosted-glass **Active Step** peek popover (summary, clickable Markdown docs, and an explicit **`Open in Skill Inspector ↗`** button) instead of an unexpected tab jump, while clicking any non-active step card still jumps straight to that step.
 29. As a learner with an **Active Step**, **Runtime Helper**, or **`+N` Docs** popover open, I want clicking anywhere outside the popover on the canvas or pressing `Esc` to close it cleanly—and opening one popover to close any other open popover.
 30. As a learner reading the **Learn** Coach pane, I want a boxless editorial layout containing `← All workflows` at the top, `/skill` paired with a compact **`Inspect ↗`** button on the same row, a borderless **Example Prompt** with a left accent bar, **Why this step runs now**, a boxless tree-branch **Alternative Paths** list (`DETOUR` / `ALT` connectors replacing purple pill buttons), and always-open **How It Works** and **When to Use** sections beneath a hairline divider (with `Produces`, `Calls Internally`, `External Writes`, and the collapsible accordion box removed).
@@ -61,6 +66,7 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 32. As a learner reading prose containing inline code backticks (for example, `` `GLOSSARY.md` `` or `` `grilling` ``) in **Learn Coach** or **Skill Inspector**, I want backtick spans rendered as clean inline `<code>` pills instead of literal backtick characters.
 
 ### Boxless Editorial Skill Inspector
+
 33. As a developer opening a **Skill Inspector**, I want a boxless editorial layout using hairline dividers instead of heavy bordered cards, with a labeled key–value metadata strip (`Namespace`, `Scope`, `State`, `Trigger`, `Group`, `Sets`) replacing unlabeled tag pills.
 34. As a developer reading the **Skill Inspector**, I want a clean **`Markdown Docs`** section (omitted when empty) with uniform muted uppercase **`↓ Reads`** and **`✎ Writes`** subheadings and a 2-column list pairing each clickable `.md` pill (with live green dot or dashed `not in repo` state and glob match count) with its 1-line `purpose` description—and no redundant `Produces` or `External Writes` boxes.
 35. As a developer using both Dark, Light, and High Contrast VS Code themes, I want every new Learn canvas control, tree-branch row, inline code pill, metadata strip, and Markdown Docs row to maintain sharp WCAG contrast across all themes.
@@ -68,6 +74,7 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 ## Implementation Decisions
 
 ### 1. Schema & Core Domain (`packages/core`, governed by ADR-0010)
+
 - **Workspace Doc Reference shape (from prototype):**
   ```ts
   export interface WorkspaceDocReference {
@@ -87,6 +94,7 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 - **CLI & Ink TUI alignment:** Update `ExplanationFormatter`, `runCli`, and Ink TUI `DetailPane` to render `Reads` / `Writes` (`path — purpose`) and remove `Produces` / `External Writes` and `removedLegacySkills` output.
 
 ### 2. VS Code Extension & Webviews (`packages/vscode`)
+
 - **Extension Host (`SkillBaseExtension`):**
   - Compute `workspaceDocPresence` for the skills rendered in **Namespace Guide** and **Skill Inspector** on panel open, skill toggle, and refresh (reusing the existing watcher and refresh lifecycle; no recursive `**/*.md` watcher).
   - Handle `openWorkspaceDoc` webview messages: if `matches.length === 1`, open that workspace file directly via the VS Code host (`openFile`); if `matches.length > 1`, present a VS Code QuickPick of sorted relative paths and open the selected file; if `matches.length === 0`, show a calm informational message (`"<pattern> is not in this workspace yet."`).
@@ -127,7 +135,7 @@ At the same time, the VS Code **Learn** and **Skill Inspector** views carry unne
 
 - Tracking non-Markdown workspace files (such as `package.json`, `build-levels.json`, or shell scripts) or OS temp files.
 - Adding a recursive `**/*.md` filesystem watcher for live doc presence updates.
-- Adding Markdown doc nodes or doc filters to the full **Graph** tab or **Skills** directory tab (scoped strictly to **Learn** and **Skill Inspector**).
+- Adding a full multi-band namespace map tab (the **Namespace Guide** is now a single tabless **Learn** experience uniting the Editorial Hub, Guided Workflows, and **Single-Skill Focus Graphs**).
 - Backwards-compatibility shims for pre-existing `produces`/`externalWrites`, `v1.0` optional journey fields, or legacy `skillbase-explain`/`skillbase-graph` companion skills.
 
 ## Further Notes

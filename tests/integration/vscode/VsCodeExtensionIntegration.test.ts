@@ -683,20 +683,18 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
 
     ext.dispose();
 
-    // Assert
-    expect(learnHtml).toContain(
-      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"',
-    );
+    // Assert: unified Learn hub renders workflows when present, Skills Directory for graph-only, and setup banner for missing graph without segmented tabs
+    expect(learnHtml).not.toContain('data-ns-seg=');
     expect(learnHtml).toContain('Idea → Ship');
     expect(learnHtml).toContain('Ship a well-tested feature from an idea.');
+    expect(learnHtml).toContain('Skills Directory');
 
-    expect(graphHtml).toContain(
-      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="graph"',
-    );
+    expect(graphHtml).not.toContain('data-ns-seg=');
+    expect(graphHtml).toContain('Skills Directory');
+    expect(graphHtml).toContain('data-open-skill-graph="map-skill"');
 
-    expect(skillsHtml).toContain(
-      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"',
-    );
+    expect(skillsHtml).not.toContain('data-ns-seg=');
+    expect(skillsHtml).toContain('Skills Directory');
     expect(skillsHtml).toContain('/skillbase-setup acme/no-graph');
   });
 
@@ -828,7 +826,7 @@ describe('VS Code extension integration (real filesystem + live watcher)', () =>
       `data-action="toggleSkill" data-scope-id="${grillSkill.scopeId}" data-skill-name="grill-me"`,
     );
     expect(nsHtml).toContain(
-      `class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="${dupSkill.scopeId}" data-skill-name="dup"`,
+      `class="ed-dot-btn is-conflict" data-action="openSkillInspector" data-scope-id="${dupSkill.scopeId}" data-skill-name="dup"`,
     );
     expect(grillDisabledOnDisk).toBe(true);
     expect(grillActiveOnDisk).toBe(false);

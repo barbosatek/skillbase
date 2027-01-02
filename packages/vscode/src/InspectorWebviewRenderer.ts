@@ -13,18 +13,7 @@ import {
   LEARN_FLOW_STYLES,
   renderLearnFlowScript,
   renderLearnFlowSection,
-  resolveDefaultNamespaceSegment,
 } from './LearnFlowWebviewRenderer.js';
-import {
-  renderSkillGraphScript,
-  renderSkillGraphSection,
-  SKILL_GRAPH_STYLES,
-} from './SkillGraphWebviewRenderer.js';
-import {
-  renderSkillsDirectoryScript,
-  renderSkillsDirectorySection,
-  SKILLS_DIRECTORY_STYLES,
-} from './SkillsDirectoryWebviewRenderer.js';
 import {
   escapeHtml,
   formatArrows,
@@ -50,41 +39,6 @@ export interface NamespaceGuideRenderContext {
   readonly invocationFilter: InvocationFilter;
   readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
   readonly nonce: string;
-}
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Replaces slash-prefixed skill references (for example, `/grill-me`) in workflow
- * steps using a single-pass alternation regex so HTML attributes are never re-matched.
- */
-export function linkifyWorkflowStep(
-  step: string,
-  skillsByName: ReadonlyMap<string, Skill>,
-): string {
-  const escaped = escapeHtml(step);
-  if (skillsByName.size === 0) {
-    return escaped;
-  }
-
-  const names = [...skillsByName.keys()].sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(`/(${names.map(escapeRegex).join('|')})(?![a-zA-Z0-9_-])`, 'g');
-
-  return escaped.replace(pattern, (match, name: string) => {
-    const skill = skillsByName.get(name);
-    if (skill === undefined) {
-      return match;
-    }
-    const dotClass =
-      skill.status === 'enabled'
-        ? 'dot-enabled'
-        : skill.status === 'conflict'
-          ? 'dot-conflict'
-          : 'dot-disabled';
-    return `<button class="workflow-chip" data-action="openSkillInspector" data-scope-id="${escapeHtml(skill.scopeId)}" data-skill-name="${escapeHtml(skill.name)}" title="Inspect ${escapeHtml(skill.name)} (${escapeHtml(skill.status)})"><span class="status-dot ${dotClass}"></span>/${escapeHtml(name)}</button>`;
-  });
 }
 
 function formatExamplePromptHtml(example: string): string {
@@ -359,6 +313,16 @@ body.ins-body {
 .ins-state-dot.enabled { background: var(--sk-ok, var(--vscode-testing-iconPassed, #4ec9b0)); }
 .ins-state-dot.disabled { background: var(--lw-ink-muted, var(--vscode-descriptionForeground, #8b949e)); }
 .ins-state-dot.conflict { background: var(--sk-err, var(--vscode-errorForeground, #f14c4c)); }
+.seg-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--lw-control-track);
+  border: 1px solid var(--lw-border);
+  flex-shrink: 0;
+}
 .seg-control .tab-btn {
   padding: 4px 12px;
   border-radius: 6px;
@@ -700,7 +664,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${escapeHtml(nonce)}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(skill.name)}</title>
-  <style>${SHARED_STYLES}${LEARN_FLOW_STYLES}${SKILLS_DIRECTORY_STYLES}${SKILL_INSPECTOR_STYLES}</style>
+  <style>${SHARED_STYLES}${LEARN_FLOW_STYLES}${SKILL_INSPECTOR_STYLES}</style>
 </head>
 <body class="ins-body">
   <div class="ins-shell">
@@ -839,14 +803,7 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
 }
 
 export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): string {
-  const {
-    guideResult,
-    graphResult,
-    allSkills,
-    invocationFilter,
-    workspaceDocPresence = {},
-    nonce,
-  } = ctx;
+  const { guideResult, graphResult, invocationFilter, workspaceDocPresence = {}, nonce } = ctx;
   const { namespace, guide, skills } = guideResult;
   const heading = guide?.authorDisplayName ?? graphResult?.graph?.authorDisplayName ?? namespace;
   const effectiveGraphResult: NamespaceGraphResult = graphResult ?? {
@@ -857,8 +814,6 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
     graph: null,
     skills,
   };
-  const defaultSegment = resolveDefaultNamespaceSegment(effectiveGraphResult);
-  const enabledCount = skills.filter((s) => s.physicalState === 'active').length;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -867,52 +822,20 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${escapeHtml(nonce)}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(heading)}</title>
-  <style>${SHARED_STYLES}${LEARN_FLOW_STYLES}${SKILL_GRAPH_STYLES}${SKILLS_DIRECTORY_STYLES}</style>
+  <style>${SHARED_STYLES}${LEARN_FLOW_STYLES}</style>
 </head>
 <body class="ns-guide-body">
-  <header class="ns-header">
-    <div class="ns-title-group">
-      <span class="ns-title" title="${escapeHtml(heading)}">${escapeHtml(heading)}</span>
-      <span class="ns-meta">${enabledCount}/${skills.length} active</span>
-      ${invocationFilter !== 'all' ? `<span class="pill pill-warn">Filter: ${escapeHtml(invocationFilter)}</span>` : ''}
-    </div>
-
-    <nav class="seg-control" role="tablist" aria-label="Namespace View">
-      <button class="seg-btn ${defaultSegment === 'learn' ? 'active' : ''}" role="tab" aria-selected="${defaultSegment === 'learn' ? 'true' : 'false'}" data-ns-seg="learn">Learn</button>
-      <button class="seg-btn ${defaultSegment === 'graph' ? 'active' : ''}" role="tab" aria-selected="${defaultSegment === 'graph' ? 'true' : 'false'}" data-ns-seg="graph">Graph</button>
-      <button class="seg-btn ${defaultSegment === 'skills' ? 'active' : ''}" role="tab" aria-selected="${defaultSegment === 'skills' ? 'true' : 'false'}" data-ns-seg="skills">Skills</button>
-    </nav>
-
-    <div class="ns-actions">
-      <button class="btn primary" data-action="enableNamespace" data-namespace="${escapeHtml(namespace)}">Enable All</button>
-      <button class="btn" data-action="disableNamespace" data-namespace="${escapeHtml(namespace)}">Disable All</button>
-    </div>
-  </header>
-
   <main class="ns-stage">
-    <section id="ns-panel-learn" class="ns-panel ${defaultSegment === 'learn' ? '' : 'hidden'}" role="tabpanel">
-      ${renderLearnFlowSection(effectiveGraphResult)}
-    </section>
-
-    <section id="ns-panel-graph" class="ns-panel ${defaultSegment === 'graph' ? '' : 'hidden'}" role="tabpanel">
-      ${renderSkillGraphSection(effectiveGraphResult)}
-    </section>
-
-    <section id="ns-panel-skills" class="ns-panel ${defaultSegment === 'skills' ? '' : 'hidden'}" role="tabpanel">
-      ${renderSkillsDirectorySection({
-        guideResult,
-        graphResult: effectiveGraphResult,
-        allSkills,
-        linkifyStep: linkifyWorkflowStep,
-      })}
-    </section>
+    ${renderLearnFlowSection(effectiveGraphResult, {
+      displayNameOverride: heading,
+      invocationFilter,
+      workspaceDocPresence,
+    })}
   </main>
 
   <script nonce="${escapeHtml(nonce)}">
     (function () {
       const vscode = globalThis.__skillbaseVsCodeApi || (globalThis.__skillbaseVsCodeApi = acquireVsCodeApi());
-      const currentNamespace = ${serializeSafeInlineJson(namespace)};
-      const defaultSeg = ${serializeSafeInlineJson(defaultSegment)};
       const copyResetTimers = new Map();
       const copyOrigLabels = new Map();
 
@@ -926,57 +849,10 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
         });
       }
 
-      function applySegment(seg, persist) {
-        if (seg !== 'learn' && seg !== 'graph' && seg !== 'skills') return;
-        document.querySelectorAll('[data-ns-seg]').forEach((b) => {
-          const isActive = b.getAttribute('data-ns-seg') === seg;
-          b.classList.toggle('active', isActive);
-          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
-        });
-        const panels = {
-          learn: document.getElementById('ns-panel-learn'),
-          graph: document.getElementById('ns-panel-graph'),
-          skills: document.getElementById('ns-panel-skills'),
-        };
-        if (panels.learn) panels.learn.classList.toggle('hidden', seg !== 'learn');
-        if (panels.graph) panels.graph.classList.toggle('hidden', seg !== 'graph');
-        if (panels.skills) panels.skills.classList.toggle('hidden', seg !== 'skills');
-
-        if (persist && typeof vscode.setState === 'function') {
-          const prev = (typeof vscode.getState === 'function' && vscode.getState()) || {};
-          vscode.setState(Object.assign({}, prev, { namespace: currentNamespace, segment: seg }));
-        }
-        globalThis.dispatchEvent(new CustomEvent('skillbase:segment-changed', { detail: { segment: seg } }));
-        if (seg === 'graph') {
-          globalThis.dispatchEvent(new Event('skillbase:graph-tab-shown'));
-        } else if (seg === 'learn') {
-          globalThis.dispatchEvent(new Event('skillbase:learn-tab-shown'));
-        }
-      }
-
-      const saved = typeof vscode.getState === 'function' ? vscode.getState() : null;
-      const restoredSeg =
-        saved &&
-        typeof saved === 'object' &&
-        (!saved.namespace || saved.namespace === currentNamespace) &&
-        (saved.segment === 'learn' || saved.segment === 'graph' || saved.segment === 'skills')
-          ? saved.segment
-          : defaultSeg;
-      if (restoredSeg !== defaultSeg) {
-        applySegment(restoredSeg, false);
-      } else if (typeof vscode.setState === 'function') {
-        const prev = saved && typeof saved === 'object' ? saved : {};
-        vscode.setState(Object.assign({}, prev, { namespace: currentNamespace, segment: defaultSeg }));
-      }
-
       document.addEventListener('click', (event) => {
-        const target = event.target.closest('button');
+        const target = event.target && typeof event.target.closest === 'function' ? event.target.closest('button') : null;
         if (!target) return;
-        const nsSeg = target.getAttribute('data-ns-seg') || target.getAttribute('data-switch-seg');
-        if (nsSeg) {
-          applySegment(nsSeg, true);
-          return;
-        }
+
         const copyText = target.getAttribute('data-copy');
         if (copyText !== null) {
           vscode.postMessage({ type: 'copyText', text: copyText });
@@ -999,6 +875,7 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
           copyResetTimers.set(target, timer);
           return;
         }
+
         const action = target.getAttribute('data-action');
         if (!action) return;
         event.stopPropagation();
@@ -1009,47 +886,12 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
           skillName: target.getAttribute('data-skill-name') || undefined,
         });
       });
-
-      globalThis.addEventListener('message', (event) => {
-        const msg = event && event.data;
-        if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
-        if (msg.namespace && msg.namespace !== currentNamespace) return;
-
-        const metaEl = document.querySelector('.ns-meta');
-        if (metaEl && typeof msg.enabledCount === 'number' && typeof msg.totalCount === 'number') {
-          metaEl.textContent = msg.enabledCount + '/' + msg.totalCount + ' active';
-        }
-
-        if (Array.isArray(msg.skills)) {
-          const statusByKey = new Map();
-          for (const item of msg.skills) {
-            if (item && typeof item.scopeId === 'string' && typeof item.name === 'string') {
-              statusByKey.set(item.scopeId + '::' + item.name, item);
-            }
-          }
-          document.querySelectorAll('.workflow-chip[data-scope-id][data-skill-name]').forEach((chip) => {
-            const key = chip.getAttribute('data-scope-id') + '::' + chip.getAttribute('data-skill-name');
-            const updated = statusByKey.get(key);
-            if (!updated) return;
-            const dot = chip.querySelector('.status-dot');
-            if (dot) {
-              dot.className =
-                'status-dot ' +
-                (updated.status === 'enabled'
-                  ? 'dot-enabled'
-                  : updated.status === 'conflict'
-                    ? 'dot-conflict'
-                    : 'dot-disabled');
-            }
-            chip.setAttribute('title', 'Inspect ' + updated.name + ' (' + updated.status + ')');
-          });
-        }
-      });
     })();
   </script>
-  ${renderLearnFlowScript(effectiveGraphResult, nonce, workspaceDocPresence)}
-  ${renderSkillGraphScript(effectiveGraphResult, nonce)}
-  ${renderSkillsDirectoryScript(guideResult, effectiveGraphResult, nonce)}
+  ${renderLearnFlowScript(effectiveGraphResult, nonce, workspaceDocPresence, {
+    displayNameOverride: heading,
+    invocationFilter,
+  })}
 </body>
 </html>`;
 }

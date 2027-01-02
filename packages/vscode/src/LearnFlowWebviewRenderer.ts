@@ -1,6 +1,8 @@
 import type {
+  InvocationFilter,
   NamespaceGraphResult,
   NamespaceSkillGraph,
+  SkillGraphEdge,
   SkillGraphJourney,
   SkillGraphJourneyStep,
   WorkspaceDocPresence,
@@ -13,7 +15,7 @@ import {
   serializeSafeInlineJson,
 } from './WebviewHtmlUtils.js';
 
-export type NamespaceGuideSegment = 'learn' | 'graph' | 'skills';
+export type NamespaceGuideViewMode = 'hub' | 'journey' | 'skill';
 
 export interface LearnFlowDetourState {
   readonly target: string;
@@ -23,22 +25,17 @@ export interface LearnFlowDetourState {
 }
 
 export interface NamespaceGuideWebviewState {
-  readonly segment: NamespaceGuideSegment;
+  readonly mode: NamespaceGuideViewMode;
   readonly journeyId: string | null;
   readonly stepIndex: number;
   readonly maxRevealed: number;
+  readonly focusSkillId: string | null;
   readonly activeDetour: LearnFlowDetourState | null;
   readonly activeHelper: string | null;
   readonly cameraMode?: 'fit' | 'focus';
   readonly showCanvasDocs?: boolean;
-  readonly fgSelectedId: string | null;
-  readonly fgLens: 'reflow' | 'inplace';
-  readonly fgDepth: '1hop' | 'full';
-  readonly fgSearch: string;
-  readonly skillsSearch: string;
-  readonly skillsMode: 'all' | 'user' | 'internal';
-  readonly taskGroup: string;
-  readonly workflowOpen: boolean;
+  readonly search?: string;
+  readonly invFilter?: 'all' | 'user' | 'internal';
 }
 
 export interface ProgressiveLayoutBox {
@@ -112,9 +109,35 @@ export interface ProgressiveConstellationLayoutInput {
   readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
 }
 
+export interface SingleSkillLayoutCenterNode extends ProgressiveLayoutBox {
+  readonly id: string;
+}
+
+export interface SingleSkillLayoutSideNode extends ProgressiveLayoutBox {
+  readonly id: string;
+  readonly zone: 'left' | 'right';
+}
+
+export interface SingleSkillConstellationLayout {
+  readonly centerNode: SingleSkillLayoutCenterNode;
+  readonly sideNodes: readonly SingleSkillLayoutSideNode[];
+  readonly helperNodes: readonly ProgressiveLayoutHelperNode[];
+  readonly detourNodes: readonly ProgressiveLayoutDetourNode[];
+  readonly docNodes: readonly ProgressiveLayoutDocNode[];
+  readonly bounds: ProgressiveLayoutBounds;
+}
+
+export interface SingleSkillConstellationLayoutInput {
+  readonly cameraMode?: 'fit' | 'focus';
+  readonly showCanvasDocs?: boolean;
+  readonly skills?: Readonly<Record<string, Pick<LearnFlowSkillMeta, 'docsRead' | 'docsWritten'>>>;
+  readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
+}
+
 export interface LearnFlowSkillMeta {
   readonly scopeId: string;
   readonly status: 'enabled' | 'disabled' | 'conflict';
+  readonly physicalState: 'active' | 'disabled';
   readonly invocationMode: string;
   readonly taskGroup: string | null;
   readonly summary: string;
@@ -128,18 +151,31 @@ export interface LearnFlowSkillMeta {
 export interface LearnFlowWebviewPayload {
   readonly namespace: string;
   readonly authorDisplayName: string;
+  readonly graphStatus: NamespaceGraphResult['status'];
+  readonly invocationFilter: InvocationFilter;
+  readonly activeSkillCount: number;
+  readonly totalSkillCount: number;
   readonly mentalModel: NamespaceSkillGraph['mentalModel'];
   readonly nodes: NamespaceSkillGraph['nodes'];
   readonly edges: NamespaceSkillGraph['edges'];
   readonly journeys: NamespaceSkillGraph['journeys'];
   readonly skills: Readonly<Record<string, LearnFlowSkillMeta>>;
+  readonly skillOrder: readonly string[];
   readonly workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>>;
+}
+
+export interface LearnFlowRenderOptions {
+  readonly displayNameOverride?: string;
+  readonly invocationFilter?: InvocationFilter;
+  readonly workspaceDocPresence?: Readonly<Record<string, WorkspaceDocPresence>>;
 }
 
 export const LEARN_LAYOUT_METRICS = {
   MAIN_W: 222,
   MAIN_H: 72,
   STEP_DX: 366,
+  SINGLE_SIDE_DX: 396,
+  SINGLE_SIDE_GAP_Y: 104,
   ROW_DY: 304,
   COLS_PER_ROW: 3,
   TIER_THRESHOLD: 5,
@@ -149,11 +185,13 @@ export const LEARN_LAYOUT_METRICS = {
   HELPER_H: 56,
   HELPER_DX: 246,
   HELPER_DY: 136,
+  SINGLE_HELPER_DY: 164,
   DETOUR_W: 240,
   DETOUR_H: 74,
   DETOUR_DX_RIGHT: 24,
   DETOUR_DX_LEFT: -34,
   DETOUR_DY: -144,
+  SINGLE_DETOUR_DY: -162,
   TURNAROUND_PAD_X: 84,
   DOC_PILL_H: 22,
   DOC_GAP: 6,
@@ -261,20 +299,125 @@ function collectSkillDocItems(
   });
 }
 
-/**
- * Selects the default Namespace Guide segment:
- * - 'learn' when the namespace has at least one Learning Journey
- * - 'graph' when a Skill Graph exists with zero journeys
- * - 'skills' when no Skill Graph exists
- */
-export function resolveDefaultNamespaceSegment(
-  graphResult?: NamespaceGraphResult,
-): NamespaceGuideSegment {
-  const graph = graphResult?.graph ?? null;
-  if (graph === null) {
-    return 'skills';
+function buildDocNodesForBox(params: {
+  readonly skillId: string;
+  readonly stepIndex: number;
+  readonly box: ProgressiveLayoutBox;
+  readonly isActiveStep: boolean;
+  readonly placedAbove: boolean;
+  readonly cameraMode: 'fit' | 'focus';
+  readonly items: readonly CollectedDocItem[];
+}): ProgressiveLayoutDocNode[] {
+  const { skillId, stepIndex, box, isActiveStep, placedAbove, cameraMode, items } = params;
+  if (items.length === 0) {
+    return [];
   }
-  return graph.journeys.length > 0 ? 'learn' : 'graph';
+
+  const expandAll = isActiveStep && cameraMode === 'focus';
+  const maxVisible = expandAll ? items.length : LEARN_LAYOUT_METRICS.DOC_FIT_MAX_VISIBLE;
+  const shown = items.slice(0, maxVisible);
+  const overflowCount = items.length - shown.length;
+
+  interface PendingChip {
+    readonly kind: 'doc' | 'overflow';
+    readonly label: string;
+    readonly w: number;
+    readonly item?: CollectedDocItem;
+  }
+
+  const chips: PendingChip[] = shown.map((item) => {
+    const label = expandAll && item.pattern.length <= 24 ? item.pattern : item.shortLabel;
+    const w = Math.max(82, Math.min(expandAll ? 196 : 154, 38 + label.length * 6.4));
+    return { kind: 'doc', label, w, item };
+  });
+  if (overflowCount > 0) {
+    chips.push({
+      kind: 'overflow',
+      label: `${items.length} docs`,
+      w: LEARN_LAYOUT_METRICS.DOC_OVERFLOW_W,
+    });
+  }
+
+  const chipRows: PendingChip[][] = [];
+  if (expandAll && chips.length > LEARN_LAYOUT_METRICS.DOC_FOCUS_MAX_PER_ROW) {
+    const rowCount = Math.ceil(chips.length / LEARN_LAYOUT_METRICS.DOC_FOCUS_MAX_PER_ROW);
+    const perRow = Math.ceil(chips.length / rowCount);
+    for (let r = 0; r < chips.length; r += perRow) {
+      chipRows.push(chips.slice(r, r + perRow));
+    }
+  } else {
+    chipRows.push(chips);
+  }
+
+  const result: ProgressiveLayoutDocNode[] = [];
+  chipRows.forEach((rowChips, rowIdx) => {
+    const totalW =
+      rowChips.reduce((acc, c) => acc + c.w, 0) +
+      LEARN_LAYOUT_METRICS.DOC_GAP * (rowChips.length - 1);
+    let cursorX = box.cx - totalW / 2;
+    const offsetFromCard =
+      LEARN_LAYOUT_METRICS.DOC_OFFSET_Y + rowIdx * LEARN_LAYOUT_METRICS.DOC_ROW_PITCH;
+    const chipCy = placedAbove
+      ? box.cy - box.h / 2 - offsetFromCard - LEARN_LAYOUT_METRICS.DOC_PILL_H / 2
+      : box.cy + box.h / 2 + offsetFromCard + LEARN_LAYOUT_METRICS.DOC_PILL_H / 2;
+
+    for (const chip of rowChips) {
+      const chipCx = cursorX + chip.w / 2;
+      if (chip.kind === 'overflow') {
+        result.push({
+          kind: 'overflow',
+          skillId,
+          stepIndex,
+          isActiveStep,
+          placedAbove,
+          row: rowIdx,
+          label: chip.label,
+          totalDocCount: items.length,
+          cx: chipCx,
+          cy: chipCy,
+          w: chip.w,
+          h: LEARN_LAYOUT_METRICS.DOC_PILL_H,
+        });
+      } else {
+        const item = chip.item!;
+        result.push({
+          kind: 'doc',
+          skillId,
+          stepIndex,
+          isActiveStep,
+          placedAbove,
+          row: rowIdx,
+          label: chip.label,
+          pattern: item.pattern,
+          direction: item.direction,
+          purpose: item.purpose,
+          exists: item.exists,
+          matchCount: item.matchCount,
+          cx: chipCx,
+          cy: chipCy,
+          w: chip.w,
+          h: LEARN_LAYOUT_METRICS.DOC_PILL_H,
+        });
+      }
+      cursorX += chip.w + LEARN_LAYOUT_METRICS.DOC_GAP;
+    }
+  });
+
+  return result;
+}
+
+function computeBoundingBox(boxes: readonly ProgressiveLayoutBox[]): ProgressiveLayoutBounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const box of boxes) {
+    minX = Math.min(minX, box.cx - box.w / 2);
+    maxX = Math.max(maxX, box.cx + box.w / 2);
+    minY = Math.min(minY, box.cy - box.h / 2);
+    maxY = Math.max(maxY, box.cy + box.h / 2);
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 /**
@@ -389,100 +532,18 @@ export function computeProgressiveConstellationLayout(
     const hasHelpers = helperNodes.length > 0;
     for (const mainNode of mainNodes) {
       const items = collectSkillDocItems(skillsMap[mainNode.step.node], presenceMap);
-      if (items.length === 0) {
-        continue;
-      }
-
       const isActiveStep = mainNode.status === 'active';
-      const placedAbove = isActiveStep && hasHelpers;
-      const expandAll = isActiveStep && cameraMode === 'focus';
-      const maxVisible = expandAll ? items.length : LEARN_LAYOUT_METRICS.DOC_FIT_MAX_VISIBLE;
-      const shown = items.slice(0, maxVisible);
-      const overflowCount = items.length - shown.length;
-
-      interface PendingChip {
-        readonly kind: 'doc' | 'overflow';
-        readonly label: string;
-        readonly w: number;
-        readonly item?: CollectedDocItem;
-      }
-
-      const chips: PendingChip[] = shown.map((item) => {
-        const label = expandAll && item.pattern.length <= 24 ? item.pattern : item.shortLabel;
-        const w = Math.max(82, Math.min(expandAll ? 196 : 154, 38 + label.length * 6.4));
-        return { kind: 'doc', label, w, item };
-      });
-      if (overflowCount > 0) {
-        chips.push({
-          kind: 'overflow',
-          label: `${items.length} docs`,
-          w: LEARN_LAYOUT_METRICS.DOC_OVERFLOW_W,
-        });
-      }
-
-      const chipRows: PendingChip[][] = [];
-      if (expandAll && chips.length > LEARN_LAYOUT_METRICS.DOC_FOCUS_MAX_PER_ROW) {
-        const rowCount = Math.ceil(chips.length / LEARN_LAYOUT_METRICS.DOC_FOCUS_MAX_PER_ROW);
-        const perRow = Math.ceil(chips.length / rowCount);
-        for (let r = 0; r < chips.length; r += perRow) {
-          chipRows.push(chips.slice(r, r + perRow));
-        }
-      } else {
-        chipRows.push(chips);
-      }
-
-      chipRows.forEach((rowChips, rowIdx) => {
-        const totalW =
-          rowChips.reduce((acc, c) => acc + c.w, 0) +
-          LEARN_LAYOUT_METRICS.DOC_GAP * (rowChips.length - 1);
-        let cursorX = mainNode.cx - totalW / 2;
-        const offsetFromCard =
-          LEARN_LAYOUT_METRICS.DOC_OFFSET_Y + rowIdx * LEARN_LAYOUT_METRICS.DOC_ROW_PITCH;
-        const chipCy = placedAbove
-          ? mainNode.cy - mainNode.h / 2 - offsetFromCard - LEARN_LAYOUT_METRICS.DOC_PILL_H / 2
-          : mainNode.cy + mainNode.h / 2 + offsetFromCard + LEARN_LAYOUT_METRICS.DOC_PILL_H / 2;
-
-        for (const chip of rowChips) {
-          const chipCx = cursorX + chip.w / 2;
-          if (chip.kind === 'overflow') {
-            docNodes.push({
-              kind: 'overflow',
-              skillId: mainNode.step.node,
-              stepIndex: mainNode.index,
-              isActiveStep,
-              placedAbove,
-              row: rowIdx,
-              label: chip.label,
-              totalDocCount: items.length,
-              cx: chipCx,
-              cy: chipCy,
-              w: chip.w,
-              h: LEARN_LAYOUT_METRICS.DOC_PILL_H,
-            });
-          } else {
-            const item = chip.item!;
-            docNodes.push({
-              kind: 'doc',
-              skillId: mainNode.step.node,
-              stepIndex: mainNode.index,
-              isActiveStep,
-              placedAbove,
-              row: rowIdx,
-              label: chip.label,
-              pattern: item.pattern,
-              direction: item.direction,
-              purpose: item.purpose,
-              exists: item.exists,
-              matchCount: item.matchCount,
-              cx: chipCx,
-              cy: chipCy,
-              w: chip.w,
-              h: LEARN_LAYOUT_METRICS.DOC_PILL_H,
-            });
-          }
-          cursorX += chip.w + LEARN_LAYOUT_METRICS.DOC_GAP;
-        }
-      });
+      docNodes.push(
+        ...buildDocNodesForBox({
+          skillId: mainNode.step.node,
+          stepIndex: mainNode.index,
+          box: mainNode,
+          isActiveStep,
+          placedAbove: isActiveStep && hasHelpers,
+          cameraMode,
+          items,
+        }),
+      );
     }
   }
 
@@ -492,20 +553,11 @@ export function computeProgressiveConstellationLayout(
     ...(detourNode !== null ? [detourNode] : []),
     ...docNodes,
   ];
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const box of allBoxes) {
-    minX = Math.min(minX, box.cx - box.w / 2);
-    maxX = Math.max(maxX, box.cx + box.w / 2);
-    minY = Math.min(minY, box.cy - box.h / 2);
-    maxY = Math.max(maxY, box.cy + box.h / 2);
-  }
-  if (useTiers && mainNodes.length >= 4) {
-    maxX += LEARN_LAYOUT_METRICS.TURNAROUND_PAD_X;
-  }
+  const rawBounds = computeBoundingBox(allBoxes);
+  const maxX =
+    useTiers && mainNodes.length >= 4
+      ? rawBounds.maxX + LEARN_LAYOUT_METRICS.TURNAROUND_PAD_X
+      : rawBounds.maxX;
 
   return {
     mainNodes,
@@ -513,24 +565,178 @@ export function computeProgressiveConstellationLayout(
     detourNode,
     docNodes,
     useTiers,
-    bounds: { minX, minY, maxX, maxY },
+    bounds: { ...rawBounds, maxX },
+  };
+}
+
+/**
+ * Computes deterministic, zero-overlap coordinates for the Single-Skill Focus Graph:
+ * focused skill centered at `(0, 0)`, upstream skills on the left, next steps on the right,
+ * runtime helpers below, detours/alternatives above, and clickable `.md` doc chips attached
+ * to the focused skill without overlapping adjacent zones.
+ */
+export function computeSingleSkillConstellationLayout(
+  skillId: string,
+  edges: readonly SkillGraphEdge[],
+  input: SingleSkillConstellationLayoutInput = {},
+): SingleSkillConstellationLayout {
+  const connected = edges.filter((e) => e.from === skillId || e.to === skillId);
+  const leftIds: string[] = [];
+  const rightIds: string[] = [];
+  const topIds: string[] = [];
+  const bottomIds: string[] = [];
+  const edgeByNeighbor = new Map<string, SkillGraphEdge>();
+  const seen = new Set<string>([skillId]);
+
+  for (const edge of connected) {
+    const other = edge.from === skillId ? edge.to : edge.from;
+    if (!edgeByNeighbor.has(other)) {
+      edgeByNeighbor.set(other, edge);
+    }
+    if (seen.has(other)) {
+      continue;
+    }
+    seen.add(other);
+    if (edge.kind === 'detour' || edge.kind === 'alternative-to') {
+      topIds.push(other);
+    } else if (edge.kind === 'invokes' && edge.from === skillId) {
+      bottomIds.push(other);
+    } else if (
+      (edge.kind === 'flows-into' && edge.to === skillId) ||
+      (edge.kind === 'requires' && edge.from === skillId) ||
+      (edge.kind === 'invokes' && edge.to === skillId)
+    ) {
+      leftIds.push(other);
+    } else {
+      rightIds.push(other);
+    }
+  }
+
+  const centerNode: SingleSkillLayoutCenterNode = {
+    id: skillId,
+    cx: 0,
+    cy: 0,
+    w: LEARN_LAYOUT_METRICS.MAIN_W,
+    h: LEARN_LAYOUT_METRICS.MAIN_H,
+  };
+
+  const sideNodes: SingleSkillLayoutSideNode[] = [];
+  const placeColumn = (ids: readonly string[], x: number, zone: 'left' | 'right'): void => {
+    const limited = ids.slice(0, 4);
+    const gap = LEARN_LAYOUT_METRICS.SINGLE_SIDE_GAP_Y;
+    const totalH = (limited.length - 1) * gap;
+    limited.forEach((id, idx) => {
+      sideNodes.push({
+        id,
+        zone,
+        cx: x,
+        cy: -totalH / 2 + idx * gap,
+        w: LEARN_LAYOUT_METRICS.MAIN_W,
+        h: LEARN_LAYOUT_METRICS.MAIN_H,
+      });
+    });
+  };
+  placeColumn(leftIds, -LEARN_LAYOUT_METRICS.SINGLE_SIDE_DX, 'left');
+  placeColumn(rightIds, LEARN_LAYOUT_METRICS.SINGLE_SIDE_DX, 'right');
+
+  const showCanvasDocs = input.showCanvasDocs !== false;
+  const cameraMode = input.cameraMode ?? 'fit';
+  const skillsMap = input.skills;
+  const presenceMap = input.workspaceDocPresence ?? {};
+  const docItems =
+    showCanvasDocs && skillsMap !== undefined
+      ? collectSkillDocItems(skillsMap[skillId], presenceMap)
+      : [];
+  const placeDocsAbove = bottomIds.length > 0 && topIds.length === 0;
+  const docNodes = buildDocNodesForBox({
+    skillId,
+    stepIndex: 0,
+    box: centerNode,
+    isActiveStep: true,
+    placedAbove: placeDocsAbove,
+    cameraMode,
+    items: docItems,
+  });
+
+  // Ensure helper row always clears multi-row docs placed below the center card in Focus mode.
+  const lowestDocBottom = docNodes
+    .filter((d) => !d.placedAbove)
+    .reduce((acc, d) => Math.max(acc, d.cy + d.h / 2), centerNode.cy + centerNode.h / 2);
+  const helperCy = Math.max(
+    LEARN_LAYOUT_METRICS.SINGLE_HELPER_DY,
+    lowestDocBottom + 34 + LEARN_LAYOUT_METRICS.HELPER_H / 2,
+  );
+
+  const helperNodes: ProgressiveLayoutHelperNode[] = [];
+  const limitedHelpers = bottomIds.slice(0, 3);
+  if (limitedHelpers.length > 0) {
+    const startX = -((limitedHelpers.length - 1) * LEARN_LAYOUT_METRICS.HELPER_DX) / 2;
+    limitedHelpers.forEach((id, idx) => {
+      helperNodes.push({
+        id,
+        parentSkillId: skillId,
+        cx: startX + idx * LEARN_LAYOUT_METRICS.HELPER_DX,
+        cy: helperCy,
+        w: LEARN_LAYOUT_METRICS.HELPER_W,
+        h: LEARN_LAYOUT_METRICS.HELPER_H,
+      });
+    });
+  }
+
+  const detourNodes: ProgressiveLayoutDetourNode[] = [];
+  const limitedDetours = topIds.slice(0, 3);
+  if (limitedDetours.length > 0) {
+    const gap = LEARN_LAYOUT_METRICS.DETOUR_W + 24;
+    const startX = -((limitedDetours.length - 1) * gap) / 2;
+    limitedDetours.forEach((id, idx) => {
+      const nb = edgeByNeighbor.get(id);
+      detourNodes.push({
+        target: id,
+        label: nb?.label ?? 'detour',
+        kind: nb?.kind ?? 'detour',
+        cx: startX + idx * gap,
+        cy: LEARN_LAYOUT_METRICS.SINGLE_DETOUR_DY,
+        w: LEARN_LAYOUT_METRICS.DETOUR_W,
+        h: LEARN_LAYOUT_METRICS.DETOUR_H,
+      });
+    });
+  }
+
+  const allBoxes: ProgressiveLayoutBox[] = [
+    centerNode,
+    ...sideNodes,
+    ...helperNodes,
+    ...detourNodes,
+    ...docNodes,
+  ];
+
+  return {
+    centerNode,
+    sideNodes,
+    helperNodes,
+    detourNodes,
+    docNodes,
+    bounds: computeBoundingBox(allBoxes),
   };
 }
 
 export function buildLearnFlowPayload(
   graphResult: NamespaceGraphResult,
   workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>> = {},
-): LearnFlowWebviewPayload | null {
+  displayNameOverride?: string,
+  invocationFilter: InvocationFilter = 'all',
+): LearnFlowWebviewPayload {
   const graph = graphResult.graph;
-  if (graph === null) {
-    return null;
-  }
-
   const skills: Record<string, LearnFlowSkillMeta> = {};
-  for (const [name, skill] of indexSkillsByWorkspacePrecedence(graphResult.skills)) {
+  const indexed = indexSkillsByWorkspacePrecedence(graphResult.skills);
+  const skillOrder = [...indexed.keys()].sort((a, b) => a.localeCompare(b));
+
+  for (const name of skillOrder) {
+    const skill = indexed.get(name)!;
     skills[name] = {
       scopeId: skill.scopeId,
       status: skill.status,
+      physicalState: skill.physicalState,
       invocationMode: skill.invocationMode,
       taskGroup: skill.explanation?.taskGroup ?? null,
       summary: skill.explanation?.summary ?? skill.description ?? 'No explanation stored yet.',
@@ -542,14 +748,27 @@ export function buildLearnFlowPayload(
     };
   }
 
+  const activeSkillCount = graphResult.skills.filter((s) => s.physicalState === 'active').length;
+
   return {
     namespace: graphResult.namespace,
-    authorDisplayName: graph.authorDisplayName ?? graphResult.namespace,
-    mentalModel: graph.mentalModel,
-    nodes: graph.nodes,
-    edges: graph.edges,
-    journeys: graph.journeys,
+    authorDisplayName: graph?.authorDisplayName ?? displayNameOverride ?? graphResult.namespace,
+    graphStatus: graphResult.status,
+    invocationFilter,
+    activeSkillCount,
+    totalSkillCount: graphResult.skills.length,
+    mentalModel: graph?.mentalModel ?? {
+      headline: '',
+      summary: '',
+      routerSkill: null,
+      setupSkill: null,
+      principles: [],
+    },
+    nodes: graph?.nodes ?? [],
+    edges: graph?.edges ?? [],
+    journeys: graph?.journeys ?? [],
     skills,
+    skillOrder,
     workspaceDocPresence,
   };
 }
@@ -595,6 +814,11 @@ export const LEARN_FLOW_STYLES = `
   --lw-edge-pill-bg: var(--vscode-editorWidget-background, #222735);
   --lw-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.34), 0 4px 12px rgba(0, 0, 0, 0.26);
   --lw-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.56);
+  --ed-hairline: rgba(255, 255, 255, 0.08);
+  --ed-hairline-soft: rgba(255, 255, 255, 0.045);
+  --ed-fg-3: #646b7a;
+  --ed-link: #82c4ff;
+  --ed-link-hover: #c4e3ff;
 }
 
 body.vscode-dark {
@@ -614,6 +838,11 @@ body.vscode-dark {
   --lw-detour-border: rgba(165, 136, 255, 0.44);
   --lw-edge-main: #6c758a;
   --lw-edge-active: #52a9ff;
+  --ed-hairline: rgba(255, 255, 255, 0.08);
+  --ed-hairline-soft: rgba(255, 255, 255, 0.045);
+  --ed-fg-3: #646b7a;
+  --ed-link: #82c4ff;
+  --ed-link-hover: #c4e3ff;
 }
 
 body.vscode-light {
@@ -636,6 +865,11 @@ body.vscode-light {
   --lw-edge-active: #0071e3;
   --lw-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.05);
   --lw-shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --ed-hairline: rgba(15, 23, 42, 0.09);
+  --ed-hairline-soft: rgba(15, 23, 42, 0.055);
+  --ed-fg-3: #6e7781;
+  --ed-link: #0066cc;
+  --ed-link-hover: #004fa3;
 }
 
 body.vscode-high-contrast,
@@ -646,12 +880,16 @@ body.vscode-high-contrast-light {
   --lw-focus-ring: var(--vscode-focusBorder, #f38518);
   --lw-node-active-border: var(--vscode-focusBorder, #f38518);
   --lw-surface-glass: var(--vscode-editorWidget-background, #000000);
+  --ed-hairline: var(--vscode-contrastBorder, #6fc3df);
+  --ed-hairline-soft: var(--vscode-contrastBorder, #6fc3df);
 }
 body.vscode-high-contrast-light {
   --lw-surface-glass: var(--vscode-editorWidget-background, #ffffff);
   --lw-accent: #00529b;
   --lw-accent-hover: #003f7a;
   --lw-edge-active: #00529b;
+  --ed-link: #00529b;
+  --ed-link-hover: #003f7a;
 }
 body.vscode-high-contrast-light .lw-fork-tag {
   color: #5b21b6;
@@ -704,111 +942,10 @@ body.ns-guide-body {
   font-family: var(--lw-font-ui);
 }
 
-body.ns-guide-body > .ns-header {
-  flex: 0 0 auto;
-}
-
 body.ns-guide-body button:focus-visible,
 body.ns-guide-body [tabindex]:focus-visible {
   outline: 2px solid var(--lw-focus-ring);
   outline-offset: 2px;
-}
-
-.ns-header {
-  height: 48px;
-  padding: 0 14px;
-  background: var(--lw-surface);
-  border-bottom: 1px solid var(--lw-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-shrink: 0;
-  container-type: inline-size;
-}
-.ns-title-group {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.ns-title {
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  color: var(--lw-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ns-meta {
-  font-size: 12px;
-  color: var(--lw-ink-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-@container (max-width: 640px) {
-  .ns-meta { display: none; }
-}
-
-.seg-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--lw-control-track);
-  border: 1px solid var(--lw-border);
-  flex-shrink: 0;
-}
-.seg-btn {
-  padding: 4px 12px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--lw-ink-secondary);
-  cursor: pointer;
-  transition: background 0.16s var(--lw-ease), color 0.16s var(--lw-ease);
-}
-.seg-btn:hover { color: var(--lw-ink); background: transparent; }
-.seg-btn.active {
-  background: var(--lw-control-btn-bg);
-  color: var(--lw-ink);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-}
-
-.ns-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.ns-actions .btn {
-  padding: 5px 10px;
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 550;
-  background: var(--lw-control-btn-bg);
-  color: var(--lw-ink);
-  border: 1px solid var(--lw-border);
-  white-space: nowrap;
-}
-.ns-actions .btn:hover {
-  border-color: var(--lw-border-strong);
-  background: var(--lw-surface-muted);
-}
-.ns-actions .btn.primary {
-  background: var(--vscode-button-background, #0066b8);
-  border-color: transparent;
-  color: var(--vscode-button-foreground, #ffffff);
-}
-.ns-actions .btn.primary:hover {
-  background: var(--vscode-button-hoverBackground, #005a9e);
-  color: var(--vscode-button-foreground, #ffffff);
 }
 
 body.ns-guide-body > main.ns-stage,
@@ -819,26 +956,6 @@ body.ns-guide-body > main.ns-stage,
   flex-direction: column;
   overflow: hidden;
 }
-body.ns-guide-body > main.ns-stage > .ns-panel:not(.hidden),
-.ns-panel:not(.hidden) {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-#ns-panel-skills:not(.hidden) {
-  overflow-y: auto;
-}
-body.ns-guide-body > main.ns-stage > .ns-panel.hidden,
-.ns-panel.hidden {
-  display: none;
-}
-.ns-panel-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 22px 32px;
-}
 
 .learn-wrap {
   flex: 1;
@@ -848,125 +965,318 @@ body.ns-guide-body > main.ns-stage > .ns-panel.hidden,
   overflow: hidden;
 }
 .learn-stale-wrap {
-  padding: 10px 18px 0;
+  padding: 10px 24px 0;
   background: var(--lw-bg);
+  flex-shrink: 0;
 }
 
-/* Compact 2-Column Task Picker */
-.task-picker {
-  flex: 1;
+/* =====================================================================
+   UNIFIED BOXLESS HUB (Swiss / Linear Hairline Directory — Zero Boxes)
+   ===================================================================== */
+.ed-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
   overflow-y: auto;
-  padding: 28px 28px 40px;
   background: var(--lw-bg);
 }
-.task-picker-inner { max-width: 820px; margin: 0 auto; }
-.tp-head { margin-bottom: 20px; }
-.tp-head h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--lw-ink);
+.ed-container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 36px 40px 72px;
 }
-.tp-head p {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--lw-ink-secondary);
-  max-width: 660px;
-}
-.tp-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 14px;
-}
-.tp-card {
-  text-align: left;
-  padding: 17px 19px;
-  border-radius: 16px;
-  background: var(--lw-surface);
-  border: 1px solid var(--lw-border);
-  box-shadow: var(--lw-shadow-sm);
+.ed-hero-top {
   display: flex;
-  flex-direction: column;
-  gap: 9px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.ed-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
   color: var(--lw-ink);
-  transition: transform 220ms var(--lw-ease), box-shadow 220ms var(--lw-ease), border-color 180ms ease;
+  line-height: 1.15;
 }
-.tp-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--lw-accent-ring);
-  background: var(--lw-surface);
-  box-shadow: var(--lw-shadow-lg);
+.ed-subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--lw-ink-muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.tp-card-top {
+.ed-hero-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 8px;
+  flex-shrink: 0;
+}
+button.ed-action-link {
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  font-family: var(--lw-font-ui);
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--lw-ink-secondary);
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+button.ed-action-link:hover {
+  background: transparent;
+  border: none;
+  color: var(--lw-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.ed-action-link.primary {
+  background: transparent;
+  border: none;
+  color: var(--lw-accent);
+}
+button.ed-action-link.primary:hover {
+  background: transparent;
+  border: none;
+  color: var(--lw-accent-hover);
+}
+.ed-action-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--ed-hairline);
+}
+
+.ed-controls-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--lw-ink-muted);
+  gap: 24px;
+  margin-top: 26px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ed-hairline);
+  flex-wrap: wrap;
 }
-.tp-cat {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--lw-accent-soft);
-  color: var(--lw-accent);
+.ed-search-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+.ed-search-icon { color: var(--ed-fg-3); font-size: 13px; user-select: none; }
+.ed-search-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: var(--lw-ink);
+  font-family: var(--lw-font-ui);
+  font-size: 13px;
+  outline: none;
+  padding: 2px 0;
+}
+.ed-search-input::placeholder { color: var(--ed-fg-3); }
+.ed-text-tabs { display: inline-flex; align-items: center; gap: 18px; }
+.ed-text-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid transparent;
+  padding: 4px 0 11px;
+  margin-bottom: -11px;
+  color: var(--ed-fg-3);
+  font-family: var(--lw-font-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.14s, border-color 0.14s;
+}
+.ed-text-tab:hover { color: var(--lw-ink-secondary); background: transparent; }
+.ed-text-tab.active { color: var(--lw-ink); border-bottom-color: var(--lw-accent); }
+
+.ed-eyebrow {
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ed-fg-3);
 }
-.tp-title {
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  color: var(--lw-ink);
-  line-height: 1.28;
+.ed-section-gap { margin-top: 38px; }
+
+/* Symmetrical 2-Column Swiss Guided Workflows Strip */
+.ed-wf-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  border-top: 1px solid var(--ed-hairline);
+  margin-top: 12px;
 }
-.tp-quote {
-  font-size: 12.5px;
-  line-height: 1.44;
-  color: var(--lw-ink-secondary);
-  background: var(--lw-surface-muted);
-  border-radius: 10px;
-  padding: 8px 11px;
-  font-style: italic;
+@media (max-width: 720px) {
+  .ed-wf-strip { grid-template-columns: 1fr; }
 }
-.tp-tagline {
-  font-size: 12.5px;
-  color: var(--lw-ink-muted);
-  line-height: 1.45;
-  margin-top: auto;
-}
-.tp-foot {
-  padding-top: 2px;
+.ed-wf-col {
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--ed-hairline);
+  border-left: 2px solid rgba(82, 169, 255, 0.35);
+  border-radius: 0;
+  padding: 18px 16px;
+  cursor: pointer;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  color: var(--lw-accent);
-  font-weight: 600;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--lw-ink);
+  transition: background 140ms ease, border-color 140ms ease;
 }
-.tp-router-note {
-  margin-top: 16px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  background: var(--lw-surface);
-  border: 1px solid var(--lw-border);
+.ed-wf-col:hover {
+  border-left-color: var(--lw-accent);
+  background: linear-gradient(90deg, rgba(82, 169, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 60%, transparent 100%);
+}
+body.vscode-light .ed-wf-col:hover {
+  background: linear-gradient(90deg, rgba(0, 113, 227, 0.06) 0%, rgba(15, 23, 42, 0.01) 60%, transparent 100%);
+}
+.ed-wf-col:hover .ed-wf-name { color: var(--lw-accent); }
+.ed-wf-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-  color: var(--lw-ink-secondary);
-}
-.tp-router-note code {
+  font-size: 11px;
+  color: var(--ed-fg-3);
   font-family: var(--lw-font-mono);
+  white-space: nowrap;
+}
+.ed-wf-cta {
   color: var(--lw-accent);
+  font-family: var(--lw-font-ui);
+  font-weight: 550;
+  font-size: 12px;
+}
+.ed-wf-name {
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+  color: var(--lw-ink);
+  transition: color 140ms ease;
+}
+.ed-wf-quote {
+  font-size: 12.5px;
+  color: var(--lw-ink-muted);
+  line-height: 1.5;
+}
+.ed-router-note {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--lw-ink-muted);
+}
+.ed-router-note code {
+  font-family: var(--lw-font-mono);
+  color: var(--ed-link);
   font-weight: 600;
 }
 
-/* Split Editorial Learn View */
+/* Swiss 2-Column Skills Directory */
+.ed-swiss-group {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  gap: 24px;
+  padding: 22px 0;
+  border-top: 1px solid var(--ed-hairline);
+}
+@media (max-width: 720px) {
+  .ed-swiss-group { grid-template-columns: 1fr; gap: 10px; }
+}
+.ed-swiss-cat {
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ed-swiss-cat-name { font-size: 13px; font-weight: 600; color: var(--lw-ink); letter-spacing: -0.01em; }
+.ed-swiss-cat-count { font-size: 11.5px; color: var(--ed-fg-3); }
+.ed-row-list { display: flex; flex-direction: column; }
+.ed-row {
+  display: grid;
+  grid-template-columns: minmax(195px, 240px) 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  margin: 0 -12px;
+  border-radius: 0;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--ed-hairline-soft);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.ed-row:last-child { border-bottom: none; }
+.ed-row:hover {
+  background: linear-gradient(90deg, rgba(82, 169, 255, 0.1) 0%, rgba(255, 255, 255, 0.025) 42%, transparent 100%);
+  border-left-color: var(--lw-accent);
+}
+body.vscode-light .ed-row:hover {
+  background: linear-gradient(90deg, rgba(0, 113, 227, 0.08) 0%, rgba(15, 23, 42, 0.02) 45%, transparent 100%);
+}
+.ed-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ed-row-name {
+  font-family: var(--lw-font-mono);
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ed-link);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 120ms ease;
+}
+.ed-row:hover .ed-row-name { color: var(--ed-link-hover); }
+.ed-row-desc {
+  font-size: 12.5px;
+  color: var(--lw-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 120ms ease;
+}
+.ed-row:hover .ed-row-desc { color: var(--lw-ink); }
+.ed-row-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  font-family: var(--lw-font-mono);
+  color: var(--ed-fg-3);
+  white-space: nowrap;
+}
+.ed-row:hover .ed-row-right { color: var(--lw-ink-secondary); }
+.ed-arrow {
+  font-size: 13px;
+  color: rgba(82, 169, 255, 0.6);
+  transition: transform 120ms ease, color 120ms ease;
+}
+.ed-row:hover .ed-arrow { color: var(--lw-accent); transform: translateX(3px); }
+.ed-dot-btn {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  margin: -4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.ed-dot-btn:hover { background: transparent; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
+.status-dot.enabled { background: var(--sk-ok, var(--vscode-testing-iconPassed, #4ec9b0)); }
+.status-dot.disabled { background: var(--ed-fg-3); opacity: 0.65; }
+.status-dot.conflict { background: var(--sk-err, var(--vscode-errorForeground, #f14c4c)); }
+.ed-empty-msg {
+  padding: 24px 0;
+  font-size: 13px;
+  color: var(--lw-ink-muted);
+}
+
+/* Split Editorial Learn View (Exact 1:1 Production) */
 .learn-split {
   flex: 1;
   min-height: 0;
@@ -997,13 +1307,19 @@ body.ns-guide-body > main.ns-stage > .ns-panel.hidden,
   flex-shrink: 0;
 }
 
+.md-coach-top-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: -2px;
+}
 .md-coach-top-back {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 0;
-  margin-bottom: -2px;
   border: none;
   background: transparent;
   color: var(--lw-accent, var(--vscode-textLink-foreground, #52a9ff));
@@ -1017,6 +1333,17 @@ body.ns-guide-body > main.ns-stage > .ns-panel.hidden,
   border-color: transparent;
   text-decoration: underline;
 }
+.md-coach-crumb-sep { color: var(--lw-ink-muted); font-size: 11px; opacity: 0.65; }
+.md-coach-crumb-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--lw-ink-muted);
+  font-family: var(--lw-font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+.md-coach-crumb-btn:hover { color: var(--lw-accent); text-decoration: underline; background: transparent; }
 
 .lw-step-header-meta { display: flex; flex-direction: column; gap: 8px; }
 .lw-step-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1079,6 +1406,7 @@ body.ns-guide-body > main.ns-stage > .ns-panel.hidden,
   font-size: 11.5px;
   font-weight: 650;
   white-space: nowrap;
+  cursor: pointer;
 }
 .lw-return-btn:hover {
   background: var(--lw-detour-solid);
@@ -1231,6 +1559,7 @@ body.vscode-light .lw-fork-pills::before {
   border-radius: 6px;
   background: transparent;
   color: var(--lw-ink);
+  font-family: var(--lw-font-ui);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.35;
@@ -1707,14 +2036,6 @@ body.vscode-light .md-stepper-btn:hover:not(:disabled) {
   background: var(--vscode-button-hoverBackground, #005a9e);
   color: var(--vscode-button-foreground, #ffffff);
 }
-.md-stepper-count {
-  padding: 0 8px;
-  font-family: var(--lw-font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--lw-ink-muted);
-  user-select: none;
-}
 
 /* Bottom-Right Docs On/Off Toggle Pill */
 .md-docs-canvas-toggle {
@@ -1888,8 +2209,15 @@ body.vscode-light .md-docs-popover {
   align-items: center;
   justify-content: center;
   font-size: 15px;
+  cursor: pointer;
 }
 .lw-pop-close:hover { background: var(--lw-surface-muted); color: var(--lw-ink); }
+.lw-pop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
 .lw-pop-link {
   align-self: flex-start;
   display: inline-flex;
@@ -1902,8 +2230,15 @@ body.vscode-light .md-docs-popover {
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 600;
+  cursor: pointer;
 }
 .lw-pop-link:hover { background: var(--lw-accent-soft); border-color: var(--lw-accent); }
+.lw-pop-link.secondary {
+  border-color: var(--lw-border);
+  background: transparent;
+  color: var(--lw-ink-secondary);
+}
+.lw-pop-link.secondary:hover { border-color: var(--lw-accent); color: var(--lw-accent); }
 
 /* Clickable Doc Pills inside Peek Popovers */
 .md-docs-card {
@@ -2018,6 +2353,8 @@ body.vscode-light .md-doc-count {
 }
 
 @media (max-width: 760px) {
+  .ed-container { padding: 24px 20px 56px; }
+  .ed-row { grid-template-columns: minmax(140px, 190px) 1fr auto; gap: 10px; }
   .learn-split { flex-direction: column; overflow: hidden; }
   .coach-pane {
     width: 100%;
@@ -2030,23 +2367,170 @@ body.vscode-light .md-doc-count {
     flex-shrink: 0;
   }
   .learn-canvas-wrap { min-height: 280px; flex: 1 1 auto; }
-  .tp-grid { grid-template-columns: 1fr; }
 }
 `;
 
-export function renderLearnFlowSection(graphResult: NamespaceGraphResult): string {
-  const setupCmd = `/skillbase-setup ${graphResult.namespace}`;
-  const graph = graphResult.graph;
-
-  if (graph === null || graph.journeys.length === 0) {
-    return `<div class="ns-panel-scroll">
-      <div class="banner banner-warn">
-        <span>No Learning Journeys stored for <strong>${escapeHtml(graphResult.namespace)}</strong> yet. Run <code>${escapeHtml(setupCmd)}</code> in your harness to generate guided walkthroughs and the interactive Skill Graph.</span>
-        <button class="primary" data-copy="${escapeHtml(setupCmd)}">Copy Command</button>
-      </div>
-      <p style="color:var(--lw-ink-muted);font-size:12.5px;margin-top:12px;">Switch to the <strong>${graph !== null ? 'Graph' : 'Skills'}</strong> segment to explore this Namespace now.</p>
-    </div>`;
+function renderInitialHubHtml(payload: LearnFlowWebviewPayload, setupCmd: string): string {
+  const groupedMap = new Map<string, string[]>();
+  for (const name of payload.skillOrder) {
+    const sk = payload.skills[name]!;
+    const group = sk.taskGroup ?? 'General';
+    const list = groupedMap.get(group);
+    if (list === undefined) {
+      groupedMap.set(group, [name]);
+    } else {
+      list.push(name);
+    }
   }
+  const grouped = [...groupedMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+  const missingBanner =
+    payload.graphStatus === 'missing'
+      ? `<div class="banner banner-warn" style="margin-top:20px;">
+          <span>No Skill Graph or Learning Journeys stored for <strong>${escapeHtml(payload.namespace)}</strong> yet. Run <code>${escapeHtml(setupCmd)}</code> in your harness to generate guided walkthroughs and dependency links.</span>
+          <button class="primary" data-copy="${escapeHtml(setupCmd)}">Copy Command</button>
+        </div>`
+      : '';
+
+  const routerSkill = payload.mentalModel.routerSkill;
+  const journeysSection =
+    payload.journeys.length > 0
+      ? `<section class="ed-section-gap">
+          <div class="ed-eyebrow">Guided Workflows</div>
+          <div class="ed-wf-strip">
+            ${payload.journeys
+              .map((j, idx) => {
+                const formattedTitle = formatArrows(j.title);
+                const stepCount = j.steps.length;
+                const ordinal = idx + 1 < 10 ? `0${idx + 1}` : String(idx + 1);
+                return `<button type="button" class="ed-wf-col" data-pick-journey="${escapeHtml(j.id)}">
+                  <div class="ed-wf-meta">
+                    <span>${ordinal} · ${escapeHtml(j.category)}</span>
+                    <span class="ed-wf-cta">Start ${stepCount}-step guide →</span>
+                  </div>
+                  <div class="ed-wf-name">${escapeHtml(formattedTitle)}</div>
+                  <div class="ed-wf-quote">“${escapeHtml(j.userPrompt)}”</div>
+                </button>`;
+              })
+              .join('')}
+          </div>
+          ${
+            routerSkill !== null
+              ? `<div class="ed-router-note">Not sure which workflow fits your task? Start with <code>/${escapeHtml(routerSkill)}</code> in your harness.</div>`
+              : ''
+          }
+        </section>`
+      : '';
+
+  const directorySection = `<section class="ed-section-gap">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
+      <span class="ed-eyebrow">Skills Directory</span>
+      <span style="font-size:12px;color:var(--ed-fg-3)">${payload.skillOrder.length} of ${payload.skillOrder.length}</span>
+    </div>
+    ${
+      grouped.length === 0
+        ? '<p class="ed-empty-msg">No skills installed in this Namespace yet.</p>'
+        : grouped
+            .map(
+              ([groupName, names]) => `<div class="ed-swiss-group">
+                <div class="ed-swiss-cat">
+                  <span class="ed-swiss-cat-name">${escapeHtml(groupName)}</span>
+                  <span class="ed-swiss-cat-count">${names.length} ${names.length === 1 ? 'skill' : 'skills'}</span>
+                </div>
+                <div class="ed-row-list">
+                  ${names
+                    .map((name) => {
+                      const sk = payload.skills[name]!;
+                      const edgeCount = payload.edges.filter(
+                        (e) => e.from === name || e.to === name,
+                      ).length;
+                      const docCount = collectSkillDocItems(
+                        sk,
+                        payload.workspaceDocPresence,
+                      ).length;
+                      const meta = [
+                        edgeCount > 0 ? `${edgeCount} ${edgeCount === 1 ? 'link' : 'links'}` : '',
+                        docCount > 0 ? `${docCount} ${docCount === 1 ? 'doc' : 'docs'}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      const statusAction =
+                        sk.status === 'conflict' ? 'openSkillInspector' : 'toggleSkill';
+                      return `<div class="ed-row${sk.status === 'disabled' ? ' is-disabled' : ''}" data-open-skill-graph="${escapeHtml(name)}" data-skill-name="${escapeHtml(name)}" data-scope-id="${escapeHtml(sk.scopeId)}">
+                        <div class="ed-row-left">
+                          <button type="button" class="ed-dot-btn${sk.status === 'conflict' ? ' is-conflict' : ''}" data-action="${statusAction}" data-scope-id="${escapeHtml(sk.scopeId)}" data-skill-name="${escapeHtml(name)}" title="Status: ${escapeHtml(sk.status)} (click to ${sk.status === 'conflict' ? 'inspect & resolve conflict' : 'toggle'})">
+                            <span class="status-dot ${escapeHtml(sk.status)}"></span>
+                          </button>
+                          <span class="ed-row-name">/${escapeHtml(name)}</span>
+                        </div>
+                        <span class="ed-row-desc">${escapeHtml(sk.summary)}</span>
+                        <div class="ed-row-right">
+                          ${meta ? `<span>${escapeHtml(meta)}</span>` : ''}
+                          <span class="ed-arrow">→</span>
+                        </div>
+                      </div>`;
+                    })
+                    .join('')}
+                </div>
+              </div>`,
+            )
+            .join('')
+    }
+  </section>`;
+
+  const filterTag =
+    payload.invocationFilter !== 'all'
+      ? `<span class="pill pill-warn">Filter: ${escapeHtml(payload.invocationFilter)}</span>`
+      : '';
+
+  return `<div class="ed-scroll">
+    <div class="ed-container">
+      <header>
+        <div class="ed-hero-top">
+          <div>
+            <h1 class="ed-title">${escapeHtml(payload.authorDisplayName)}</h1>
+            <p class="ed-subtitle">
+              <span class="ns-meta">${payload.activeSkillCount}/${payload.totalSkillCount} active</span>
+              <span>· Pick a workflow or click any skill to inspect its flow &amp; docs</span>
+              ${filterTag}
+            </p>
+          </div>
+          <div class="ed-hero-actions">
+            <button type="button" class="ed-action-link primary" data-action="enableNamespace" data-namespace="${escapeHtml(payload.namespace)}">Enable All</button>
+            <span class="ed-action-sep" aria-hidden="true"></span>
+            <button type="button" class="ed-action-link" data-action="disableNamespace" data-namespace="${escapeHtml(payload.namespace)}">Disable All</button>
+          </div>
+        </div>
+        <div class="ed-controls-bar">
+          <label class="ed-search-wrap">
+            <span class="ed-search-icon" aria-hidden="true">⌕</span>
+            <input id="learn-hub-search" class="ed-search-input" type="search" placeholder="Filter skills by name, category, or summary..." value="" />
+          </label>
+          <div class="ed-text-tabs" role="group" aria-label="Invocation filter">
+            <button type="button" class="ed-text-tab active" data-hub-inv="all">All (${payload.skillOrder.length})</button>
+            <button type="button" class="ed-text-tab" data-hub-inv="user">You invoke</button>
+            <button type="button" class="ed-text-tab" data-hub-inv="internal">Internal</button>
+          </div>
+        </div>
+      </header>
+      ${missingBanner}
+      ${journeysSection}
+      ${directorySection}
+    </div>
+  </div>`;
+}
+
+export function renderLearnFlowSection(
+  graphResult: NamespaceGraphResult,
+  options: LearnFlowRenderOptions = {},
+): string {
+  const setupCmd = `/skillbase-setup ${graphResult.namespace}`;
+  const payload = buildLearnFlowPayload(
+    graphResult,
+    options.workspaceDocPresence ?? {},
+    options.displayNameOverride,
+    options.invocationFilter ?? 'all',
+  );
 
   const staleBanner =
     graphResult.status === 'stale'
@@ -2056,56 +2540,31 @@ export function renderLearnFlowSection(graphResult: NamespaceGraphResult): strin
         </div></div>`
       : '';
 
-  const routerSkill = graph.mentalModel.routerSkill;
-  const initialTaskPicker = `<div class="task-picker"><div class="task-picker-inner">
-    <div class="tp-head">
-      <h2>Choose a workflow to walk through</h2>
-      <p>${escapeHtml(graph.mentalModel.headline)} — ${escapeHtml(graph.mentalModel.summary)}</p>
-    </div>
-    <div class="tp-grid">
-      ${graph.journeys
-        .map((j) => {
-          const formattedTitle = formatArrows(j.title);
-          const stepLabel = `${j.steps.length} ${j.steps.length === 1 ? 'step' : 'steps'}`;
-          return `<button class="tp-card" data-pick-journey="${escapeHtml(j.id)}">
-            <div class="tp-card-top"><span class="tp-cat">${escapeHtml(j.category)}</span><span>${escapeHtml(stepLabel)}</span></div>
-            <div class="tp-title">${escapeHtml(formattedTitle)}</div>
-            <div class="tp-quote">“${escapeHtml(j.userPrompt)}”</div>
-            <div class="tp-tagline">${escapeHtml(j.tagline)}</div>
-            <div class="tp-foot"><span>Start flow →</span></div>
-          </button>`;
-        })
-        .join('')}
-    </div>
-    ${
-      routerSkill !== null
-        ? `<div class="tp-router-note">
-            <span>Not sure which workflow fits your task? Start with <code>/${escapeHtml(routerSkill)}</code> in your harness.</span>
-          </div>`
-        : ''
-    }
-  </div></div>`;
-
-  return `${staleBanner}<div id="learn-root" class="learn-wrap">${initialTaskPicker}</div>`;
+  return `${staleBanner}<div id="learn-root" class="learn-wrap">${renderInitialHubHtml(payload, setupCmd)}</div>`;
 }
 
 export function renderLearnFlowScript(
   graphResult: NamespaceGraphResult,
   nonce: string,
   workspaceDocPresence: Readonly<Record<string, WorkspaceDocPresence>> = {},
+  options: Omit<LearnFlowRenderOptions, 'workspaceDocPresence'> = {},
 ): string {
-  const payload = buildLearnFlowPayload(graphResult, workspaceDocPresence);
-  if (payload === null || payload.journeys.length === 0) {
-    return '';
-  }
-
+  const payload = buildLearnFlowPayload(
+    graphResult,
+    workspaceDocPresence,
+    options.displayNameOverride,
+    options.invocationFilter ?? 'all',
+  );
+  const setupCmd = `/skillbase-setup ${graphResult.namespace}`;
   const jsonLiteral = serializeSafeInlineJson(payload);
   const metricsLiteral = serializeSafeInlineJson(LEARN_LAYOUT_METRICS);
+  const setupCmdLiteral = serializeSafeInlineJson(setupCmd);
 
   return `<script nonce="${escapeHtml(nonce)}">
 (function () {
   const data = ${jsonLiteral};
   const LW = ${metricsLiteral};
+  const setupCmd = ${setupCmdLiteral};
   const root = document.getElementById('learn-root');
   if (!root) return;
 
@@ -2129,6 +2588,19 @@ export function renderLearnFlowScript(
   const restoredJourney = sameNs && typeof saved.journeyId === 'string' && data.journeys.some((j) => j.id === saved.journeyId)
     ? saved.journeyId
     : null;
+  const restoredFocusSkill = sameNs && typeof saved.focusSkillId === 'string' && Boolean(data.skills[saved.focusSkillId])
+    ? saved.focusSkillId
+    : null;
+
+  let restoredMode = 'hub';
+  if (sameNs && saved.mode === 'journey' && restoredJourney) {
+    restoredMode = 'journey';
+  } else if (sameNs && saved.mode === 'skill' && restoredFocusSkill) {
+    restoredMode = 'skill';
+  } else if (sameNs && !saved.mode && restoredJourney) {
+    restoredMode = 'journey';
+  }
+
   const activeJourneyObj = restoredJourney ? data.journeys.find((j) => j.id === restoredJourney) : null;
   const maxIdx = activeJourneyObj ? Math.max(0, activeJourneyObj.steps.length - 1) : 0;
   const restoredStep = sameNs && typeof saved.stepIndex === 'number'
@@ -2142,6 +2614,7 @@ export function renderLearnFlowScript(
   let restoredDetour = null;
   if (
     sameNs &&
+    restoredMode === 'journey' &&
     restoredStepObj &&
     saved.activeDetour &&
     typeof saved.activeDetour === 'object' &&
@@ -2165,6 +2638,7 @@ export function renderLearnFlowScript(
   }
   const restoredHelper =
     sameNs &&
+    restoredMode === 'journey' &&
     restoredStepObj &&
     typeof saved.activeHelper === 'string' &&
     validNodeIds.has(saved.activeHelper) &&
@@ -2175,17 +2649,27 @@ export function renderLearnFlowScript(
 
   const restoredCameraMode = sameNs && saved.cameraMode === 'focus' ? 'focus' : 'fit';
   const restoredShowCanvasDocs = sameNs && typeof saved.showCanvasDocs === 'boolean' ? saved.showCanvasDocs : true;
+  const restoredSearch = sameNs && typeof saved.search === 'string' ? saved.search : '';
+  const restoredInvFilter =
+    sameNs && (saved.invFilter === 'user' || saved.invFilter === 'internal' || saved.invFilter === 'all')
+      ? saved.invFilter
+      : 'all';
 
   const state = {
-    journeyId: restoredJourney,
+    mode: restoredMode,
+    journeyId: restoredMode === 'journey' ? restoredJourney : null,
     stepIndex: restoredStep,
     maxRevealed: restoredMaxRevealed,
+    focusSkillId: restoredMode === 'skill' ? restoredFocusSkill : null,
+    skillHistory: restoredMode === 'skill' && restoredFocusSkill ? [restoredFocusSkill] : [],
     activeDetour: restoredDetour,
     activeHelper: restoredHelper,
     activeStepPopover: null,
     docsPopoverSkill: null,
     cameraMode: restoredCameraMode,
     showCanvasDocs: restoredShowCanvasDocs,
+    search: restoredSearch,
+    invFilter: restoredInvFilter,
     learnDir: 'none',
     cam: { scale: 1, tx: 0, ty: 0 },
     camInit: false,
@@ -2197,7 +2681,6 @@ export function renderLearnFlowScript(
     panStartY: 0,
   };
 
-  let pulseRafs = [];
   let camRaf = null;
   let frameRaf = null;
   let resizeObserver = null;
@@ -2215,13 +2698,17 @@ export function renderLearnFlowScript(
 
   function persistLearnState() {
     writePersisted({
+      mode: state.mode,
       journeyId: state.journeyId,
       stepIndex: state.stepIndex,
       maxRevealed: state.maxRevealed,
+      focusSkillId: state.focusSkillId,
       activeDetour: state.activeDetour,
       activeHelper: state.activeHelper,
       cameraMode: state.cameraMode,
       showCanvasDocs: state.showCanvasDocs,
+      search: state.search,
+      invFilter: state.invFilter,
     });
   }
 
@@ -2364,11 +2851,29 @@ export function renderLearnFlowScript(
     return el;
   }
 
-  function clearPulses() {
-    for (const raf of pulseRafs) {
-      globalThis.cancelAnimationFrame(raf);
-    }
-    pulseRafs = [];
+  function appendContinuousFlowPulse(pulseLayer, pathId, options) {
+    const opts = options || {};
+    const glow = opts.detour ? 'url(#lwDetourGlow)' : opts.helper ? 'url(#lwHelperGlow)' : 'url(#lwPulseGlow)';
+    const core = opts.detour ? '#cbb8ff' : opts.helper ? '#f7be59' : '#70b8ff';
+    const dur = opts.dur || (opts.helper ? '2.2s' : '2.4s');
+    const delay = opts.delay || '0s';
+    const grp = lwSvgEl('g', { 'pointer-events': 'none' });
+    grp.append(
+      lwSvgEl('circle', { r: opts.helper ? 9.5 : 11.5, fill: glow }),
+      lwSvgEl('circle', { r: opts.helper ? 2.8 : 3.5, fill: core }),
+    );
+    const anim = lwSvgEl('animateMotion', {
+      dur,
+      begin: delay,
+      repeatCount: 'indefinite',
+      keyPoints: '0;1',
+      keyTimes: '0;1',
+      calcMode: 'spline',
+      keySplines: '0.42 0 0.58 1',
+    });
+    anim.append(lwSvgEl('mpath', { href: '#' + pathId }));
+    grp.append(anim);
+    pulseLayer.append(grp);
   }
 
   function cancelCameraAnimations() {
@@ -2395,11 +2900,6 @@ export function renderLearnFlowScript(
       navAbortController = null;
     }
     boundNavWrap = null;
-  }
-
-  function isLearnPanelVisible() {
-    const panel = document.getElementById('ns-panel-learn');
-    return Boolean(panel && !panel.classList.contains('hidden'));
   }
 
   function openInspectorForSkill(skillId) {
@@ -2478,98 +2978,17 @@ export function renderLearnFlowScript(
     return '<div class="md-docs-card">' + rows.join('') + '</div>';
   }
 
-  function computeProgressiveLayout(journey) {
-    const total = journey.steps.length;
-    if (total === 0) {
-      return {
-        mainNodes: [],
-        helperNodes: [],
-        detourNode: null,
-        docNodes: [],
-        docStats: { totalDocs: 0, hasRead: false, hasWrite: false, hasRw: false, hasMissing: false },
-        useTiers: false,
-        bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
-      };
-    }
-    const clampedStep = Math.max(0, Math.min(state.stepIndex, total - 1));
-    const visibleCount = Math.min(Math.max(state.maxRevealed, clampedStep) + 1, total);
-    const useTiers = total >= LW.TIER_THRESHOLD;
-    const colsPerRow = LW.COLS_PER_ROW;
-    const totalRows = useTiers ? Math.ceil(total / colsPerRow) : 1;
-
-    const mainNodes = [];
-    for (let i = 0; i < visibleCount; i++) {
-      const st = journey.steps[i];
-      let cx, cy, row = 0, col = i, dir = 1;
-      if (!useTiers) {
-        cx = i * LW.STEP_DX;
-        cy = LW.WAVE_SINGLE[i % LW.WAVE_SINGLE.length];
-      } else {
-        row = Math.floor(i / colsPerRow);
-        const colInRow = i % colsPerRow;
-        dir = row % 2 === 0 ? 1 : -1;
-        col = dir === 1 ? colInRow : colsPerRow - 1 - colInRow;
-        cx = col * LW.STEP_DX;
-        const baseRowY = (row - (totalRows - 1) / 2) * LW.ROW_DY;
-        cy = baseRowY + LW.WAVE_TIER[colInRow % LW.WAVE_TIER.length];
-      }
-      mainNodes.push({
-        index: i,
-        row,
-        col,
-        dir,
-        step: st,
-        cx,
-        cy,
-        w: LW.MAIN_W,
-        h: LW.MAIN_H,
-        status: i === clampedStep ? 'active' : i < clampedStep ? 'completed' : 'future',
-      });
-    }
-
-    const activeNode = mainNodes[clampedStep] || mainNodes[0];
-    const helperNodes = [];
-    const invokes = (activeNode && activeNode.step && activeNode.step.invokes) || [];
-    if (activeNode && invokes.length > 0 && !state.activeDetour) {
-      const startX = activeNode.cx - ((invokes.length - 1) * LW.HELPER_DX) / 2;
-      invokes.forEach((id, idx) => {
-        helperNodes.push({
-          id,
-          parentSkillId: activeNode.step.node,
-          cx: startX + idx * LW.HELPER_DX,
-          cy: activeNode.cy + LW.HELPER_DY,
-          w: LW.HELPER_W,
-          h: LW.HELPER_H,
-        });
-      });
-    }
-
-    let detourNode = null;
-    if (activeNode && state.activeDetour) {
-      const onRightFlank = useTiers && activeNode.dir === -1 && activeNode.col === colsPerRow - 1;
-      const detourDx = onRightFlank ? LW.DETOUR_DX_LEFT : LW.DETOUR_DX_RIGHT;
-      detourNode = {
-        target: state.activeDetour.target,
-        label: state.activeDetour.label,
-        kind: state.activeDetour.kind,
-        cx: activeNode.cx + detourDx,
-        cy: activeNode.cy + LW.DETOUR_DY,
-        w: LW.DETOUR_W,
-        h: LW.DETOUR_H,
-      };
-    }
-
+  function buildDocNodesForHosts(hosts, hasHelpers) {
     const docNodes = [];
     const docStats = { totalDocs: 0, hasRead: false, hasWrite: false, hasRw: false, hasMissing: false };
-    const hasHelpers = helperNodes.length > 0;
 
-    for (const m of mainNodes) {
-      const items = collectSkillDocItems(m.step.node);
+    for (const host of hosts) {
+      const items = collectSkillDocItems(host.skillId);
       if (items.length === 0) continue;
       docStats.totalDocs += items.length;
 
-      const isActiveStep = m.status === 'active';
-      const placedAbove = isActiveStep && hasHelpers;
+      const isActiveStep = host.isActive;
+      const placedAbove = Boolean(host.forceDocsAbove || (isActiveStep && hasHelpers));
       const expandAll = isActiveStep && state.cameraMode === 'focus';
       const maxVisible = expandAll ? items.length : LW.DOC_FIT_MAX_VISIBLE;
       const shown = items.slice(0, maxVisible);
@@ -2604,28 +3023,27 @@ export function renderLearnFlowScript(
 
       chipRows.forEach((rowChips, rowIdx) => {
         const totalW = rowChips.reduce((acc, c) => acc + c.w, 0) + LW.DOC_GAP * (rowChips.length - 1);
-        let cursorX = m.cx - totalW / 2;
+        let cursorX = host.cx - totalW / 2;
         const offsetFromCard = LW.DOC_OFFSET_Y + rowIdx * LW.DOC_ROW_PITCH;
         const chipCy = placedAbove
-          ? m.cy - m.h / 2 - offsetFromCard - LW.DOC_PILL_H / 2
-          : m.cy + m.h / 2 + offsetFromCard + LW.DOC_PILL_H / 2;
+          ? host.cy - host.h / 2 - offsetFromCard - LW.DOC_PILL_H / 2
+          : host.cy + host.h / 2 + offsetFromCard + LW.DOC_PILL_H / 2;
 
         for (const chip of rowChips) {
-          const chipCx = cursorX + chip.w / 2;
           docNodes.push({
             kind: chip.kind,
-            skillId: m.step.node,
-            stepIndex: m.index,
-            parentCx: m.cx,
-            parentCy: m.cy,
-            parentH: m.h,
+            skillId: host.skillId,
+            stepIndex: host.index || 0,
+            parentCx: host.cx,
+            parentCy: host.cy,
+            parentH: host.h,
             isActiveStep,
             placedAbove,
             row: rowIdx,
             label: chip.label,
             totalDocCount: items.length,
             item: chip.item,
-            cx: chipCx,
+            cx: cursorX + chip.w / 2,
             cy: chipCy,
             w: chip.w,
             h: LW.DOC_PILL_H,
@@ -2635,17 +3053,233 @@ export function renderLearnFlowScript(
       });
     }
 
-    const activeDocBoxes = state.showCanvasDocs ? docNodes : [];
-    const all = mainNodes.concat(helperNodes, detourNode ? [detourNode] : [], activeDocBoxes);
+    return { docNodes, docStats };
+  }
+
+  function computeBoundsFromBoxes(boxes, extraRight) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const b of all) {
+    for (const b of boxes) {
       minX = Math.min(minX, b.cx - b.w / 2);
       maxX = Math.max(maxX, b.cx + b.w / 2);
       minY = Math.min(minY, b.cy - b.h / 2);
       maxY = Math.max(maxY, b.cy + b.h / 2);
     }
-    if (useTiers && mainNodes.length >= 4) maxX += LW.TURNAROUND_PAD_X;
-    return { mainNodes, helperNodes, detourNode, docNodes, docStats, useTiers, bounds: { minX, minY, maxX, maxY } };
+    if (extraRight) maxX += extraRight;
+    return { minX, minY, maxX, maxY };
+  }
+
+  function computeProgressiveLayout(journey) {
+    const total = journey.steps.length;
+    if (total === 0) {
+      return {
+        mainNodes: [],
+        helperNodes: [],
+        detourNodes: [],
+        docNodes: [],
+        docStats: { totalDocs: 0, hasRead: false, hasWrite: false, hasRw: false, hasMissing: false },
+        useTiers: false,
+        activeFocusBox: null,
+        bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+      };
+    }
+    const clampedStep = Math.max(0, Math.min(state.stepIndex, total - 1));
+    const visibleCount = Math.min(Math.max(state.maxRevealed, clampedStep) + 1, total);
+    const useTiers = total >= LW.TIER_THRESHOLD;
+    const colsPerRow = LW.COLS_PER_ROW;
+    const totalRows = useTiers ? Math.ceil(total / colsPerRow) : 1;
+
+    const mainNodes = [];
+    for (let i = 0; i < visibleCount; i++) {
+      const st = journey.steps[i];
+      let cx, cy, row = 0, col = i, dir = 1;
+      if (!useTiers) {
+        cx = i * LW.STEP_DX;
+        cy = LW.WAVE_SINGLE[i % LW.WAVE_SINGLE.length];
+      } else {
+        row = Math.floor(i / colsPerRow);
+        const colInRow = i % colsPerRow;
+        dir = row % 2 === 0 ? 1 : -1;
+        col = dir === 1 ? colInRow : colsPerRow - 1 - colInRow;
+        cx = col * LW.STEP_DX;
+        const baseRowY = (row - (totalRows - 1) / 2) * LW.ROW_DY;
+        cy = baseRowY + LW.WAVE_TIER[colInRow % LW.WAVE_TIER.length];
+      }
+      mainNodes.push({
+        index: i,
+        row,
+        col,
+        dir,
+        step: st,
+        skillId: st.node,
+        cx,
+        cy,
+        w: LW.MAIN_W,
+        h: LW.MAIN_H,
+        status: i === clampedStep ? 'active' : i < clampedStep ? 'completed' : 'future',
+        isActive: i === clampedStep,
+      });
+    }
+
+    const activeNode = mainNodes[clampedStep] || mainNodes[0];
+    const helperNodes = [];
+    const invokes = (activeNode && activeNode.step && activeNode.step.invokes) || [];
+    if (activeNode && invokes.length > 0 && !state.activeDetour) {
+      const startX = activeNode.cx - ((invokes.length - 1) * LW.HELPER_DX) / 2;
+      invokes.forEach((id, idx) => {
+        helperNodes.push({
+          id,
+          parentSkillId: activeNode.step.node,
+          cx: startX + idx * LW.HELPER_DX,
+          cy: activeNode.cy + LW.HELPER_DY,
+          w: LW.HELPER_W,
+          h: LW.HELPER_H,
+        });
+      });
+    }
+
+    const detourNodes = [];
+    if (activeNode && state.activeDetour) {
+      const onRightFlank = useTiers && activeNode.dir === -1 && activeNode.col === colsPerRow - 1;
+      const detourDx = onRightFlank ? LW.DETOUR_DX_LEFT : LW.DETOUR_DX_RIGHT;
+      detourNodes.push({
+        target: state.activeDetour.target,
+        label: state.activeDetour.label,
+        kind: state.activeDetour.kind,
+        cx: activeNode.cx + detourDx,
+        cy: activeNode.cy + LW.DETOUR_DY,
+        w: LW.DETOUR_W,
+        h: LW.DETOUR_H,
+      });
+    }
+
+    const built = buildDocNodesForHosts(mainNodes, helperNodes.length > 0);
+    const all = mainNodes.concat(helperNodes, detourNodes, state.showCanvasDocs ? built.docNodes : []);
+    const bounds = computeBoundsFromBoxes(all, useTiers && mainNodes.length >= 4 ? LW.TURNAROUND_PAD_X : 0);
+    return {
+      mainNodes,
+      helperNodes,
+      detourNodes,
+      docNodes: built.docNodes,
+      docStats: built.docStats,
+      useTiers,
+      activeFocusBox: activeNode,
+      bounds,
+    };
+  }
+
+  function computeSingleSkillLayout(skillId) {
+    const edges = data.edges.filter((e) => e.from === skillId || e.to === skillId);
+    const leftIds = [], rightIds = [], topIds = [], bottomIds = [];
+    const edgeByNeighbor = new Map();
+    const seen = new Set([skillId]);
+
+    for (const e of edges) {
+      const other = e.from === skillId ? e.to : e.from;
+      if (!edgeByNeighbor.has(other)) edgeByNeighbor.set(other, e);
+      if (seen.has(other)) continue;
+      seen.add(other);
+      if (e.kind === 'detour' || e.kind === 'alternative-to') topIds.push(other);
+      else if (e.kind === 'invokes' && e.from === skillId) bottomIds.push(other);
+      else if ((e.kind === 'flows-into' && e.to === skillId) || (e.kind === 'requires' && e.from === skillId) || (e.kind === 'invokes' && e.to === skillId)) leftIds.push(other);
+      else rightIds.push(other);
+    }
+
+    const centerNode = {
+      id: skillId,
+      skillId,
+      index: 0,
+      cx: 0,
+      cy: 0,
+      w: LW.MAIN_W,
+      h: LW.MAIN_H,
+      zone: 'center',
+      isActive: true,
+      forceDocsAbove: bottomIds.length > 0 && topIds.length === 0,
+    };
+
+    const sideNodes = [];
+    const placeCol = (ids, x, zone) => {
+      const limited = ids.slice(0, 4);
+      const totalH = (limited.length - 1) * LW.SINGLE_SIDE_GAP_Y;
+      limited.forEach((id, i) => {
+        sideNodes.push({
+          id,
+          skillId: id,
+          cx: x,
+          cy: -totalH / 2 + i * LW.SINGLE_SIDE_GAP_Y,
+          w: LW.MAIN_W,
+          h: LW.MAIN_H,
+          zone,
+        });
+      });
+    };
+    placeCol(leftIds, -LW.SINGLE_SIDE_DX, 'left');
+    placeCol(rightIds, LW.SINGLE_SIDE_DX, 'right');
+
+    const built = buildDocNodesForHosts([centerNode], bottomIds.length > 0 && topIds.length === 0);
+    let lowestDocBottom = centerNode.cy + centerNode.h / 2;
+    if (state.showCanvasDocs) {
+      for (const d of built.docNodes) {
+        if (!d.placedAbove) lowestDocBottom = Math.max(lowestDocBottom, d.cy + d.h / 2);
+      }
+    }
+    const helperCy = Math.max(LW.SINGLE_HELPER_DY, lowestDocBottom + 34 + LW.HELPER_H / 2);
+
+    const helperNodes = [];
+    const limitedHelpers = bottomIds.slice(0, 3);
+    if (limitedHelpers.length > 0) {
+      const startX = -((limitedHelpers.length - 1) * LW.HELPER_DX) / 2;
+      limitedHelpers.forEach((id, idx) => {
+        helperNodes.push({
+          id,
+          skillId: id,
+          parentSkillId: skillId,
+          cx: startX + idx * LW.HELPER_DX,
+          cy: helperCy,
+          w: LW.HELPER_W,
+          h: LW.HELPER_H,
+        });
+      });
+    }
+
+    const detourNodes = [];
+    const limitedDetours = topIds.slice(0, 3);
+    if (limitedDetours.length > 0) {
+      const gap = LW.DETOUR_W + 24;
+      const startX = -((limitedDetours.length - 1) * gap) / 2;
+      limitedDetours.forEach((id, idx) => {
+        const nb = edgeByNeighbor.get(id);
+        detourNodes.push({
+          target: id,
+          label: (nb && nb.label) || 'detour',
+          kind: (nb && nb.kind) || 'detour',
+          cx: startX + idx * gap,
+          cy: LW.SINGLE_DETOUR_DY,
+          w: LW.DETOUR_W,
+          h: LW.DETOUR_H,
+        });
+      });
+    }
+
+    const posMap = new Map();
+    posMap.set(skillId, centerNode);
+    for (const n of sideNodes) posMap.set(n.id, n);
+    for (const h of helperNodes) posMap.set(h.id, h);
+    for (const dn of detourNodes) posMap.set(dn.target, dn);
+
+    const all = [centerNode].concat(sideNodes, helperNodes, detourNodes, state.showCanvasDocs ? built.docNodes : []);
+    return {
+      centerNode,
+      sideNodes,
+      helperNodes,
+      detourNodes,
+      docNodes: built.docNodes,
+      docStats: built.docStats,
+      edges,
+      posMap,
+      activeFocusBox: centerNode,
+      bounds: computeBoundsFromBoxes(all, 0),
+    };
   }
 
   function lwMainConnectorSpec(a, b) {
@@ -2671,42 +3305,6 @@ export function renderLearnFlowScript(
       labelX: xEdge + (rightSide ? 56 : -56),
       labelY: (a.cy + b.cy) / 2,
     };
-  }
-
-  function launchPulse(pulseLayer, pathEl, durationMs, options) {
-    let len = 0;
-    try { len = pathEl.getTotalLength(); } catch { return; }
-    if (!len || !Number.isFinite(len)) return;
-    const opts = options || {};
-    const glow = opts.detour ? 'url(#lwDetourGlow)' : opts.helper ? 'url(#lwHelperGlow)' : 'url(#lwPulseGlow)';
-    const core = opts.detour ? '#8b6eff' : opts.helper ? '#e59a24' : '#0071e3';
-    const grp = lwSvgEl('g', { 'pointer-events': 'none', opacity: '0' });
-    grp.append(
-      lwSvgEl('circle', { r: opts.helper ? 9.5 : 13, fill: glow }),
-      lwSvgEl('circle', { r: opts.helper ? 3 : 4.2, fill: core }),
-    );
-    pulseLayer.append(grp);
-    const delayMs = opts.delay || 0;
-    let startTs = null;
-    const step = (now) => {
-      if (startTs === null) startTs = now + delayMs;
-      if (now < startTs) {
-        pulseRafs.push(globalThis.requestAnimationFrame(step));
-        return;
-      }
-      const raw = Math.min(1, (now - startTs) / durationMs);
-      const eased = 1 - Math.pow(1 - raw, 3);
-      const pt = pathEl.getPointAtLength(eased * len);
-      grp.setAttribute('transform', 'translate(' + pt.x.toFixed(1) + ', ' + pt.y.toFixed(1) + ')');
-      const fade = raw > 0.78 ? 1 - (raw - 0.78) / 0.22 : 1;
-      grp.setAttribute('opacity', fade.toFixed(2));
-      if (raw < 1) {
-        pulseRafs.push(globalThis.requestAnimationFrame(step));
-      } else {
-        grp.remove();
-      }
-    };
-    pulseRafs.push(globalThis.requestAnimationFrame(step));
   }
 
   function applyCamTransform() {
@@ -2762,7 +3360,7 @@ export function renderLearnFlowScript(
     const worldH = Math.max(130, bounds.maxY - bounds.minY);
     const usableW = Math.max(180, rect.width - padX * 2);
     const usableH = Math.max(160, rect.height - padTop - padBottom);
-    const s = Math.max(0.5, Math.min(1.06, Math.min(usableW / worldW, usableH / worldH)));
+    const s = Math.max(0.45, Math.min(1.06, Math.min(usableW / worldW, usableH / worldH)));
     const tx = rect.width / 2 - ((bounds.minX + bounds.maxX) / 2) * s;
     const ty = padTop + usableH / 2 - ((bounds.minY + bounds.maxY) / 2) * s;
     animateCameraTo({ scale: s, tx, ty }, animate, 500);
@@ -2771,9 +3369,8 @@ export function renderLearnFlowScript(
   function focusActiveStepCamera(layout, animate) {
     const wrap = document.getElementById('learn-canvas-wrap');
     const vp = document.getElementById('learn-vp');
-    if (!wrap || !vp || !layout || layout.mainNodes.length === 0) return;
-    const activeNode = layout.mainNodes[state.stepIndex] || layout.mainNodes[0];
-    if (!activeNode) return;
+    if (!wrap || !vp || !layout || !layout.activeFocusBox) return;
+    const activeNode = layout.activeFocusBox;
 
     const rect = wrap.getBoundingClientRect();
     if (rect.width < 40 || rect.height < 40) return;
@@ -2783,19 +3380,18 @@ export function renderLearnFlowScript(
     let minY = activeNode.cy - 92;
     let maxY = activeNode.cy + 92;
 
-    for (const h of layout.helperNodes) {
+    for (const h of layout.helperNodes || []) {
       minX = Math.min(minX, h.cx - h.w / 2 - 14);
       maxX = Math.max(maxX, h.cx + h.w / 2 + 14);
       maxY = Math.max(maxY, h.cy + h.h / 2 + 20);
     }
-    if (layout.detourNode) {
-      const dn = layout.detourNode;
+    for (const dn of layout.detourNodes || []) {
       minX = Math.min(minX, dn.cx - dn.w / 2 - 14);
       maxX = Math.max(maxX, dn.cx + dn.w / 2 + 14);
       minY = Math.min(minY, dn.cy - dn.h / 2 - 18);
     }
     if (state.showCanvasDocs) {
-      for (const d of layout.docNodes) {
+      for (const d of layout.docNodes || []) {
         if (!d.isActiveStep) continue;
         minX = Math.min(minX, d.cx - d.w / 2 - 14);
         maxX = Math.max(maxX, d.cx + d.w / 2 + 14);
@@ -2870,7 +3466,12 @@ export function renderLearnFlowScript(
         '<button type="button" class="lw-pop-close" data-close-helper="1" aria-label="Close popover">×</button>' +
       '</div>' +
       '<p class="lw-pop-summary">' + formatInlineCode((sk && sk.summary) || 'Helper skill invoked under the hood.') + '</p>' +
-      '<button type="button" class="lw-pop-link" data-learn-open-skill="' + esc(state.activeHelper) + '">Open in Skill Inspector ↗</button>';
+      '<div class="lw-pop-actions">' +
+        '<button type="button" class="lw-pop-link" data-learn-open-skill="' + esc(state.activeHelper) + '">Open in Skill Inspector ↗</button>' +
+        (data.skills[state.activeHelper]
+          ? '<button type="button" class="lw-pop-link secondary" data-open-skill-graph="' + esc(state.activeHelper) + '">Skill graph →</button>'
+          : '') +
+      '</div>';
   }
 
   function renderCanvasPopover(anchorEl) {
@@ -2886,7 +3487,7 @@ export function renderLearnFlowScript(
       pop.innerHTML =
         '<div class="md-docs-pop-head">' +
           '<div>' +
-            '<div class="lw-pop-kicker is-active-step">Active step</div>' +
+            '<div class="lw-pop-kicker is-active-step">' + (state.mode === 'journey' ? 'Active step' : 'Focused skill') + '</div>' +
             '<div class="md-docs-pop-title">/' + esc(skillId) + '</div>' +
             (role ? '<div class="md-docs-pop-sub">' + esc(lwFormat(role)) + '</div>' : '') +
           '</div>' +
@@ -2894,7 +3495,12 @@ export function renderLearnFlowScript(
         '</div>' +
         '<p class="lw-pop-summary">' + formatInlineCode((sk && sk.summary) || 'No explanation stored yet.') + '</p>' +
         docsHtml +
-        '<button type="button" class="lw-pop-link" data-learn-open-skill="' + esc(skillId) + '">Open in Skill Inspector ↗</button>';
+        '<div class="lw-pop-actions">' +
+          '<button type="button" class="lw-pop-link" data-learn-open-skill="' + esc(skillId) + '">Open in Skill Inspector ↗</button>' +
+          (state.mode === 'journey' && data.skills[skillId]
+            ? '<button type="button" class="lw-pop-link secondary" data-open-skill-graph="' + esc(skillId) + '">Skill graph →</button>'
+            : '') +
+        '</div>';
       positionCanvasPopover(pop, anchorEl);
       return;
     }
@@ -3039,14 +3645,15 @@ export function renderLearnFlowScript(
     };
 
     if (legend) {
-      const hasHelpers = Boolean(layout && layout.helperNodes.length > 0 && !state.activeDetour);
+      const hasHelpers = Boolean(layout && layout.helperNodes && layout.helperNodes.length > 0 && !state.activeDetour);
+      const hasDetour = Boolean(state.activeDetour || (layout && layout.detourNodes && layout.detourNodes.length > 0));
       const parts = [
-        '<span class="leg-item"><span class="leg-dot" style="background:var(--lw-accent)"></span>Active step</span>',
+        '<span class="leg-item"><span class="leg-dot" style="background:var(--lw-accent)"></span>' + (state.mode === 'journey' ? 'Active step' : 'Focused skill') + '</span>',
       ];
       if (hasHelpers) {
         parts.push('<span class="leg-item"><span class="leg-dot" style="background:var(--lw-helper-stroke)"></span>Invoked helper</span>');
       }
-      if (state.activeDetour) {
+      if (hasDetour) {
         parts.push('<span class="leg-item"><span class="leg-dot" style="background:var(--lw-detour-stroke)"></span>Detour branch</span>');
       }
       if (state.showCanvasDocs && stats.totalDocs > 0) {
@@ -3164,7 +3771,7 @@ export function renderLearnFlowScript(
     disconnectResizeObserver();
     if (typeof globalThis.ResizeObserver === 'function') {
       resizeObserver = new globalThis.ResizeObserver(() => {
-        if (state.journeyId && isLearnPanelVisible()) {
+        if (state.mode !== 'hub') {
           applyCurrentCameraFraming(false);
         }
       });
@@ -3172,20 +3779,8 @@ export function renderLearnFlowScript(
     }
   }
 
-  function renderConstellation(journey, animateOverride) {
-    const svg = document.getElementById('learn-svg');
-    const wrap = document.getElementById('learn-canvas-wrap');
-    if (!svg || !wrap) return;
-
-    clearPulses();
-    cancelCameraAnimations();
-    const layout = computeProgressiveLayout(journey);
-    lastLayout = layout;
-    lastBounds = layout.bounds;
-    const dir = state.learnDir || 'none';
-    state.learnDir = 'none';
-
-    svg.innerHTML =
+  function buildSvgSkeleton() {
+    return (
       '<defs>' +
         '<filter id="lwCardShadow" x="-16%" y="-20%" width="132%" height="150%">' +
           '<feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.09" />' +
@@ -3212,8 +3807,23 @@ export function renderLearnFlowScript(
           '<path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="context-stroke" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />' +
         '</marker>' +
       '</defs>' +
-      '<g id="learn-vp"><g id="lw-edges"></g><g id="lw-docs" class="md-svg-doc-layer"></g><g id="lw-pulses"></g><g id="lw-nodes"></g></g>';
+      '<g id="learn-vp"><g id="lw-edges"></g><g id="lw-docs" class="md-svg-doc-layer"></g><g id="lw-pulses"></g><g id="lw-nodes"></g></g>'
+    );
+  }
 
+  function renderJourneyConstellation(journey, animateOverride) {
+    const svg = document.getElementById('learn-svg');
+    const wrap = document.getElementById('learn-canvas-wrap');
+    if (!svg || !wrap) return;
+
+    cancelCameraAnimations();
+    const layout = computeProgressiveLayout(journey);
+    lastLayout = layout;
+    lastBounds = layout.bounds;
+    const dir = state.learnDir || 'none';
+    state.learnDir = 'none';
+
+    svg.innerHTML = buildSvgSkeleton();
     const edgesLayer = svg.querySelector('#lw-edges');
     const pulseLayer = svg.querySelector('#lw-pulses');
     const nodesLayer = svg.querySelector('#lw-nodes');
@@ -3224,13 +3834,19 @@ export function renderLearnFlowScript(
       const spec = lwMainConnectorSpec(a, b);
       const isRecent = i === state.stepIndex - 1;
       const animateMain = dir === 'forward' && isRecent;
+      const pathId = 'lw-j-edge-' + i;
       const path = lwSvgEl('path', {
+        id: pathId,
         d: spec.d,
         pathLength: '1',
         class: 'lw-edge-main' + (isRecent ? ' is-recent' : '') + (animateMain ? ' lw-is-drawing' : ''),
         'marker-end': 'url(#lwArrowMain)',
       });
       edgesLayer.append(path);
+      appendContinuousFlowPulse(pulseLayer, pathId, {
+        dur: (2.1 + (i % 3) * 0.25).toFixed(2) + 's',
+        delay: (i * 0.35).toFixed(2) + 's',
+      });
 
       const edgeInfo = lwFindEdge(a.step.node, b.step.node);
       if (edgeInfo && edgeInfo.label) {
@@ -3257,7 +3873,6 @@ export function renderLearnFlowScript(
         pillG.append(txt);
         edgesLayer.append(pillG);
       }
-      if (animateMain) launchPulse(pulseLayer, path, 500, {});
     }
 
     const activeMain = layout.mainNodes[state.stepIndex];
@@ -3269,32 +3884,41 @@ export function renderLearnFlowScript(
         const x2 = h.cx;
         const y2 = h.cy - h.h / 2 - 2;
         const midY = y1 + (y2 - y1) * 0.54;
+        const pathId = 'lw-j-helper-' + idx;
         const d = 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + midY + ', ' + x2 + ' ' + midY + ', ' + x2 + ' ' + y2;
         const path = lwSvgEl('path', {
+          id: pathId,
           d,
           pathLength: '1',
           class: 'lw-edge-helper' + (animateHelpers ? ' lw-is-drawing' : ''),
         });
         if (animateHelpers && idx > 0) path.style.animationDelay = idx * 40 + 'ms';
         edgesLayer.append(path);
-        if (animateHelpers) launchPulse(pulseLayer, path, 440, { helper: true, delay: idx * 40 });
+        appendContinuousFlowPulse(pulseLayer, pathId, {
+          helper: true,
+          dur: '2.1s',
+          delay: (idx * 0.45).toFixed(2) + 's',
+        });
       });
     }
 
-    if (activeMain && layout.detourNode) {
-      const dn = layout.detourNode;
+    if (activeMain && layout.detourNodes.length > 0) {
+      const dn = layout.detourNodes[0];
       const x1 = activeMain.cx;
       const y1 = activeMain.cy - activeMain.h / 2;
       const x2 = dn.cx;
       const y2 = dn.cy + dn.h / 2 + 2;
       const midY = y1 + (y2 - y1) * 0.5;
+      const pathId = 'lw-j-detour-0';
       const d = 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + midY + ', ' + x2 + ' ' + midY + ', ' + x2 + ' ' + y2;
-      const path = lwSvgEl('path', {
-        d,
-        class: 'lw-edge-detour' + (dir === 'detour' ? ' lw-is-drawing-detour' : ''),
-      });
-      edgesLayer.append(path);
-      if (dir === 'detour') launchPulse(pulseLayer, path, 460, { detour: true });
+      edgesLayer.append(
+        lwSvgEl('path', {
+          id: pathId,
+          d,
+          class: 'lw-edge-detour' + (dir === 'detour' ? ' lw-is-drawing-detour' : ''),
+        }),
+      );
+      appendContinuousFlowPulse(pulseLayer, pathId, { detour: true, dur: '2.2s', delay: '0.1s' });
     }
 
     renderDocLayer(layout);
@@ -3382,8 +4006,8 @@ export function renderLearnFlowScript(
       });
     }
 
-    if (layout.detourNode) {
-      const dn = layout.detourNode;
+    if (layout.detourNodes.length > 0) {
+      const dn = layout.detourNodes[0];
       const kindLabel = dn.kind === 'alternative-to' ? 'Alternative' : 'Detour';
       const entering = dir === 'detour';
       const g = lwSvgEl('g', {
@@ -3425,90 +4049,430 @@ export function renderLearnFlowScript(
     });
   }
 
-  function renderTaskPicker() {
-    unbindCanvasNavigation();
-    disconnectResizeObserver();
-    clearPulses();
-    cancelCameraAnimations();
-    const routerSkill = data.mentalModel.routerSkill;
-    root.innerHTML =
-      '<div class="task-picker"><div class="task-picker-inner">' +
-        '<div class="tp-head">' +
-          '<h2>Choose a workflow to walk through</h2>' +
-          '<p>' + esc(data.mentalModel.headline) + ' — ' + esc(data.mentalModel.summary) + '</p>' +
-        '</div>' +
-        '<div class="tp-grid">' +
-          data.journeys.map((j) => {
-            const stepLabel = j.steps.length + (j.steps.length === 1 ? ' step' : ' steps');
-            return '<button class="tp-card" data-pick-journey="' + esc(j.id) + '">' +
-              '<div class="tp-card-top"><span class="tp-cat">' + esc(j.category) + '</span><span>' + esc(stepLabel) + '</span></div>' +
-              '<div class="tp-title">' + esc(lwFormat(j.title)) + '</div>' +
-              '<div class="tp-quote">“' + esc(j.userPrompt) + '”</div>' +
-              '<div class="tp-tagline">' + esc(j.tagline) + '</div>' +
-              '<div class="tp-foot"><span>Start flow →</span></div>' +
-            '</button>';
-          }).join('') +
-        '</div>' +
-        (routerSkill
-          ? '<div class="tp-router-note"><span>Not sure which workflow fits your task? Start with <code>/' + esc(routerSkill) + '</code> in your harness.</span></div>'
-          : '') +
-      '</div></div>';
-  }
+  function renderSingleSkillConstellation(skillId, animateOverride) {
+    const svg = document.getElementById('learn-svg');
+    const wrap = document.getElementById('learn-canvas-wrap');
+    if (!svg || !wrap) return;
 
-  function render() {
-    persistLearnState();
-    if (!state.journeyId) {
-      renderTaskPicker();
-      return;
+    cancelCameraAnimations();
+    const layout = computeSingleSkillLayout(skillId);
+    lastLayout = layout;
+    lastBounds = layout.bounds;
+
+    svg.innerHTML = buildSvgSkeleton();
+    const edgesLayer = svg.querySelector('#lw-edges');
+    const pulseLayer = svg.querySelector('#lw-pulses');
+    const nodesLayer = svg.querySelector('#lw-nodes');
+
+    const hasBottomDocs = layout.docNodes.some((d) => !d.placedAbove);
+    layout.edges.forEach((e, idx) => {
+      const fromPos = layout.posMap.get(e.from);
+      const toPos = layout.posMap.get(e.to);
+      if (!fromPos || !toPos) return;
+      const isHelper = e.kind === 'invokes' && e.from === skillId;
+      const isDetour = e.kind === 'detour' || e.kind === 'alternative-to';
+      const isRecent = !isHelper && !isDetour && e.to === skillId;
+
+      const dx = toPos.cx - fromPos.cx;
+      const dy = toPos.cy - fromPos.cy;
+      const isHoriz = !isHelper && !isDetour && Math.abs(dx) >= Math.abs(dy);
+      let x1 = fromPos.cx, y1 = fromPos.cy, x2 = toPos.cx, y2 = toPos.cy;
+      if (isHoriz) {
+        x1 += dx > 0 ? fromPos.w / 2 : -fromPos.w / 2;
+        x2 += dx > 0 ? -toPos.w / 2 - 5 : toPos.w / 2 + 5;
+      } else {
+        y1 += dy > 0 ? fromPos.h / 2 : -fromPos.h / 2;
+        y2 += dy > 0 ? -toPos.h / 2 - 2 : toPos.h / 2 + 2;
+      }
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      let c1x = isHoriz ? mx : x1;
+      let c1y = isHoriz ? y1 : my;
+      let c2x = isHoriz ? mx : x2;
+      let c2y = isHoriz ? y2 : my;
+      if (isHelper && hasBottomDocs && Math.abs(dx) > 10) {
+        const dirSign = dx < 0 ? -1 : 1;
+        x1 = fromPos.cx + dirSign * (fromPos.w * 0.44);
+        c1x = x1 + dirSign * 64;
+        c1y = y1 + 20;
+        c2x = x2;
+        c2y = y2 - 44;
+      }
+      const d = 'M ' + x1 + ' ' + y1 + ' C ' + c1x + ' ' + c1y + ', ' + c2x + ' ' + c2y + ', ' + x2 + ' ' + y2;
+      const pathId = 'lw-s-edge-' + idx;
+
+      const edgeCls = isHelper ? 'lw-edge-helper' : isDetour ? 'lw-edge-detour' : ('lw-edge-main' + (isRecent ? ' is-recent' : ''));
+      const attrs = { id: pathId, d, class: edgeCls };
+      if (!isHelper && !isDetour) attrs['marker-end'] = 'url(#lwArrowMain)';
+      edgesLayer.append(lwSvgEl('path', attrs));
+      appendContinuousFlowPulse(pulseLayer, pathId, {
+        helper: isHelper,
+        detour: isDetour,
+        dur: (2.0 + (idx % 3) * 0.3).toFixed(2) + 's',
+        delay: ((idx % 4) * 0.32).toFixed(2) + 's',
+      });
+
+      if (!isHelper && !isDetour && e.label) {
+        const labelStr = lwTrunc(lwFormat(e.label), 22);
+        const pillW = Math.min(132, Math.max(56, labelStr.length * 5.3 + 14));
+        const ly = isHoriz ? my - 17 : my;
+        const pillG = lwSvgEl('g');
+        pillG.append(lwSvgEl('rect', { class: 'lw-edge-label-bg', x: mx - pillW / 2, y: ly - 9.5, width: pillW, height: 19, rx: 9.5 }));
+        const txt = lwSvgEl('text', { class: 'lw-edge-label-text', x: mx, y: ly + 3.2, 'text-anchor': 'middle' });
+        txt.textContent = labelStr;
+        pillG.append(txt);
+        edgesLayer.append(pillG);
+      }
+    });
+
+    renderDocLayer(layout);
+
+    // Center Focused Skill Card
+    const c = layout.centerNode;
+    {
+      const g = lwSvgEl('g', {
+        class: 'lw-svg-node is-active',
+        transform: 'translate(' + c.cx + ', ' + c.cy + ')',
+        'data-peek-focused': c.id,
+        'data-step-skill': c.id,
+        'data-lw-skill-status': (data.skills[c.id] && data.skills[c.id].status) || 'enabled',
+      });
+      const x = -c.w / 2, y = -c.h / 2;
+      g.append(lwSvgEl('rect', { class: 'lw-node-halo', x: x - 3, y: y - 3, width: c.w + 6, height: c.h + 6, rx: 17 }));
+      g.append(lwSvgEl('rect', { class: 'lw-card-bg', x, y, width: c.w, height: c.h, rx: 14, filter: 'url(#lwActiveShadow)' }));
+      g.append(lwSvgEl('rect', { class: 'lw-step-badge', x: x + 12, y: y + 10, width: 60, height: 18, rx: 9 }));
+      const bTxt = lwSvgEl('text', { class: 'lw-badge-text', x: x + 42, y: y + 22.5, 'text-anchor': 'middle' });
+      bTxt.textContent = 'FOCUSED';
+      g.append(bTxt);
+      const cmdLabel = '/' + c.id;
+      const tEl = lwSvgEl('text', { class: 'lw-title-text', x: x + 12, y: y + 45, 'font-size': lwTitleSize(cmdLabel.length) });
+      tEl.textContent = lwTrunc(cmdLabel, 35);
+      g.append(tEl);
+      const rEl = lwSvgEl('text', { class: 'lw-role-text', x: x + 12, y: y + 60 });
+      rEl.textContent = lwTrunc(lwFormat(lwFindRole(c.id)), 31);
+      g.append(rEl);
+      nodesLayer.append(g);
     }
 
-    const journey = data.journeys.find((j) => j.id === state.journeyId) || data.journeys[0];
-    const step = journey.steps[state.stepIndex] || journey.steps[0];
-    const activeDetour = state.activeDetour;
-    const focusSkillId = activeDetour ? activeDetour.target : step.node;
-    const sk = data.skills[focusSkillId] || null;
-    const focusRole = lwFindRole(focusSkillId) || (activeDetour ? 'Optional branch' : 'Workflow step');
-    const forks = data.edges.filter(
-      (e) => (e.from === step.node && (e.kind === 'detour' || e.kind === 'alternative-to')) ||
-             (e.to === step.node && e.kind === 'alternative-to'),
-    );
+    // Upstream & Next Step Cards
+    for (const n of layout.sideNodes) {
+      const isUp = n.zone === 'left';
+      const g = lwSvgEl('g', {
+        class: 'lw-svg-node ' + (isUp ? 'is-completed' : 'is-future'),
+        transform: 'translate(' + n.cx + ', ' + n.cy + ')',
+        'data-open-skill-graph': n.id,
+        'data-step-skill': n.id,
+        'data-lw-skill-status': (data.skills[n.id] && data.skills[n.id].status) || 'enabled',
+      });
+      const x = -n.w / 2, y = -n.h / 2;
+      g.append(lwSvgEl('rect', { class: 'lw-card-bg', x, y, width: n.w, height: n.h, rx: 14, filter: 'url(#lwCardShadow)' }));
+      const bw = isUp ? 78 : 66;
+      g.append(lwSvgEl('rect', { class: 'lw-step-badge', x: x + 12, y: y + 10, width: bw, height: 18, rx: 9 }));
+      const bTxt = lwSvgEl('text', { class: 'lw-badge-text', x: x + 12 + bw / 2, y: y + 22.5, 'text-anchor': 'middle' });
+      bTxt.textContent = isUp ? 'BEFORE THIS' : 'NEXT STEP';
+      g.append(bTxt);
+      const cmdLabel = '/' + n.id;
+      const tEl = lwSvgEl('text', { class: 'lw-title-text', x: x + 12, y: y + 45, 'font-size': lwTitleSize(cmdLabel.length) });
+      tEl.textContent = lwTrunc(cmdLabel, 35);
+      g.append(tEl);
+      const rEl = lwSvgEl('text', { class: 'lw-role-text', x: x + 12, y: y + 60 });
+      rEl.textContent = lwTrunc(lwFormat(lwFindRole(n.id)), 31);
+      g.append(rEl);
+      nodesLayer.append(g);
+    }
 
-    const rawPrompt = activeDetour
-      ? ((sk && sk.examples && sk.examples[0]) || '/' + focusSkillId)
-      : (step.prompt || '/' + step.node);
+    // Runtime Helper Cards
+    for (const h of layout.helperNodes) {
+      const edge = lwFindEdge(h.parentSkillId, h.id, 'invokes');
+      const kicker = edge && edge.label ? lwFormat(edge.label) : 'runtime helper';
+      const g = lwSvgEl('g', {
+        class: 'lw-svg-node is-helper',
+        transform: 'translate(' + h.cx + ', ' + h.cy + ')',
+        'data-peek-helper': h.id,
+        'data-lw-skill-status': (data.skills[h.id] && data.skills[h.id].status) || 'enabled',
+      });
+      const x = -h.w / 2, y = -h.h / 2;
+      g.append(lwSvgEl('rect', { class: 'lw-card-bg', x, y, width: h.w, height: h.h, rx: 12, filter: 'url(#lwCardShadow)' }));
+      g.append(lwSvgEl('circle', { cx: x + 15, cy: y + 13.5, r: 3, fill: 'var(--lw-helper-stroke)' }));
+      const kEl = lwSvgEl('text', { class: 'lw-helper-kicker', x: x + 23, y: y + 17 });
+      kEl.textContent = lwTrunc(kicker, 30);
+      g.append(kEl);
+      const cmdLabel = '/' + h.id;
+      const tEl = lwSvgEl('text', { class: 'lw-title-text', x: x + 12, y: y + 34, 'font-size': lwTitleSize(cmdLabel.length) });
+      tEl.textContent = lwTrunc(cmdLabel, 38);
+      g.append(tEl);
+      const rEl = lwSvgEl('text', { class: 'lw-role-text', x: x + 12, y: y + 48 });
+      rEl.textContent = lwTrunc(lwFormat(lwFindRole(h.id) || 'Runtime helper'), 30);
+      g.append(rEl);
+      nodesLayer.append(g);
+    }
+
+    // Detour / Alternative Cards
+    for (const dn of layout.detourNodes) {
+      const kindLabel = dn.kind === 'alternative-to' ? 'Alternative' : 'Detour';
+      const g = lwSvgEl('g', {
+        class: 'lw-svg-node is-detour',
+        transform: 'translate(' + dn.cx + ', ' + dn.cy + ')',
+        'data-open-skill-graph': dn.target,
+        'data-step-skill': dn.target,
+        'data-lw-skill-status': (data.skills[dn.target] && data.skills[dn.target].status) || 'enabled',
+      });
+      const x = -dn.w / 2, y = -dn.h / 2;
+      g.append(lwSvgEl('rect', { class: 'lw-card-bg', x, y, width: dn.w, height: dn.h, rx: 14, filter: 'url(#lwCardShadow)' }));
+      const kEl = lwSvgEl('text', { class: 'lw-detour-kicker', x: x + 13, y: y + 19 });
+      kEl.textContent = lwTrunc(kindLabel + ' · ' + lwFormat(dn.label), 33);
+      g.append(kEl);
+      const cmdLabel = '/' + dn.target;
+      const tEl = lwSvgEl('text', { class: 'lw-title-text', x: x + 13, y: y + 41, 'font-size': lwTitleSize(cmdLabel.length) });
+      tEl.textContent = lwTrunc(cmdLabel, 34);
+      g.append(tEl);
+      const rEl = lwSvgEl('text', { class: 'lw-role-text', x: x + 13, y: y + 58 });
+      rEl.textContent = lwTrunc(lwFormat(lwFindRole(dn.target) || 'Optional branch'), 32);
+      g.append(rEl);
+      nodesLayer.append(g);
+    }
+
+    syncCameraModeButtons();
+    renderLegendAndDocsToggle(layout);
+    bindCanvasNavigation();
+
+    const shouldAnimate = animateOverride !== undefined ? animateOverride : state.camInit;
+    frameRaf = globalThis.requestAnimationFrame(() => {
+      frameRaf = null;
+      applyCurrentCameraFraming(shouldAnimate);
+    });
+  }
+
+  function renderHub() {
+    unbindCanvasNavigation();
+    disconnectResizeObserver();
+    cancelCameraAnimations();
+
+    const activeEl = document.activeElement;
+    const preserveSearchFocus = Boolean(activeEl && activeEl.id === 'learn-hub-search');
+    const selStart = preserveSearchFocus && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
+
+    const q = state.search.trim().toLowerCase();
+    const filtered = data.skillOrder.filter((name) => {
+      const sk = data.skills[name];
+      if (!sk) return false;
+      if (state.invFilter === 'user' && sk.invocationMode === 'model-only') return false;
+      if (state.invFilter === 'internal' && sk.invocationMode !== 'model-only') return false;
+      if (!q) return true;
+      return (
+        name.toLowerCase().includes(q) ||
+        (sk.summary || '').toLowerCase().includes(q) ||
+        (sk.taskGroup || 'General').toLowerCase().includes(q)
+      );
+    });
+
+    const groupedMap = new Map();
+    for (const name of filtered) {
+      const sk = data.skills[name];
+      const g = (sk && sk.taskGroup) || 'General';
+      if (!groupedMap.has(g)) groupedMap.set(g, []);
+      groupedMap.get(g).push(name);
+    }
+    const grouped = [...groupedMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+    const missingBanner =
+      data.graphStatus === 'missing'
+        ? '<div class="banner banner-warn" style="margin-top:20px;">' +
+            '<span>No Skill Graph or Learning Journeys stored for <strong>' + esc(data.namespace) + '</strong> yet. Run <code>' + esc(setupCmd) + '</code> in your harness to generate guided walkthroughs and dependency links.</span>' +
+            '<button class="primary" data-copy="' + esc(setupCmd) + '">Copy Command</button>' +
+          '</div>'
+        : '';
+
+    const routerSkill = data.mentalModel && data.mentalModel.routerSkill;
+    const workflowsHtml =
+      data.journeys.length > 0 && !q
+        ? '<section class="ed-section-gap">' +
+            '<div class="ed-eyebrow">Guided Workflows</div>' +
+            '<div class="ed-wf-strip">' +
+              data.journeys.map((j, idx) => {
+                const ordinal = idx + 1 < 10 ? '0' + (idx + 1) : String(idx + 1);
+                return '<button type="button" class="ed-wf-col" data-pick-journey="' + esc(j.id) + '">' +
+                  '<div class="ed-wf-meta">' +
+                    '<span>' + ordinal + ' · ' + esc(j.category) + '</span>' +
+                    '<span class="ed-wf-cta">Start ' + j.steps.length + '-step guide →</span>' +
+                  '</div>' +
+                  '<div class="ed-wf-name">' + esc(lwFormat(j.title)) + '</div>' +
+                  '<div class="ed-wf-quote">“' + esc(j.userPrompt) + '”</div>' +
+                '</button>';
+              }).join('') +
+            '</div>' +
+            (routerSkill
+              ? '<div class="ed-router-note">Not sure which workflow fits your task? Start with <code>/' + esc(routerSkill) + '</code> in your harness.</div>'
+              : '') +
+          '</section>'
+        : '';
+
+    const filterTag =
+      data.invocationFilter && data.invocationFilter !== 'all'
+        ? '<span class="pill pill-warn">Filter: ' + esc(data.invocationFilter) + '</span>'
+        : '';
+
+    root.innerHTML =
+      '<div class="ed-scroll">' +
+        '<div class="ed-container">' +
+          '<header>' +
+            '<div class="ed-hero-top">' +
+              '<div>' +
+                '<h1 class="ed-title">' + esc(data.authorDisplayName) + '</h1>' +
+                '<p class="ed-subtitle">' +
+                  '<span class="ns-meta">' + data.activeSkillCount + '/' + data.totalSkillCount + ' active</span>' +
+                  '<span>· Pick a workflow or click any skill to inspect its flow &amp; docs</span>' +
+                  filterTag +
+                '</p>' +
+              '</div>' +
+              '<div class="ed-hero-actions">' +
+                '<button type="button" class="ed-action-link primary" data-action="enableNamespace" data-namespace="' + esc(data.namespace) + '">Enable All</button>' +
+                '<span class="ed-action-sep" aria-hidden="true"></span>' +
+                '<button type="button" class="ed-action-link" data-action="disableNamespace" data-namespace="' + esc(data.namespace) + '">Disable All</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="ed-controls-bar">' +
+              '<label class="ed-search-wrap">' +
+                '<span class="ed-search-icon" aria-hidden="true">⌕</span>' +
+                '<input id="learn-hub-search" class="ed-search-input" type="search" placeholder="Filter skills by name, category, or summary..." value="' + esc(state.search) + '" />' +
+              '</label>' +
+              '<div class="ed-text-tabs" role="group" aria-label="Invocation filter">' +
+                '<button type="button" class="ed-text-tab ' + (state.invFilter === 'all' ? 'active' : '') + '" data-hub-inv="all">All (' + data.skillOrder.length + ')</button>' +
+                '<button type="button" class="ed-text-tab ' + (state.invFilter === 'user' ? 'active' : '') + '" data-hub-inv="user">You invoke</button>' +
+                '<button type="button" class="ed-text-tab ' + (state.invFilter === 'internal' ? 'active' : '') + '" data-hub-inv="internal">Internal</button>' +
+              '</div>' +
+            '</div>' +
+          '</header>' +
+          missingBanner +
+          workflowsHtml +
+          '<section class="ed-section-gap">' +
+            '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">' +
+              '<span class="ed-eyebrow">Skills Directory</span>' +
+              '<span style="font-size:12px;color:var(--ed-fg-3)">' + filtered.length + ' of ' + data.skillOrder.length + '</span>' +
+            '</div>' +
+            (grouped.length === 0
+              ? '<p class="ed-empty-msg">No skills match your current filter.</p>'
+              : grouped.map(([groupName, names]) =>
+                  '<div class="ed-swiss-group">' +
+                    '<div class="ed-swiss-cat">' +
+                      '<span class="ed-swiss-cat-name">' + esc(groupName) + '</span>' +
+                      '<span class="ed-swiss-cat-count">' + names.length + ' ' + (names.length === 1 ? 'skill' : 'skills') + '</span>' +
+                    '</div>' +
+                    '<div class="ed-row-list">' +
+                      names.map((name) => {
+                        const sk = data.skills[name];
+                        const edgeCount = data.edges.filter((e) => e.from === name || e.to === name).length;
+                        const docCount = collectSkillDocItems(name).length;
+                        const metaBits = [];
+                        if (edgeCount > 0) metaBits.push(edgeCount + ' ' + (edgeCount === 1 ? 'link' : 'links'));
+                        if (docCount > 0) metaBits.push(docCount + ' ' + (docCount === 1 ? 'doc' : 'docs'));
+                        const statusAction = sk.status === 'conflict' ? 'openSkillInspector' : 'toggleSkill';
+                        return '<div class="ed-row' + (sk.status === 'disabled' ? ' is-disabled' : '') + '" data-open-skill-graph="' + esc(name) + '" data-skill-name="' + esc(name) + '" data-scope-id="' + esc(sk.scopeId) + '">' +
+                          '<div class="ed-row-left">' +
+                            '<button type="button" class="ed-dot-btn' + (sk.status === 'conflict' ? ' is-conflict' : '') + '" data-action="' + statusAction + '" data-scope-id="' + esc(sk.scopeId) + '" data-skill-name="' + esc(name) + '" title="Status: ' + esc(sk.status) + ' (click to ' + (sk.status === 'conflict' ? 'inspect & resolve conflict' : 'toggle') + ')">' +
+                              '<span class="status-dot ' + esc(sk.status) + '"></span>' +
+                            '</button>' +
+                            '<span class="ed-row-name">/' + esc(name) + '</span>' +
+                          '</div>' +
+                          '<span class="ed-row-desc">' + esc(sk.summary) + '</span>' +
+                          '<div class="ed-row-right">' +
+                            (metaBits.length > 0 ? '<span>' + esc(metaBits.join(' · ')) + '</span>' : '') +
+                            '<span class="ed-arrow">→</span>' +
+                          '</div>' +
+                        '</div>';
+                      }).join('') +
+                    '</div>' +
+                  '</div>'
+                ).join('')) +
+          '</section>' +
+        '</div>' +
+      '</div>';
+
+    if (preserveSearchFocus) {
+      const inp = document.getElementById('learn-hub-search');
+      if (inp && typeof inp.focus === 'function') {
+        inp.focus();
+        if (selStart !== null && typeof inp.setSelectionRange === 'function') {
+          inp.setSelectionRange(selStart, selStart);
+        }
+      }
+    }
+  }
+
+  function renderSplitShell(journey, skillId) {
+    const isJourney = Boolean(journey);
+    const step = isJourney ? (journey.steps[state.stepIndex] || journey.steps[0]) : null;
+    const activeDetour = isJourney ? state.activeDetour : null;
+    const focusSkillId = isJourney ? (activeDetour ? activeDetour.target : step.node) : skillId;
+    const sk = data.skills[focusSkillId] || null;
+    const focusRole = lwFindRole(focusSkillId) || (activeDetour ? 'Optional branch' : isJourney ? 'Workflow step' : 'Skill');
+
+    const baseNodeId = isJourney ? step.node : skillId;
+    const forks = data.edges.filter(
+      (e) => (e.from === baseNodeId && (e.kind === 'detour' || e.kind === 'alternative-to')) ||
+             (e.to === baseNodeId && e.kind === 'alternative-to'),
+    );
+    const visibleForks = activeDetour
+      ? forks.filter((edge) => {
+          const target = edge.from === baseNodeId ? edge.to : edge.from;
+          return target !== activeDetour.target;
+        })
+      : forks;
+
+    const rawPrompt = isJourney
+      ? (activeDetour ? ((sk && sk.examples && sk.examples[0]) || '/' + focusSkillId) : (step.prompt || '/' + step.node))
+      : ((sk && sk.examples && sk.examples[0]) || '');
     const spaceIdx = rawPrompt.indexOf(' ');
-    const promptHtml = spaceIdx === -1
-      ? '<span class="lw-prompt-slash">' + esc(rawPrompt) + '</span>'
-      : '<span class="lw-prompt-slash">' + esc(rawPrompt.slice(0, spaceIdx)) + '</span>' + esc(rawPrompt.slice(spaceIdx));
-    const hasExampleArgs = spaceIdx !== -1;
+    const hasExampleArgs = Boolean(rawPrompt) && spaceIdx !== -1;
+    const promptHtml = hasExampleArgs
+      ? '<span class="lw-prompt-slash">' + esc(rawPrompt.slice(0, spaceIdx)) + '</span>' + esc(rawPrompt.slice(spaceIdx))
+      : '<span class="lw-prompt-slash">' + esc(rawPrompt) + '</span>';
 
     const detourSummary = activeDetour ? (activeDetour.summary || (sk && sk.summary) || '') : '';
     const detourSentences = detourSummary.match(/[^.!?]+[.!?]+/g);
-    const whyCopy = activeDetour
-      ? ((detourSentences && detourSentences.slice(0, 2).join(' ')) || detourSummary || 'Optional branch from this step.')
-      : step.note;
-    const atLast = state.stepIndex >= journey.steps.length - 1;
+    const whyCopy = isJourney
+      ? (activeDetour ? ((detourSentences && detourSentences.slice(0, 2).join(' ')) || detourSummary || 'Optional branch from this step.') : step.note)
+      : ((sk && sk.summary) || 'No explanation stored yet.');
+    const atLast = isJourney && state.stepIndex >= journey.steps.length - 1;
     const hasHowItWorks = Boolean(sk && sk.howItWorks && sk.howItWorks.length > 0);
     const hasWhenToUse = Boolean(sk && sk.whenToUse && sk.whenToUse.length > 0);
+
+    const trailHtml = !isJourney && state.skillHistory.length > 1
+      ? state.skillHistory
+          .slice(0, -1)
+          .map((h) => '<span class="md-coach-crumb-sep">›</span><button type="button" class="md-coach-crumb-btn" data-open-skill-graph="' + esc(h) + '">/' + esc(h) + '</button>')
+          .join('')
+      : '';
 
     root.innerHTML =
       '<div class="learn-split">' +
         '<aside class="coach-pane">' +
           '<div class="coach-body">' +
-            '<button type="button" class="md-coach-top-back" data-back-tasks="1">← All workflows</button>' +
+            '<div class="md-coach-top-nav">' +
+              '<button type="button" class="md-coach-top-back" data-back-tasks="1">← All skills &amp; workflows</button>' +
+              trailHtml +
+            '</div>' +
 
             '<div class="lw-step-header-meta">' +
               '<div class="lw-step-meta-row">' +
                 '<span class="lw-step-indicator ' + (activeDetour ? 'is-detour' : '') + '">' +
-                  esc(activeDetour ? (activeDetour.kind === 'alternative-to' ? 'Alternative' : 'Detour') + ' · Step ' + (state.stepIndex + 1) : 'Step ' + (state.stepIndex + 1) + ' of ' + journey.steps.length) +
+                  esc(
+                    isJourney
+                      ? (activeDetour ? (activeDetour.kind === 'alternative-to' ? 'Alternative' : 'Detour') + ' · Step ' + (state.stepIndex + 1) : 'Step ' + (state.stepIndex + 1) + ' of ' + journey.steps.length)
+                      : 'Focused skill',
+                  ) +
                 '</span>' +
-                '<span class="lw-scenario-mini" title="' + esc(lwFormat(journey.title)) + '">' + esc(lwFormat(journey.title)) + '</span>' +
+                '<span class="lw-scenario-mini" title="' + esc(isJourney ? lwFormat(journey.title) : ((sk && sk.taskGroup) || data.authorDisplayName)) + '">' +
+                  esc(isJourney ? lwFormat(journey.title) : ((sk && sk.taskGroup) || data.authorDisplayName)) +
+                '</span>' +
               '</div>' +
-              '<div class="lw-progress-track" aria-hidden="true">' +
-                journey.steps.map((_, idx) =>
-                  '<div class="lw-progress-seg ' + (idx < state.stepIndex ? 'is-done' : idx === state.stepIndex ? 'is-active' : '') + '"></div>',
-                ).join('') +
-              '</div>' +
+              (isJourney
+                ? '<div class="lw-progress-track" aria-hidden="true">' +
+                    journey.steps.map((_, idx) =>
+                      '<div class="lw-progress-seg ' + (idx < state.stepIndex ? 'is-done' : idx === state.stepIndex ? 'is-active' : '') + '"></div>',
+                    ).join('') +
+                  '</div>'
+                : '') +
             '</div>' +
 
             (activeDetour
@@ -3534,34 +4498,29 @@ export function renderLearnFlowScript(
               : '') +
 
             '<div class="lw-coach-section">' +
-              '<span class="lw-section-label">Why this step runs now</span>' +
+              '<span class="lw-section-label">' + (isJourney ? 'Why this step runs now' : 'What it does') + '</span>' +
               '<p class="lw-why-text">' + formatInlineCode(whyCopy) + '</p>' +
             '</div>' +
 
-            (() => {
-              const visibleForks = activeDetour
-                ? forks.filter((edge) => {
-                    const target = edge.from === step.node ? edge.to : edge.from;
-                    return target !== activeDetour.target;
-                  })
-                : forks;
-              return visibleForks.length > 0
-                ? '<div class="lw-coach-section">' +
-                    '<span class="lw-section-label">Alternative Paths</span>' +
-                    '<div class="lw-fork-pills">' +
-                      visibleForks.map((edge) => {
-                        const target = edge.from === step.node ? edge.to : edge.from;
-                        const kindTag = edge.kind === 'alternative-to' ? 'ALT' : 'DETOUR';
-                        const cleanLbl = edge.kind === 'detour' ? edge.label.replace(/^detour\\s+to\\s+/i, '') : edge.label;
-                        return '<button type="button" class="lw-fork-pill" data-pick-detour="' + esc(target) + '" data-detour-label="' + esc(edge.label) + '" data-detour-kind="' + esc(edge.kind) + '">' +
-                          '<span class="lw-fork-tag">' + kindTag + '</span>' +
-                          '<span>' + esc(lwFormat(cleanLbl)) + ' → /' + esc(target) + '</span>' +
-                        '</button>';
-                      }).join('') +
-                    '</div>' +
-                  '</div>'
-                : '';
-            })() +
+            (visibleForks.length > 0
+              ? '<div class="lw-coach-section">' +
+                  '<span class="lw-section-label">Alternative Paths</span>' +
+                  '<div class="lw-fork-pills">' +
+                    visibleForks.map((edge) => {
+                      const target = edge.from === baseNodeId ? edge.to : edge.from;
+                      const kindTag = edge.kind === 'alternative-to' ? 'ALT' : 'DETOUR';
+                      const cleanLbl = edge.kind === 'detour' ? edge.label.replace(/^detour\\s+to\\s+/i, '') : edge.label;
+                      const attr = isJourney
+                        ? 'data-pick-detour="' + esc(target) + '" data-detour-label="' + esc(edge.label) + '" data-detour-kind="' + esc(edge.kind) + '"'
+                        : 'data-open-skill-graph="' + esc(target) + '"';
+                      return '<button type="button" class="lw-fork-pill" ' + attr + '>' +
+                        '<span class="lw-fork-tag">' + kindTag + '</span>' +
+                        '<span>' + esc(lwFormat(cleanLbl)) + ' → /' + esc(target) + '</span>' +
+                      '</button>';
+                    }).join('') +
+                  '</div>' +
+                '</div>'
+              : '') +
 
             (hasHowItWorks || hasWhenToUse
               ? '<div class="lw-editorial-details">' +
@@ -3581,11 +4540,11 @@ export function renderLearnFlowScript(
           '<div class="lw-hud-top">' +
             '<div class="lw-cam-controls">' +
               '<div class="md-cam-pill" role="group" aria-label="Camera framing">' +
-                '<button type="button" class="md-cam-seg-btn' + (state.cameraMode === 'focus' ? ' is-active' : '') + '" data-learn-cam-mode="focus" aria-pressed="' + (state.cameraMode === 'focus' ? 'true' : 'false') + '" title="Zoom into current step and expand all its Markdown docs">' +
+                '<button type="button" class="md-cam-seg-btn' + (state.cameraMode === 'focus' ? ' is-active' : '') + '" data-learn-cam-mode="focus" aria-pressed="' + (state.cameraMode === 'focus' ? 'true' : 'false') + '" title="Zoom into active skill and expand all its Markdown docs">' +
                   '<svg class="md-cam-seg-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>' +
                   '<span>Focus</span>' +
                 '</button>' +
-                '<button type="button" class="md-cam-seg-btn' + (state.cameraMode === 'fit' ? ' is-active' : '') + '" data-learn-cam-mode="fit" aria-pressed="' + (state.cameraMode === 'fit' ? 'true' : 'false') + '" title="Fit entire revealed workflow">' +
+                '<button type="button" class="md-cam-seg-btn' + (state.cameraMode === 'fit' ? ' is-active' : '') + '" data-learn-cam-mode="fit" aria-pressed="' + (state.cameraMode === 'fit' ? 'true' : 'false') + '" title="Fit entire revealed flow">' +
                   '<svg class="md-cam-seg-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3"/></svg>' +
                   '<span>Fit</span>' +
                 '</button>' +
@@ -3602,27 +4561,75 @@ export function renderLearnFlowScript(
             '</div>' +
           '</div>' +
           '<svg id="learn-svg" class="flow-svg" xmlns="http://www.w3.org/2000/svg"></svg>' +
-          '<div class="md-canvas-stepper" role="group" aria-label="Step navigation">' +
-            '<button type="button" class="md-stepper-btn" data-step-prev="1"' + (state.stepIndex === 0 && !activeDetour ? ' disabled' : '') + '>← Prev</button>' +
-            '<button type="button" class="md-stepper-btn primary" data-step-next="1">' + (atLast ? 'Replay ↺' : 'Next →') + '</button>' +
-          '</div>' +
+          (isJourney
+            ? '<div class="md-canvas-stepper" role="group" aria-label="Step navigation">' +
+                '<button type="button" class="md-stepper-btn" data-step-prev="1"' + (state.stepIndex === 0 && !activeDetour ? ' disabled' : '') + '>← Prev</button>' +
+                '<button type="button" class="md-stepper-btn primary" data-step-next="1">' + (atLast ? 'Replay ↺' : 'Next →') + '</button>' +
+              '</div>'
+            : '') +
           '<button type="button" id="learn-docs-toggle" class="md-docs-canvas-toggle' + (state.showCanvasDocs ? '' : ' is-off') + '" data-toggle-canvas-docs="1" aria-pressed="' + (state.showCanvasDocs ? 'true' : 'false') + '" hidden></button>' +
           '<div id="helper-popover" class="helper-popover" ' + (state.activeHelper ? '' : 'hidden') + '></div>' +
           '<div id="canvas-popover" class="md-docs-popover" hidden></div>' +
         '</div>' +
       '</div>';
-
-    renderConstellation(journey);
-    renderHelperPopover();
-    renderCanvasPopover(null);
   }
+
+  function render() {
+    persistLearnState();
+    if (state.mode === 'journey' && state.journeyId) {
+      const journey = data.journeys.find((j) => j.id === state.journeyId) || data.journeys[0];
+      if (journey) {
+        renderSplitShell(journey, null);
+        renderJourneyConstellation(journey);
+        renderHelperPopover();
+        renderCanvasPopover(null);
+        return;
+      }
+      state.mode = 'hub';
+      state.journeyId = null;
+    }
+
+    if (state.mode === 'skill' && state.focusSkillId) {
+      renderSplitShell(null, state.focusSkillId);
+      renderSingleSkillConstellation(state.focusSkillId);
+      renderHelperPopover();
+      renderCanvasPopover(null);
+      return;
+    }
+
+    renderHub();
+  }
+
+  root.addEventListener('input', (e) => {
+    const target = e.target;
+    if (target && target.id === 'learn-hub-search') {
+      state.search = target.value || '';
+      render();
+    }
+  });
 
   root.addEventListener('click', (e) => {
     const target = e.target;
     if (!target || typeof target.closest !== 'function') return;
 
+    const hubInvBtn = target.closest('[data-hub-inv]');
+    if (hubInvBtn) {
+      const next = hubInvBtn.getAttribute('data-hub-inv');
+      if (next === 'all' || next === 'user' || next === 'internal') {
+        state.invFilter = next;
+        render();
+      }
+      return;
+    }
+
+    // Let action buttons (Enable All, Disable All, Status dot toggle/openSkillInspector) bubble to host shell handler
+    if (target.closest('[data-action]') || target.closest('[data-copy]')) {
+      return;
+    }
+
     const pickJ = target.closest('[data-pick-journey]');
     if (pickJ) {
+      state.mode = 'journey';
       state.journeyId = pickJ.getAttribute('data-pick-journey');
       state.stepIndex = 0;
       state.maxRevealed = 0;
@@ -3633,9 +4640,32 @@ export function renderLearnFlowScript(
       return;
     }
 
+    const openGraphBtn = target.closest('[data-open-skill-graph]');
+    if (openGraphBtn) {
+      if (state.panMoved) {
+        state.panMoved = false;
+        return;
+      }
+      const skillId = openGraphBtn.getAttribute('data-open-skill-graph');
+      if (skillId) {
+        state.mode = 'skill';
+        state.focusSkillId = skillId;
+        if (state.skillHistory[state.skillHistory.length - 1] !== skillId) {
+          state.skillHistory = state.skillHistory.slice(-4).concat([skillId]);
+        }
+        clearTransientOverlays();
+        state.camInit = false;
+        render();
+      }
+      return;
+    }
+
     const backTasks = target.closest('[data-back-tasks]');
     if (backTasks) {
+      state.mode = 'hub';
       state.journeyId = null;
+      state.focusSkillId = null;
+      state.skillHistory = [];
       clearTransientOverlays();
       render();
       return;
@@ -3741,6 +4771,22 @@ export function renderLearnFlowScript(
       return;
     }
 
+    const peekFocused = target.closest('[data-peek-focused]');
+    if (peekFocused) {
+      if (state.panMoved) {
+        state.panMoved = false;
+        return;
+      }
+      const skillId = peekFocused.getAttribute('data-peek-focused');
+      const togglingOff = state.activeStepPopover === skillId;
+      closeAllPopovers(true);
+      if (!togglingOff && skillId) {
+        state.activeStepPopover = skillId;
+        renderCanvasPopover(peekFocused);
+      }
+      return;
+    }
+
     const peekHelper = target.closest('[data-peek-helper]');
     if (peekHelper) {
       if (state.panMoved) {
@@ -3810,9 +4856,17 @@ export function renderLearnFlowScript(
         renderCanvasPopover(null);
       }
       persistLearnState();
-      const j = data.journeys.find((x) => x.id === state.journeyId);
-      if (j) {
-        const nextLayout = computeProgressiveLayout(j);
+      if (state.mode === 'journey') {
+        const j = data.journeys.find((x) => x.id === state.journeyId);
+        if (j) {
+          const nextLayout = computeProgressiveLayout(j);
+          lastLayout = nextLayout;
+          lastBounds = nextLayout.bounds;
+          renderDocLayer(nextLayout);
+          renderLegendAndDocsToggle(nextLayout);
+        }
+      } else if (state.mode === 'skill' && state.focusSkillId) {
+        const nextLayout = computeSingleSkillLayout(state.focusSkillId);
         lastLayout = nextLayout;
         lastBounds = nextLayout.bounds;
         renderDocLayer(nextLayout);
@@ -3828,9 +4882,13 @@ export function renderLearnFlowScript(
       state.cameraMode = nextMode;
       closeAllPopovers(true);
       persistLearnState();
-      const j = data.journeys.find((x) => x.id === state.journeyId);
-      if (j && modeChanged) {
-        renderConstellation(j, true);
+      if (modeChanged) {
+        if (state.mode === 'journey') {
+          const j = data.journeys.find((x) => x.id === state.journeyId);
+          if (j) renderJourneyConstellation(j, true);
+        } else if (state.mode === 'skill' && state.focusSkillId) {
+          renderSingleSkillConstellation(state.focusSkillId, true);
+        }
       } else {
         syncCameraModeButtons();
         applyCurrentCameraFraming(true);
@@ -3875,7 +4933,6 @@ export function renderLearnFlowScript(
   });
 
   globalThis.addEventListener('keydown', (e) => {
-    if (!isLearnPanelVisible()) return;
     const activeTag = document.activeElement && document.activeElement.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
 
@@ -3891,7 +4948,7 @@ export function renderLearnFlowScript(
       return;
     }
 
-    if (!state.journeyId) return;
+    if (state.mode !== 'journey' || !state.journeyId) return;
     const j = data.journeys.find((x) => x.id === state.journeyId);
     if (!j) return;
 
@@ -3915,18 +4972,7 @@ export function renderLearnFlowScript(
     }
   });
 
-  globalThis.addEventListener('skillbase:learn-tab-shown', () => {
-    if (state.journeyId) {
-      cancelCameraAnimations();
-      frameRaf = globalThis.requestAnimationFrame(() => {
-        frameRaf = null;
-        applyCurrentCameraFraming(false);
-      });
-    }
-  });
-
   globalThis.addEventListener('pagehide', () => {
-    clearPulses();
     cancelCameraAnimations();
     unbindCanvasNavigation();
     disconnectResizeObserver();
@@ -3936,6 +4982,16 @@ export function renderLearnFlowScript(
     const msg = event && event.data;
     if (!msg || typeof msg !== 'object' || msg.type !== 'skillsStatusUpdated') return;
     if (msg.namespace && msg.namespace !== data.namespace) return;
+
+    if (typeof msg.enabledCount === 'number' && typeof msg.totalCount === 'number') {
+      data.activeSkillCount = msg.enabledCount;
+      data.totalSkillCount = msg.totalCount;
+      const metaEl = root.querySelector('.ns-meta');
+      if (metaEl) {
+        metaEl.textContent = msg.enabledCount + '/' + msg.totalCount + ' active';
+      }
+    }
+
     if (!Array.isArray(msg.skills)) return;
 
     const statusByName = new Map();
@@ -3949,13 +5005,35 @@ export function renderLearnFlowScript(
     }
 
     if (statusByName.size === 0) return;
+
+    // Update Hub directory row dots in place without losing search/filter state
+    root.querySelectorAll('.ed-row[data-skill-name]').forEach((rowEl) => {
+      const name = rowEl.getAttribute('data-skill-name');
+      const nextStatus = name ? statusByName.get(name) : undefined;
+      if (!nextStatus) return;
+      rowEl.classList.toggle('is-disabled', nextStatus === 'disabled');
+      const dotBtn = rowEl.querySelector('.ed-dot-btn');
+      if (dotBtn) {
+        dotBtn.classList.toggle('is-conflict', nextStatus === 'conflict');
+        dotBtn.setAttribute('data-action', nextStatus === 'conflict' ? 'openSkillInspector' : 'toggleSkill');
+        dotBtn.setAttribute(
+          'title',
+          'Status: ' + nextStatus + ' (click to ' + (nextStatus === 'conflict' ? 'inspect & resolve conflict' : 'toggle') + ')',
+        );
+        const dot = dotBtn.querySelector('.status-dot');
+        if (dot) dot.className = 'status-dot ' + nextStatus;
+      }
+    });
+
+    // Update active Journey / Single-Skill canvas cards in place without resetting camera or step
     root.querySelectorAll('.lw-svg-node').forEach((nodeEl) => {
       const skillId =
         nodeEl.getAttribute('data-step-skill') ||
+        nodeEl.getAttribute('data-peek-focused') ||
+        nodeEl.getAttribute('data-open-skill-graph') ||
         nodeEl.getAttribute('data-peek-helper') ||
         nodeEl.getAttribute('data-learn-open-skill');
-      if (!skillId) return;
-      const nextStatus = statusByName.get(skillId);
+      const nextStatus = skillId ? statusByName.get(skillId) : undefined;
       if (nextStatus) {
         nodeEl.setAttribute('data-lw-skill-status', nextStatus);
       }

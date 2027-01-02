@@ -22,7 +22,10 @@ describe('Compiled VS Code extension bundle E2E', () => {
     expect(bundle).not.toContain('skillbase-explain');
     expect(bundle).not.toContain('removedLegacySkills');
     expect(bundle).not.toMatch(/["'/]skillbase-graph["']/);
-    expect(bundle).toContain('Focus Reflow');
+    expect(bundle).not.toContain('Focus Reflow');
+    expect(bundle).not.toContain('data-ns-seg');
+    expect(bundle).toContain('renderSingleSkillConstellation');
+    expect(bundle).toContain('animateMotion');
 
     const pkg = JSON.parse(
       await fs.readFile(path.resolve('packages/vscode/package.json'), 'utf8'),

@@ -14,7 +14,6 @@ import {
   formatArrows,
   formatInlineCode,
   indexSkillsByWorkspacePrecedence,
-  linkifyWorkflowStep,
   parseDraggedSkills,
   renderNamespaceGuideHtml,
   renderSkillInspectorHtml,
@@ -391,8 +390,6 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       invocationFilter: 'all',
       nonce: 'abc123',
     });
-    const map = new Map(discovered.value.map((s) => [s.name, s]));
-    const linked = linkifyWorkflowStep('Run /grill-me-plus after /grill-me', map);
 
     // Assert
     expect(escapeHtml(`<a href="x">'&`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
@@ -410,12 +407,12 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     // Missing explanation defaults Raw SKILL.md tab to active
     expect(missingHtml).toContain('class="tab-btn active" data-tab="raw"');
     expect(guideHtml).toContain('Matt Pocock');
-    expect(guideHtml).toContain('class="ns-header"');
-    expect(guideHtml).toContain('data-ns-seg="learn"');
-    expect(guideHtml).toContain('data-ns-seg="graph"');
-    expect(guideHtml).toContain('data-ns-seg="skills"');
-    expect(linked).toContain('data-skill-name="grill-me-plus"');
-    expect(linked).toContain('data-skill-name="grill-me"');
+    expect(guideHtml).toContain('class="ns-stage"');
+    expect(guideHtml).not.toContain('data-ns-seg="learn"');
+    expect(guideHtml).not.toContain('data-ns-seg="graph"');
+    expect(guideHtml).not.toContain('data-ns-seg="skills"');
+    expect(guideHtml).toContain('data-open-skill-graph="grill-me"');
+    expect(guideHtml).toContain('data-open-skill-graph="grill-me-plus"');
   });
 
   it('Given skills, conflicts, sets, and explanations, when using native checkboxes, drag-to-set, Attention Items, multi-select sets, and interactive Inspector/Guide WebviewPanels, then all workflows sync live', async () => {
@@ -766,34 +763,30 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
       nonce: 'nonce-sk-2',
     });
 
-    // Assert: search input, invocation segmented filter, Task Group pills with counts, no legacy <table>
-    expect(htmlWithJourneys).toContain('Filter 4 skills by name, role, or summary...');
-    expect(htmlWithJourneys).toContain('data-sk-mode="all"');
-    expect(htmlWithJourneys).toContain('data-sk-mode="user"');
-    expect(htmlWithJourneys).toContain('data-sk-mode="internal"');
+    // Assert: unified boxless Hub renders search input, underline invocation tabs, Swiss Task Groups, and no legacy <table> or segmented tabs
+    expect(htmlWithJourneys).toContain('Filter skills by name, category, or summary...');
+    expect(htmlWithJourneys).toContain('data-hub-inv="all"');
+    expect(htmlWithJourneys).toContain('data-hub-inv="user"');
+    expect(htmlWithJourneys).toContain('data-hub-inv="internal"');
     expect(htmlWithJourneys).toContain('You invoke');
     expect(htmlWithJourneys).toContain('Internal');
-    expect(htmlWithJourneys).toContain('data-tg="ALL"');
-    expect(htmlWithJourneys).toContain('data-tg="Planning"');
-    expect(htmlWithJourneys).toContain('data-tg="Testing"');
+    expect(htmlWithJourneys).toContain('Planning');
+    expect(htmlWithJourneys).toContain('Testing');
     expect(htmlWithJourneys).not.toContain('<table');
+    expect(htmlWithJourneys).not.toContain('data-ns-seg=');
 
-    // Assert: when journeys exist, Skills tab shows Learn walkthrough link instead of Suggested Workflow; when none exist, Suggested Workflow expands with clickable /skill chips
-    expect(htmlWithJourneys).not.toContain('id="sk-wf-card"');
-    expect(htmlWithJourneys).toContain('Open Learn walkthrough →');
-    expect(htmlWithJourneys).toContain('data-switch-seg="learn"');
-    expect(htmlWithoutJourneys).toContain('Suggested Workflow');
-    expect(htmlWithoutJourneys).toContain('data-toggle-wf="1" aria-expanded="true"');
-    expect(htmlWithoutJourneys).not.toContain('class="sk-wf-list" hidden');
-    expect(htmlWithoutJourneys).toContain('data-action="openSkillInspector"');
+    // Assert: when journeys exist, Hub renders Guided Workflows strip; when graph missing, Hub renders setup banner and Skills Directory rows
+    const markupWithoutJourneys = htmlWithoutJourneys.replace(/<script[\s\S]*?<\/script>/gi, '');
+    expect(htmlWithJourneys).toContain('class="ed-wf-strip"');
+    expect(htmlWithJourneys).toContain('Start 1-step guide →');
+    expect(htmlWithJourneys).toContain('Idea → Ship');
+    expect(markupWithoutJourneys).not.toContain('class="ed-wf-strip"');
+    expect(markupWithoutJourneys).toContain('/skillbase-setup mattpocock/skills');
+    expect(markupWithoutJourneys).toContain('Skills Directory');
 
-    // Assert: grouped skill cards omit duplicate taskGroup footer under Task Group headings
-    expect(htmlWithJourneys).toContain('class="sk-section"');
-    expect(htmlWithJourneys).toContain('Discovery → Decisions');
-    expect(htmlWithJourneys).toContain('Internal helper');
-    expect(htmlWithJourneys).not.toContain('class="sk-card-produces" title="Planning">Planning<');
-    expect(htmlWithJourneys).toContain('Inspect →');
-    // Enabled and disabled skills toggle in place
+    // Assert: Swiss directory groups, clickable status dots, and conflict routing to Skill Inspector
+    expect(htmlWithJourneys).toContain('class="ed-swiss-group"');
+    expect(htmlWithJourneys).toContain('data-open-skill-graph="grill-me"');
     const wsScopeId = `workspace:agent-skills:${path.resolve('/repo')}`;
     expect(htmlWithJourneys).toContain(
       `data-action="toggleSkill" data-scope-id="${wsScopeId}" data-skill-name="grill-me"`,
@@ -801,25 +794,23 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(htmlWithJourneys).toContain(
       `data-action="toggleSkill" data-scope-id="${wsScopeId}" data-skill-name="tdd"`,
     );
-    // Conflict pill opens Skill Inspector and NEVER sends toggleSkill
+    // Conflict dot opens Skill Inspector and NEVER sends toggleSkill
     expect(htmlWithJourneys).toContain(
-      `class="sk-status-pill conflict" data-action="openSkillInspector" data-scope-id="${wsScopeId}" data-skill-name="dup-skill"`,
+      `class="ed-dot-btn is-conflict" data-action="openSkillInspector" data-scope-id="${wsScopeId}" data-skill-name="dup-skill"`,
     );
     expect(htmlWithJourneys).not.toContain(
       `data-action="toggleSkill" data-scope-id="${wsScopeId}" data-skill-name="dup-skill"`,
     );
 
-    // Assert: client script persists state, supports Clear filters, compiles cleanly with vm.Script, zero inline handlers
-    expect(htmlWithJourneys).toContain('skillsSearch');
-    expect(htmlWithJourneys).toContain('skillsMode');
-    expect(htmlWithJourneys).toContain('taskGroup');
-    expect(htmlWithJourneys).toContain('workflowOpen');
-    expect(htmlWithJourneys).toContain('Clear filters');
+    // Assert: client script persists unified Learn state, compiles cleanly with vm.Script, zero inline handlers
+    expect(htmlWithJourneys).toContain('focusSkillId');
+    expect(htmlWithJourneys).toContain('invFilter');
+    expect(htmlWithJourneys).toContain('renderSingleSkillConstellation');
     expect(htmlWithJourneys).not.toMatch(
       /\bon(?:click|change|input|load|error|keydown|keyup|mouseover|submit)\s*=/i,
     );
     const scripts = [...htmlWithJourneys.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-    expect(scripts.length).toBeGreaterThanOrEqual(4);
+    expect(scripts).toHaveLength(2);
     for (const scriptMatch of scripts) {
       expect(() => new vm.Script(scriptMatch[1]!)).not.toThrow();
     }
@@ -1187,22 +1178,17 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     const wsFirstIndex = indexSkillsByWorkspacePrecedence([wsTdd, globalTdd, globalOnly]);
     const globalFirstIndex = indexSkillsByWorkspacePrecedence([globalTdd, wsTdd, globalOnly]);
     const stateContract: NamespaceGuideWebviewState = {
-      segment: 'learn',
-      journeyId: 'main',
+      mode: 'skill',
+      journeyId: null,
       stepIndex: 0,
       maxRevealed: 0,
+      focusSkillId: 'tdd',
       activeDetour: null,
       activeHelper: null,
       cameraMode: 'fit',
       showCanvasDocs: true,
-      fgSelectedId: 'tdd',
-      fgLens: 'reflow',
-      fgDepth: '1hop',
-      fgSearch: '',
-      skillsSearch: '',
-      skillsMode: 'all',
-      taskGroup: 'ALL',
-      workflowOpen: false,
+      search: '',
+      invFilter: 'all',
     };
 
     // Assert
@@ -1212,8 +1198,9 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(wsFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
     expect(globalFirstIndex.get('tdd')?.scopeKind).toBe('workspace');
     expect(wsFirstIndex.get('global-only')?.scopeKind).toBe('global');
-    expect(stateContract.fgLens).toBe('reflow');
-    expect(stateContract.skillsMode).toBe('all');
+    expect(stateContract.mode).toBe('skill');
+    expect(stateContract.focusSkillId).toBe('tdd');
+    expect(stateContract.invFilter).toBe('all');
   });
 
   it('formatInlineCode_HtmlAndBackticks_EscapesRawHtmlAndFormatsNonEmptyCodeSpans', () => {

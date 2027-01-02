@@ -259,7 +259,7 @@ afterAll(async () => {
 });
 
 describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
-  it('Given a 6-step Learning Journey rendered in Chromium at narrow 740px width, when advancing to Step 4 and opening the +N Docs popover, then the stepper stays inside the viewport and missing-doc tags stay single-line with zero console errors', async () => {
+  it('Given a 6-step Learning Journey rendered in Chromium at narrow 740px width, when stepping through the workflow, opening +N Docs popover, checking flow pulses, and switching into Single-Skill Focus Graph, then layout stays inside viewport with zero console errors', async () => {
     // Arrange
     expect(browser).not.toBeNull();
     const page = await browser!.newPage({ viewport: { width: 740, height: 760 } });
@@ -271,6 +271,7 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
 
     // Act
     await page.setContent(buildTestNamespaceHtml(), { waitUntil: 'load' });
+    const legacyTabCount = await page.locator('[data-ns-seg]').count();
     await page.getByRole('button', { name: /Ship a New Feature End-to-End/i }).click();
 
     // Open docs popover on Step 1 and verify total-docs label + disabled missing-doc pill + single-line tag (UX-07, BUG-11)
@@ -286,6 +287,17 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
       await page.getByRole('button', { name: /^Next/i }).click();
     }
 
+    // Verify continuous vertex flow animation pulses exist in workflow SVG
+    const journeyPulseCount = await page.locator('#lw-pulses animateMotion').count();
+
+    // Clicking active step card opens Active Step Peek Popover without exiting the workflow
+    await page.locator('.lw-svg-node.is-active').first().click({ force: true });
+    const activePopVisible = await page.locator('#canvas-popover').isVisible();
+    const activePopHasSkillGraphBtn = await page
+      .locator('#canvas-popover [data-open-skill-graph="implement-code"]')
+      .count();
+    await page.keyboard.press('Escape');
+
     // Enter detour on Step 4 and verify active detour hides itself from Alternative Paths (UX-05)
     await page.locator('[data-pick-detour="debug-failure"]').click();
     const altPathsVisibleOnDetour = await page.locator('.lw-fork-pills').count();
@@ -298,27 +310,36 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
       'document.documentElement.scrollWidth > document.documentElement.clientWidth',
     );
 
-    // Switch to Graph tab and click /implement-code to verify Focus Reflow + Pivot Inspector
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    const graphNode = page.locator('.sg-node-g[data-sg-node="implement-code"]');
-    await graphNode.waitFor({ state: 'visible' });
-    await graphNode.click({ force: true });
-    await page.locator('#sg-focus-banner:not(.hidden)').waitFor({ state: 'visible' });
-    const focusBannerText = await page.locator('#sg-focus-banner').innerText();
-    const pivotSections = await page.evaluate<Array<{ title: string; text: string }>>(
-      `[...document.querySelectorAll('#sg-ins-body > div')].map((div) => ({
-        title: div.querySelector('.sg-sec-title')?.textContent?.trim() ?? '',
-        text: div.textContent?.trim() ?? '',
-      }))`,
-    );
+    // Return to Hub and open Single-Skill Focus Graph for /implement-code
+    await page.locator('[data-back-tasks]').click();
+    await page.locator('.ed-row[data-open-skill-graph="implement-code"]').click();
+    await page.locator('[data-peek-focused="implement-code"]').waitFor({ state: 'visible' });
+    const singleSkillPulseCount = await page.locator('#lw-pulses animateMotion').count();
+    const coachText = await page.locator('.coach-pane').innerText();
+    const hasUpstreamWriteTests = await page
+      .locator('#lw-nodes [data-open-skill-graph="write-tests"]')
+      .count();
+    const hasNextCodeReview = await page
+      .locator('#lw-nodes [data-open-skill-graph="code-review"]')
+      .count();
+    const hasHelperStyleChecker = await page
+      .locator('#lw-nodes [data-peek-helper="style-checker"]')
+      .count();
+    const hasDetourDebugFailure = await page
+      .locator('#lw-nodes [data-open-skill-graph="debug-failure"]')
+      .count();
 
     await page.close();
 
     // Assert
     expect(errors).toEqual([]);
+    expect(legacyTabCount).toBe(0);
     expect(hasHorizontalOverflow).toBe(false);
     expect(overflowLabel?.trim()).toBe('5 docs');
     expect(missingPillDisabled).toBe(true);
+    expect(journeyPulseCount).toBeGreaterThanOrEqual(3);
+    expect(activePopVisible).toBe(true);
+    expect(activePopHasSkillGraphBtn).toBe(1);
     expect(altPathsVisibleOnDetour).toBe(0);
     expect(stepperHasCount).toBe(0);
     expect(missingTagRect).not.toBeNull();
@@ -327,15 +348,15 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     expect(nextBtnBox!.y + nextBtnBox!.height).toBeLessThanOrEqual(760);
     expect(docsToggleBox).not.toBeNull();
     expect(docsToggleBox!.y + docsToggleBox!.height).toBeLessThanOrEqual(760);
-    expect(focusBannerText).toContain('implement-code');
-    const nextStepsSection = pivotSections.find((s) => s.title === 'Next Steps');
-    const detoursSection = pivotSections.find((s) => s.title === 'Detours');
-    expect(nextStepsSection?.text).toContain('/code-review');
-    expect(nextStepsSection?.text).not.toContain('/debug-failure');
-    expect(detoursSection?.text).toContain('/debug-failure');
+    expect(singleSkillPulseCount).toBeGreaterThanOrEqual(4);
+    expect(coachText).toContain('/implement-code');
+    expect(hasUpstreamWriteTests).toBe(1);
+    expect(hasNextCodeReview).toBe(1);
+    expect(hasHelperStyleChecker).toBe(1);
+    expect(hasDetourDebugFailure).toBe(1);
   }, 25000);
 
-  it('Given a 6-step Learning Journey in Chromium, when exercising Focus/Fit camera, zoom HUD, Docs On/Off, Runtime Helper popover, themes, and Skills-to-Learn handoff, then all interactions succeed with zero errors', async () => {
+  it('Given a unified Learn Namespace Guide in Chromium, when filtering Hub skills, opening Single-Skill Focus Graph, pivoting neighbors, and exercising Focus/Fit camera, zoom HUD, Docs On/Off, Helper popover, and themes, then all interactions succeed with zero errors', async () => {
     // Arrange
     expect(browser).not.toBeNull();
     const page = await browser!.newPage({ viewport: { width: 1200, height: 860 } });
@@ -345,8 +366,23 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    // Act — start journey and exercise Focus/Fit camera + zoom + Docs On/Off
+    // Act — Hub invocation filtering + search
     await page.setContent(buildTestNamespaceHtml(), { waitUntil: 'load' });
+    await page.locator('[data-hub-inv="internal"]').click();
+    const internalRowCount = await page.locator('.ed-row').count();
+    await page.locator('[data-hub-inv="all"]').click();
+
+    // Open Single-Skill Focus Graph from Hub row, pivot to neighbor, and verify Coach breadcrumb + Inspect message
+    await page.locator('.ed-row[data-open-skill-graph="implement-code"]').click();
+    await page.locator('#lw-nodes [data-open-skill-graph="code-review"]').click({ force: true });
+    const pivotedHeading = await page.locator('.lw-skill-cmd').textContent();
+    await page.locator('.md-inspect-head-btn').click();
+    const postedInspect = await page.evaluate<Array<{ type: string; skillName?: string }>>(
+      'globalThis.__postedMessages',
+    );
+
+    // Return to Hub and start Guided Workflow to exercise Focus/Fit camera + zoom + Docs On/Off + Helper popover
+    await page.locator('[data-back-tasks]').click();
     await page.getByRole('button', { name: /Ship a New Feature End-to-End/i }).click();
 
     await page.locator('[data-learn-cam-mode="focus"]').click();
@@ -375,24 +411,19 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
       await page.evaluate(`document.body.className = 'ns-guide-body ${themeClass}'`);
     }
 
-    // Switch to Skills tab -> verify Suggested Workflow is replaced by Learn walkthrough link (SCOPE-05)
-    await page.getByRole('tab', { name: 'Skills' }).click();
-    const suggestedWfCount = await page.locator('#sk-wf-card').count();
-    await page.locator('[data-switch-seg="learn"]').click();
-    const learnTabSelected = await page
-      .getByRole('tab', { name: 'Learn' })
-      .getAttribute('aria-selected');
-
     await page.close();
 
     // Assert
     expect(errors).toEqual([]);
+    expect(internalRowCount).toBe(1);
+    expect(pivotedHeading?.trim()).toBe('/code-review');
+    expect(postedInspect).toContainEqual(
+      expect.objectContaining({ type: 'openSkillInspector', skillName: 'code-review' }),
+    );
     expect(hasFocusClass).toBe(1);
     expect(docsOffPressed).toBe('false');
     expect(docsOnPressed).toBe('true');
     expect(helperPopoverText).toContain('/style-checker');
     expect(helperHiddenAfterEsc).toBe(true);
-    expect(suggestedWfCount).toBe(0);
-    expect(learnTabSelected).toBe('true');
   }, 25000);
 });

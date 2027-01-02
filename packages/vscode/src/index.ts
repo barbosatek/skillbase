@@ -7,7 +7,6 @@ export {
   serializeSafeInlineJson,
 } from './WebviewHtmlUtils.js';
 export {
-  linkifyWorkflowStep,
   renderNamespaceGuideHtml,
   renderSkillInspectorHtml,
   type NamespaceGuideRenderContext,
@@ -16,15 +15,16 @@ export {
 export {
   buildLearnFlowPayload,
   computeProgressiveConstellationLayout,
+  computeSingleSkillConstellationLayout,
   LEARN_FLOW_STYLES,
   LEARN_LAYOUT_METRICS,
   renderLearnFlowScript,
   renderLearnFlowSection,
-  resolveDefaultNamespaceSegment,
   type LearnFlowDetourState,
+  type LearnFlowRenderOptions,
   type LearnFlowSkillMeta,
   type LearnFlowWebviewPayload,
-  type NamespaceGuideSegment,
+  type NamespaceGuideViewMode,
   type NamespaceGuideWebviewState,
   type ProgressiveConstellationLayout,
   type ProgressiveConstellationLayoutInput,
@@ -35,6 +35,10 @@ export {
   type ProgressiveLayoutDocNode,
   type ProgressiveLayoutHelperNode,
   type ProgressiveLayoutMainNode,
+  type SingleSkillConstellationLayout,
+  type SingleSkillConstellationLayoutInput,
+  type SingleSkillLayoutCenterNode,
+  type SingleSkillLayoutSideNode,
 } from './LearnFlowWebviewRenderer.js';
 export {
   activateSkillBaseExtension,
@@ -65,23 +69,6 @@ export {
   type SkillTreeNode,
   type TreeGroupMode,
 } from './SkillTreeDataProvider.js';
-export {
-  buildSkillGraphPayload,
-  renderSkillGraphScript,
-  renderSkillGraphSection,
-  SKILL_GRAPH_STYLES,
-  type SkillGraphWebviewPayload,
-  type SkillGraphWebviewSkillMeta,
-} from './SkillGraphWebviewRenderer.js';
-export {
-  buildSkillsDirectoryPayload,
-  renderSkillsDirectoryScript,
-  renderSkillsDirectorySection,
-  SKILLS_DIRECTORY_STYLES,
-  type SkillsDirectoryPayload,
-  type SkillsDirectoryRenderInput,
-  type SkillsDirectorySkillItem,
-} from './SkillsDirectoryWebviewRenderer.js';
 export { StatusBarController } from './StatusBarController.js';
 export type {
   Disposable,

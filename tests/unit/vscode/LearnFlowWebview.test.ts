@@ -10,13 +10,13 @@ import type {
 import {
   buildLearnFlowPayload,
   computeProgressiveConstellationLayout,
+  computeSingleSkillConstellationLayout,
   LEARN_FLOW_STYLES,
   LEARN_LAYOUT_METRICS,
   renderLearnFlowScript,
   renderLearnFlowSection,
   renderNamespaceGuideHtml,
   renderSkillInspectorHtml,
-  resolveDefaultNamespaceSegment,
   type ProgressiveLayoutBox,
 } from '@skillbase/vscode';
 
@@ -216,22 +216,128 @@ function boxesOverlap(a: ProgressiveLayoutBox, b: ProgressiveLayoutBox, minGap =
 }
 
 describe('Namespace Guide Shell & Progressive Learn View', () => {
-  it('resolveDefaultNamespaceSegment_WithJourneysGraphOrMissing_RoutesLearnThenGraphThenSkills', () => {
+  it('computeSingleSkillConstellationLayout_ConnectedAndStandaloneSkills_PlacesZonesWithoutOverlapAndExpandsDocsInFocus', () => {
     // Arrange
-    const withJourneys = makeGraphResult();
-    const graphWithoutJourneys = makeGraphResult({
-      graph: makeGraph({ journeys: [] }),
+    const graph = makeGraph({
+      edges: [
+        {
+          from: 'grill-me',
+          to: 'write-a-prd',
+          kind: 'flows-into',
+          label: 'decisions -> PRD',
+          evidence: 'Feeds decisions into PRD.',
+        },
+        {
+          from: 'write-a-prd',
+          to: 'prd-to-issues',
+          kind: 'flows-into',
+          label: 'slices issues',
+          evidence: 'Slices PRD.',
+        },
+        {
+          from: 'write-a-prd',
+          to: 'domain-modeling',
+          kind: 'invokes',
+          label: 'sharpens glossary',
+          evidence: 'Aligns glossary.',
+        },
+        {
+          from: 'write-a-prd',
+          to: 'prototype',
+          kind: 'detour',
+          label: 'spike uncertain UX',
+          evidence: 'Spike first.',
+        },
+      ],
     });
-    const withoutGraph = makeGraphResult({ graph: null, status: 'missing' });
+    const skills = {
+      'write-a-prd': {
+        docsRead: [
+          { path: 'GLOSSARY.md', purpose: 'Terms' },
+          { path: 'AGENTS.md', purpose: 'Rules' },
+          { path: 'README.md', purpose: 'Overview' },
+        ],
+        docsWritten: [{ path: 'docs/prd.md', purpose: 'Output spec' }],
+      },
+    };
+    const presence: Record<string, WorkspaceDocPresence> = {
+      'GLOSSARY.md': { exists: true, matches: ['GLOSSARY.md'] },
+      'docs/prd.md': { exists: false, matches: [] },
+    };
 
-    // Act & Assert
-    expect(resolveDefaultNamespaceSegment(withJourneys)).toBe('learn');
-    expect(resolveDefaultNamespaceSegment(graphWithoutJourneys)).toBe('graph');
-    expect(resolveDefaultNamespaceSegment(withoutGraph)).toBe('skills');
-    expect(resolveDefaultNamespaceSegment(undefined)).toBe('skills');
+    // Act
+    const fitLayout = computeSingleSkillConstellationLayout('write-a-prd', graph.edges, {
+      skills,
+      workspaceDocPresence: presence,
+      cameraMode: 'fit',
+      showCanvasDocs: true,
+    });
+    const focusLayout = computeSingleSkillConstellationLayout('write-a-prd', graph.edges, {
+      skills,
+      workspaceDocPresence: presence,
+      cameraMode: 'focus',
+      showCanvasDocs: true,
+    });
+    const hiddenDocsLayout = computeSingleSkillConstellationLayout('write-a-prd', graph.edges, {
+      skills,
+      workspaceDocPresence: presence,
+      cameraMode: 'fit',
+      showCanvasDocs: false,
+    });
+    const standaloneLayout = computeSingleSkillConstellationLayout('open-pr', [], {
+      skills: {},
+      workspaceDocPresence: {},
+      cameraMode: 'fit',
+      showCanvasDocs: true,
+    });
+
+    // Assert: zones placed cleanly around center (0, 0) with zero overlaps
+    expect(fitLayout.centerNode.id).toBe('write-a-prd');
+    expect(fitLayout.centerNode.cx).toBe(0);
+    expect(fitLayout.centerNode.cy).toBe(0);
+    expect(fitLayout.sideNodes.find((n) => n.id === 'grill-me')?.zone).toBe('left');
+    expect(fitLayout.sideNodes.find((n) => n.id === 'prd-to-issues')?.zone).toBe('right');
+    expect(fitLayout.helperNodes.map((h) => h.id)).toEqual(['domain-modeling']);
+    expect(fitLayout.detourNodes.map((d) => d.target)).toEqual(['prototype']);
+    // Generous horizontal wire clearance between center and side cards (>= 160px)
+    const leftCard = fitLayout.sideNodes.find((n) => n.id === 'grill-me')!;
+    const horizontalGap =
+      fitLayout.centerNode.cx - fitLayout.centerNode.w / 2 - (leftCard.cx + leftCard.w / 2);
+    expect(horizontalGap).toBeGreaterThanOrEqual(160);
+
+    const allFitBoxes: ProgressiveLayoutBox[] = [
+      fitLayout.centerNode,
+      ...fitLayout.sideNodes,
+      ...fitLayout.helperNodes,
+      ...fitLayout.detourNodes,
+      ...fitLayout.docNodes,
+    ];
+    for (let i = 0; i < allFitBoxes.length; i++) {
+      for (let j = i + 1; j < allFitBoxes.length; j++) {
+        expect(boxesOverlap(allFitBoxes[i]!, allFitBoxes[j]!, 4)).toBe(false);
+      }
+    }
+
+    // Fit caps visible docs at 2 + overflow pill; Focus expands all 4 docs; hiddenDocs omits all
+    expect(fitLayout.docNodes.filter((d) => d.kind === 'doc')).toHaveLength(2);
+    expect(fitLayout.docNodes.some((d) => d.kind === 'overflow' && d.label === '4 docs')).toBe(
+      true,
+    );
+    expect(focusLayout.docNodes.filter((d) => d.kind === 'doc')).toHaveLength(4);
+    expect(focusLayout.docNodes.some((d) => d.kind === 'overflow')).toBe(false);
+    expect(hiddenDocsLayout.docNodes).toHaveLength(0);
+
+    // Standalone skill has finite bounds and zero neighbors
+    expect(standaloneLayout.sideNodes).toHaveLength(0);
+    expect(standaloneLayout.helperNodes).toHaveLength(0);
+    expect(standaloneLayout.detourNodes).toHaveLength(0);
+    expect(Number.isFinite(standaloneLayout.bounds.minX)).toBe(true);
+    expect(standaloneLayout.bounds.maxX - standaloneLayout.bounds.minX).toBe(
+      LEARN_LAYOUT_METRICS.MAIN_W,
+    );
   });
 
-  it('buildLearnFlowPayload_WorkspaceAndGlobalDuplicates_PrefersWorkspaceAndPreservesOptionalFields', () => {
+  it('buildLearnFlowPayload_WorkspaceAndGlobalDuplicates_PrefersWorkspaceAndSupportsMissingGraph', () => {
     // Arrange
     const globalGrill = makeSkill({
       name: 'grill-me',
@@ -246,21 +352,23 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       status: 'enabled',
     });
     const result = makeGraphResult({ skills: [globalGrill, workspaceGrill] });
-    const missing = makeGraphResult({ graph: null });
+    const missing = makeGraphResult({ graph: null, status: 'missing' });
 
     // Act
     const payload = buildLearnFlowPayload(result);
-    const missingPayload = buildLearnFlowPayload(missing);
+    const missingPayload = buildLearnFlowPayload(missing, {}, 'Custom Author');
 
     // Assert
-    expect(missingPayload).toBeNull();
-    expect(payload).not.toBeNull();
-    expect(payload?.authorDisplayName).toBe('Matt Pocock');
-    expect(payload?.skills['grill-me']?.scopeId).toBe('workspace:agent-skills:/repo');
-    expect(payload?.skills['grill-me']?.status).toBe('enabled');
-    expect(payload?.journeys[0]?.category).toBe('Build & Ship');
-    expect(payload?.journeys[0]?.userPrompt).toContain('billing flow');
-    expect(payload?.journeys[0]?.steps[0]?.prompt).toBe('/grill-me billing checkout flow');
+    expect(missingPayload.authorDisplayName).toBe('Custom Author');
+    expect(missingPayload.journeys).toHaveLength(0);
+    expect(missingPayload.edges).toHaveLength(0);
+    expect(missingPayload.skills['grill-me']?.status).toBe('enabled');
+    expect(payload.authorDisplayName).toBe('Matt Pocock');
+    expect(payload.skills['grill-me']?.scopeId).toBe('workspace:agent-skills:/repo');
+    expect(payload.skills['grill-me']?.status).toBe('enabled');
+    expect(payload.journeys[0]?.category).toBe('Build & Ship');
+    expect(payload.journeys[0]?.userPrompt).toContain('billing flow');
+    expect(payload.journeys[0]?.steps[0]?.prompt).toBe('/grill-me billing checkout flow');
   });
 
   it('computeProgressiveConstellationLayout_SingleRowAndTwoTierSCurve_GuaranteesZeroBoundingBoxOverlaps', () => {
@@ -430,16 +538,14 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       nonce: 'strict-nonce-42',
     });
 
-    // Assert: Flat single-bar shell with [ Learn | Graph | Skills ]
-    expect(html).toContain('class="ns-header"');
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('data-ns-seg="learn"');
-    expect(html).toContain('data-ns-seg="graph"');
-    expect(html).toContain('data-ns-seg="skills"');
-    expect(html).toContain(
-      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="learn"',
-    );
-    expect(html).toContain('@container (max-width: 640px)');
+    // Assert: Tabless unified Learn shell (no ns-header or [ Learn | Graph | Skills ] tablist)
+    expect(html).not.toContain('class="ns-header"');
+    expect(html).not.toContain('data-ns-seg="learn"');
+    expect(html).not.toContain('data-ns-seg="graph"');
+    expect(html).not.toContain('data-ns-seg="skills"');
+    expect(html).toContain('class="ed-title"');
+    expect(html).toContain('class="ed-wf-strip"');
+    expect(html).toContain('class="ed-swiss-group"');
     expect(html).toContain('@media (max-width: 760px)');
 
     // Assert: VS Code theme token bindings across Light / Dark / High Contrast
@@ -454,11 +560,11 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(LEARN_FLOW_STYLES).toContain('body.vscode-dark');
     expect(LEARN_FLOW_STYLES).toContain('body.vscode-high-contrast');
 
-    // Assert: Task Picker initial content and arrow formatting
+    // Assert: Unified Hub initial content and arrow formatting
     expect(html).toContain('Build &amp; Ship');
     expect(html).toContain('Idea → PR Delivery');
     expect(html).toContain('Build a new billing flow from scratch with full test coverage.');
-    expect(html).toContain('Start flow →');
+    expect(html).toContain('Start 6-step guide →');
     expect(html).toContain('/grill-me');
 
     // Assert: Strict CSP, zero external CDNs, zero inline on* event handlers, escaped scripts
@@ -473,7 +579,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     );
     expect(html).not.toContain('</script><script>alert(1)');
 
-    // Assert: Learn script has persistence, Replay, popover-first active step & helper peeks, detour return, Focus/Fit, Docs toggle, and NO Play / Copy / Accordion
+    // Assert: Learn script has persistence, Replay, popover-first active step & helper peeks, detour return, Focus/Fit, Docs toggle, continuous flow pulses, and NO Play / Copy / Accordion
     const learnScriptHtml = renderLearnFlowScript(resultWithInjection, 'strict-nonce-42');
     expect(learnScriptHtml).toContain('vscodeApi.getState');
     expect(learnScriptHtml).toContain('vscodeApi.setState');
@@ -483,15 +589,14 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(learnScriptHtml).toContain('data-peek-helper');
     expect(learnScriptHtml).toContain('lw-example-box');
     expect(learnScriptHtml).toContain('Alternative Paths');
-    expect(learnScriptHtml).toContain('← All workflows');
+    expect(learnScriptHtml).toContain('← All skills &amp; workflows');
     expect(learnScriptHtml).toContain('Inspect ↗');
     expect(learnScriptHtml).toContain('md-canvas-stepper');
     expect(learnScriptHtml).toContain('md-docs-canvas-toggle');
     expect(learnScriptHtml).toContain('data-learn-cam-mode="focus"');
     expect(learnScriptHtml).toContain('data-learn-cam-mode="fit"');
     expect(learnScriptHtml).toContain('openWorkspaceDoc');
-    expect(learnScriptHtml).not.toContain('Copy Command');
-    expect(learnScriptHtml).not.toContain('data-copy=');
+    expect(learnScriptHtml).toContain('animateMotion');
     expect(learnScriptHtml).not.toContain('data-step-play');
     expect(learnScriptHtml).not.toContain('lw-transport-bar');
     expect(learnScriptHtml).not.toContain('playTimer');
@@ -502,7 +607,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
 
     // Assert: Every emitted <script> block compiles cleanly with vm.Script
     const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-    expect(scripts.length).toBeGreaterThanOrEqual(3);
+    expect(scripts.length).toBe(2);
     for (const scriptMatch of scripts) {
       expect(() => new vm.Script(scriptMatch[1]!)).not.toThrow();
     }
@@ -554,21 +659,21 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     });
 
     // Assert: v1.0 fallback text
-    expect(v10Section).toContain('>Workflow<');
+    expect(v10Section).toContain('01 · Workflow');
     expect(v10Section).toContain('Plan → Build');
-    expect(v10Section).toContain('1 step');
-    expect(v10Section).not.toContain('tp-router-note');
+    expect(v10Section).toContain('Start 1-step guide →');
+    expect(v10Section).not.toContain('ed-router-note');
 
-    // Assert: missing graph defaults to Skills with copyable /skillbase-setup banner
-    expect(missingHtml).toContain(
-      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="skills"',
-    );
+    // Assert: missing graph renders unified Hub with copyable /skillbase-setup banner AND Skills Directory + interactive script
     expect(missingHtml).toContain('/skillbase-setup mattpocock/skills');
     expect(missingHtml).toContain('data-copy="/skillbase-setup mattpocock/skills"');
-    expect(renderLearnFlowScript(missingResult, 'n-none')).toBe('');
+    expect(missingHtml).toContain('Skills Directory');
+    expect(renderLearnFlowScript(missingResult, 'n-none')).toContain(
+      'renderSingleSkillConstellation',
+    );
   });
 
-  it('renderNamespaceGuideHtml_GraphWithZeroJourneysAndStaleGraph_DefaultsToGraphAndShowsSetupBanners', () => {
+  it('renderNamespaceGuideHtml_GraphWithZeroJourneysAndStaleGraph_RendersSkillsDirectoryAndStaleBanner', () => {
     // Arrange
     const zeroJourneyResult = makeGraphResult({
       graph: makeGraph({ journeys: [] }),
@@ -595,12 +700,15 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const staleLearnSection = renderLearnFlowSection(staleResult);
 
     // Assert
-    expect(zeroJourneyHtml).toContain(
-      'class="seg-btn active" role="tab" aria-selected="true" data-ns-seg="graph"',
-    );
-    expect(zeroJourneyHtml).toContain('Filter: user-only');
-    expect(zeroJourneyHtml).toContain('Switch to the <strong>Graph</strong> segment');
-    expect(renderLearnFlowScript(zeroJourneyResult, 'n-zero')).toBe('');
+    const zeroJourneyMarkup = zeroJourneyHtml.replace(/<script[\s\S]*?<\/script>/gi, '');
+    expect(zeroJourneyMarkup).not.toContain('class="ed-wf-strip"');
+    expect(zeroJourneyMarkup).toContain('Skills Directory');
+    expect(zeroJourneyMarkup).toContain('Filter: user-only');
+    expect(staleLearnSection).toContain('Stale skill graph:');
+    expect(staleLearnSection).toContain('Copy Refresh Command');
+    const zeroJourneyScript = renderLearnFlowScript(zeroJourneyResult, 'n-zero');
+    expect(zeroJourneyScript).toContain('renderSingleSkillConstellation');
+    expect(zeroJourneyScript).toContain('renderHub');
     expect(staleLearnSection).toContain('Stale skill graph');
     expect(staleLearnSection).toContain('/skillbase-setup mattpocock/skills');
   });
@@ -969,7 +1077,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     // Assert 1: Boxless editorial Coach markup
     const html = harness.getById('learn-root')!.innerHTML;
     expect(html).toContain('class="md-coach-top-back"');
-    expect(html).toContain('← All workflows');
+    expect(html).toContain('← All skills &amp; workflows');
     expect(html).toContain('class="md-inspect-head-btn"');
     expect(html).toContain('Inspect ↗');
     expect(html).toContain('Alternative Paths');
@@ -1349,7 +1457,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     // Act
     const camActiveBlock = extractBlocks(LEARN_FLOW_STYLES, '.md-cam-seg-btn.is-active');
     const stepperPrimaryBlock = extractBlocks(LEARN_FLOW_STYLES, '.md-stepper-btn.primary');
-    const nsPrimaryBlock = extractBlocks(LEARN_FLOW_STYLES, '.ns-actions .btn.primary');
     const sharedPrimaryBlock = extractBlocks(inspectorHtml, 'button.primary');
     const hcLightBlock = extractBlocks(LEARN_FLOW_STYLES, 'body.vscode-high-contrast-light');
     const hcLightForkTagBlock = extractBlocks(
@@ -1367,9 +1474,6 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(stepperPrimaryBlock).toContain('var(--vscode-button-foreground, #ffffff)');
     expect(stepperPrimaryBlock).not.toContain('--lw-accent');
     expect(stepperPrimaryBlock).not.toContain('#52a9ff');
-
-    expect(nsPrimaryBlock).toContain('var(--vscode-button-background, #0066b8)');
-    expect(nsPrimaryBlock).toContain('var(--vscode-button-foreground, #ffffff)');
 
     expect(sharedPrimaryBlock).toContain('var(--vscode-button-background, #0066b8)');
     expect(sharedPrimaryBlock).toContain('var(--vscode-button-foreground, #ffffff)');
@@ -1516,31 +1620,71 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(inspectorStyle.match(/^\.md-doc-missing-tag\s*\{/gm)).toHaveLength(1);
   });
 
-  it('LEARN_FLOW_STYLES_HiddenNamespacePanel_DisplayNoneWinsOverFlexRule', () => {
-    // Arrange & Act: inspect every CSS rule in LEARN_FLOW_STYLES targeting .ns-panel
-    const rules = [...LEARN_FLOW_STYLES.matchAll(/([^{}]+)\{([^{}]+)\}/g)].map((m) => ({
-      selectors: m[1]!.split(',').map((s) => s.trim()),
-      body: m[2]!,
-    }));
-    const unqualifiedChildFlexRules = rules.filter(
-      (rule) =>
-        /display\s*:\s*flex/.test(rule.body) &&
-        rule.selectors.some((sel) => /ns-guide-body.*>\s*\.ns-panel(?:\s|$)/.test(sel)),
-    );
-    const hiddenDisplayNoneRule = rules.find(
-      (rule) =>
-        /display\s*:\s*none/.test(rule.body) &&
-        rule.selectors.some((sel) => sel.includes('.ns-panel.hidden')),
+  it('renderLearnFlowScript_UnifiedHubAndSingleSkillFocus_FiltersSkillsOpensFocusGraphPivotsNeighborsAndEmitsFlowPulses', () => {
+    // Arrange
+    const baseResult = makeGraphResult();
+    const internalSkill = makeSkill({
+      name: 'domain-modeling',
+      invocationMode: 'model-only',
+      userInvocable: false,
+      disableModelInvocation: false,
+    });
+    const result: NamespaceGraphResult = {
+      ...baseResult,
+      skills: [...baseResult.skills, internalSkill],
+    };
+    const harness = runLearnScriptInHarness(result, {
+      namespace: 'mattpocock/skills',
+      mode: 'hub',
+    });
+
+    // Act 1: Filter Hub by Internal invocation tab -> shows only model-only skills in Skills Directory
+    const internalBtn = harness.querySelector('[data-hub-inv="internal"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: internalBtn });
+    const internalHtml = harness.getById('learn-root')!.innerHTML;
+    expect(internalHtml).toContain('data-open-skill-graph="domain-modeling"');
+    expect(internalHtml).not.toContain('data-open-skill-graph="grill-me"');
+
+    // Act 2: Switch back to All and click /write-a-prd row -> opens Single-Skill Focus Graph
+    const allBtn = harness.querySelector('[data-hub-inv="all"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: allBtn });
+    const prdRow = harness.querySelector('[data-open-skill-graph="write-a-prd"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: prdRow });
+
+    const focusHtml = harness.getById('learn-root')!.innerHTML;
+    const svgPulses = harness.querySelectorAll('animateMotion');
+    const centerCard = harness.querySelector('[data-peek-focused="write-a-prd"]')!;
+    const helperCard = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
+    const upstreamCard = harness.querySelector('[data-open-skill-graph="grill-me"]')!;
+
+    // Assert 2: Focus Graph shows Coach panel, upstream, helper, continuous pulses, and center peek popover
+    expect(harness.getPersistedState().mode).toBe('skill');
+    expect(harness.getPersistedState().focusSkillId).toBe('write-a-prd');
+    expect(focusHtml).toContain('Focused skill');
+    expect(focusHtml).toContain('/write-a-prd');
+    expect(focusHtml).toContain('Inspect ↗');
+    expect(svgPulses.length).toBeGreaterThanOrEqual(2);
+    expect(centerCard).toBeDefined();
+    expect(helperCard).toBeDefined();
+    expect(upstreamCard).toBeDefined();
+
+    // Act 3: Click center focused card -> opens Focused Skill Peek Popover
+    harness.getById('learn-root')!.dispatch('click', { target: centerCard });
+    expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(false);
+    expect(harness.getById('canvas-popover')!.innerHTML).toContain('Focused skill');
+
+    // Act 4: Click upstream neighbor -> pivots Focus Graph to /grill-me and adds breadcrumb trail
+    harness.getById('learn-root')!.dispatch('click', { target: upstreamCard });
+    expect(harness.getPersistedState().focusSkillId).toBe('grill-me');
+    expect(harness.getById('learn-root')!.innerHTML).toContain(
+      'data-open-skill-graph="write-a-prd"',
     );
 
-    // Assert: no high-specificity flex rule matches hidden panels, and display:none covers the direct child path
-    expect(unqualifiedChildFlexRules).toHaveLength(0);
-    expect(hiddenDisplayNoneRule).toBeDefined();
-    expect(
-      hiddenDisplayNoneRule?.selectors.some((sel) =>
-        sel.includes('body.ns-guide-body > main.ns-stage > .ns-panel.hidden'),
-      ),
-    ).toBe(true);
+    // Act 5: Click ← All skills & workflows -> returns cleanly to Hub
+    const backBtn = harness.querySelector('[data-back-tasks]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: backBtn });
+    expect(harness.getPersistedState().mode).toBe('hub');
+    expect(harness.getById('learn-root')!.innerHTML).toContain('Skills Directory');
   });
 });
 
@@ -1627,16 +1771,19 @@ function runLearnScriptInHarness(
 
   function extractButtonsFromHtml(html: string): FakeEl[] {
     const out: FakeEl[] = [];
-    const btnRegex = /<button\b([^>]*)>/g;
+    const elRegex = /<(button|div)\b([^>]*)>/g;
     let m: RegExpExecArray | null;
-    while ((m = btnRegex.exec(html)) !== null) {
+    while ((m = elRegex.exec(html)) !== null) {
+      const tag = m[1]!;
+      const rawAttrs = m[2]!;
+      if (tag === 'div' && !rawAttrs.includes('data-open-skill-graph')) continue;
       const attrs: Record<string, string> = {};
       const attrRegex = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
       let am: RegExpExecArray | null;
-      while ((am = attrRegex.exec(m[1]!)) !== null) {
+      while ((am = attrRegex.exec(rawAttrs)) !== null) {
         attrs[am[1]!] = am[2] ?? '';
       }
-      out.push(new FakeEl('button', attrs));
+      out.push(new FakeEl(tag, attrs));
     }
     return out;
   }
@@ -1727,7 +1874,16 @@ function runLearnScriptInHarness(
           hidden: '',
         });
         wrap.append(hudTop, svg, legend, stepper, docsToggle, pop, canvasPop);
+        const coachMarkup = val.split('id="learn-canvas-wrap"')[0] ?? '';
+        for (const btn of extractButtonsFromHtml(coachMarkup)) {
+          this.append(btn);
+        }
         this.append(wrap);
+      } else if (this.id === 'learn-root') {
+        this.children.length = 0;
+        for (const el of extractButtonsFromHtml(val)) {
+          this.append(el);
+        }
       } else if (this.id === 'learn-svg') {
         this.children.length = 0;
         const vp = new FakeEl('g', { id: 'learn-vp', transform: 'translate(0, 0) scale(1)' });
