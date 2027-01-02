@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 660" width="1280" height="660" role="img" aria-labelledby="title desc">
+  <title id="title">The SkillBase Test Pyramid</title>
+  <desc id="desc">SkillBase four-layer test pyramid paired with uniform metrics per layer: test counts, line coverage and lines covered, run time, and build gate enforcement.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1117" />
+      <stop offset="100%" stop-color="#111824" />
+    </linearGradient>
+    <linearGradient id="tierUnit" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2c63b8" />
+      <stop offset="100%" stop-color="#204c92" />
+    </linearGradient>
+    <linearGradient id="tierIntegration" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#477fd1" />
+      <stop offset="100%" stop-color="#3568b5" />
+    </linearGradient>
+    <linearGradient id="tierUi" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#76a6e8" />
+      <stop offset="100%" stop-color="#5a8ed6" />
+    </linearGradient>
+    <linearGradient id="tierManual" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#263854" />
+      <stop offset="100%" stop-color="#1c2a40" />
+    </linearGradient>
+    <filter id="softShadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#000000" flood-opacity="0.34" />
+    </filter>
+    <marker id="arrowUp" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="0">
+      <path d="M 1 9 L 5 1 L 9 9 Z" fill="#8b949e" />
+    </marker>
+    <marker id="arrowDown" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="0">
+      <path d="M 1 1 L 5 9 L 9 1 Z" fill="#8b949e" />
+    </marker>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="2" y="2" width="1276" height="656" rx="18" fill="url(#bgGrad)" stroke="#263040" stroke-width="1.5" />
+  <ellipse cx="320" cy="360" rx="280" ry="200" fill="#388bfd" opacity="0.06" />
+
+  <!-- Header -->
+  <text x="40" y="48" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.02em">The SkillBase Test Pyramid</text>
+  <text x="40" y="72" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="500">256 automated tests across 48 suites · Unit &amp; Integration tests run on every build (≥90% unit line coverage enforced)</text>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT SIDE: ICONIC TEST PYRAMID + ISOLATION / SPEED AXES               -->
+  <!-- ===================================================================== -->
+
+  <!-- Left Axis: More Integration <-> More Isolation -->
+  <text x="74" y="122" text-anchor="middle" fill="#c9d1d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="12" font-weight="600">More Integration</text>
+  <line x1="74" y1="138" x2="74" y2="546" stroke="#6e7681" stroke-width="1.6" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)" />
+  <text x="74" y="568" text-anchor="middle" fill="#c9d1d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="12" font-weight="600">More Isolation</text>
+
+  <!-- Right Axis: Slower <-> Faster -->
+  <text x="562" y="122" text-anchor="middle" fill="#c9d1d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="12" font-weight="600">Slower</text>
+  <line x1="562" y1="138" x2="562" y2="546" stroke="#6e7681" stroke-width="1.6" marker-start="url(#arrowUp)" marker-end="url(#arrowDown)" />
+  <text x="562" y="568" text-anchor="middle" fill="#c9d1d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="12" font-weight="600">Faster</text>
+
+  <!-- Pyramid Centerline: cx = 318 -->
+
+  <!-- Layer 4 (Peak): Manual Tests -->
+  <g filter="url(#softShadow)">
+    <rect x="218" y="126" width="200" height="58" rx="13" fill="url(#tierManual)" stroke="#4c6b99" stroke-width="1.2" />
+  </g>
+  <text x="318" y="152" text-anchor="middle" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="15.5" font-weight="700">Manual QA</text>
+  <text x="318" y="170" text-anchor="middle" fill="#a5c4eb" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="11.5">Human &amp; visual checks</text>
+
+  <!-- Layer 3 (Apex Triangle): UI & E2E Tests -->
+  <g filter="url(#softShadow)">
+    <polygon points="318,196 244,304 392,304" fill="url(#tierUi)" stroke="#9ac0f2" stroke-width="1" stroke-linejoin="round" />
+  </g>
+  <text x="318" y="268" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="15" font-weight="700">UI &amp; E2E</text>
+  <text x="318" y="287" text-anchor="middle" fill="#e6f1ff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500">Real apps &amp; UI</text>
+
+  <!-- Layer 2 (Middle Trapezoid): Integration Tests -->
+  <g filter="url(#softShadow)">
+    <polygon points="237,316 399,316 462,424 174,424" fill="url(#tierIntegration)" stroke="#6d9fe3" stroke-width="1" stroke-linejoin="round" />
+  </g>
+  <text x="318" y="366" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="18" font-weight="700">Integration Tests</text>
+  <text x="318" y="388" text-anchor="middle" fill="#dcebff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="12" font-weight="500">Real filesystem, symlinks &amp; watcher</text>
+
+  <!-- Layer 1 (Base Trapezoid): Unit Tests -->
+  <g filter="url(#softShadow)">
+    <polygon points="167,436 469,436 532,544 104,544" fill="url(#tierUnit)" stroke="#4c84d4" stroke-width="1" stroke-linejoin="round" />
+  </g>
+  <text x="318" y="486" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="20" font-weight="700">Unit Tests</text>
+  <text x="318" y="509" text-anchor="middle" fill="#dcebff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif" font-size="12.5" font-weight="500">Isolated in-memory via InMemoryFileSystem</text>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT SIDE: UNIFORM ALIGNED METRIC TABLE (SAME COLUMNS PER LAYER)     -->
+  <!-- ===================================================================== -->
+
+  <!-- Column headers -->
+  <g font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11" font-weight="700" fill="#7d8590" letter-spacing="0.06em">
+    <text x="630" y="106">TESTS</text>
+    <text x="772" y="106">COVERAGE &amp; LINES</text>
+    <text x="998" y="106">RUN TIME</text>
+    <text x="1116" y="106">BUILD GATE</text>
+  </g>
+  <line x1="612" y1="114" x2="1240" y2="114" stroke="#242e3d" stroke-width="1" />
+
+  <!-- ROW 4: Manual QA (y = 122..188, aligned with Manual pill) -->
+  <g>
+    <rect x="612" y="122" width="628" height="66" rx="10" fill="#151c27" stroke="#263348" stroke-width="1" />
+    <rect x="612" y="122" width="4" height="66" rx="2" fill="#4c6b99" />
+    <!-- Tests -->
+    <text x="630" y="150" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="15.5" font-weight="700">Exploratory</text>
+    <text x="630" y="170" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Sandboxed QA</text>
+    <!-- Coverage & Lines -->
+    <text x="772" y="150" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="14.5" font-weight="650">Visual &amp; Themes</text>
+    <text x="772" y="170" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Dark / Light / HC · 1:1 UX mock</text>
+    <!-- Run Time -->
+    <text x="998" y="150" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="14" font-weight="600">~5–15 min</text>
+    <text x="998" y="170" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">per release</text>
+    <!-- Gate -->
+    <rect x="1116" y="139" width="106" height="26" rx="13" fill="#1e293b" stroke="#475569" stroke-width="1" />
+    <text x="1169" y="156" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" font-weight="600">Pre-release</text>
+  </g>
+
+  <!-- ROW 3: UI & E2E Tests (y = 200..304, aligned with Apex triangle) -->
+  <g>
+    <rect x="612" y="202" width="628" height="100" rx="10" fill="#151c27" stroke="#2c3e59" stroke-width="1" />
+    <rect x="612" y="202" width="4" height="100" rx="2" fill="#76a6e8" />
+    <!-- Tests -->
+    <text x="630" y="236" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">12 tests</text>
+    <text x="630" y="256" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">5 suites</text>
+    <!-- Coverage & Lines -->
+    <text x="772" y="236" fill="#9ac0f2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="15" font-weight="700">Full-stack E2E</text>
+    <text x="772" y="256" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Compiled binaries &amp; browser</text>
+    <!-- Run Time -->
+    <text x="998" y="236" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~25s</text>
+    <text x="998" y="256" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">pnpm test:e2e</text>
+    <!-- Gate -->
+    <rect x="1116" y="220" width="106" height="26" rx="13" fill="#1f2d42" stroke="#5a8ed6" stroke-width="1" />
+    <text x="1169" y="237" text-anchor="middle" fill="#b8d5ff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" font-weight="600">Optional</text>
+    <!-- Bottom scope line -->
+    <line x1="630" y1="272" x2="1222" y2="272" stroke="#222c3c" stroke-width="1" />
+    <text x="630" y="290" fill="#9db2ce" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Verifies: Compiled CLI binary · TUI PTY · Chromium webviews · VS Code Extension Host</text>
+  </g>
+
+  <!-- ROW 2: Integration Tests (y = 316..424, aligned with Middle trapezoid) -->
+  <g>
+    <rect x="612" y="318" width="628" height="104" rx="10" fill="#151c27" stroke="#2e4a73" stroke-width="1" />
+    <rect x="612" y="318" width="4" height="104" rx="2" fill="#477fd1" />
+    <!-- Tests -->
+    <text x="630" y="352" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">26 tests</text>
+    <text x="630" y="372" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">11 suites</text>
+    <!-- Coverage & Lines -->
+    <text x="772" y="352" fill="#6cb6ff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">45.2% lines</text>
+    <text x="772" y="372" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">5,764 / 12,759 · 74.3% fn</text>
+    <!-- Run Time -->
+    <text x="998" y="352" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~2.1s</text>
+    <text x="998" y="372" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">test:integration</text>
+    <!-- Gate -->
+    <rect x="1116" y="336" width="106" height="26" rx="13" fill="#12312a" stroke="#4ec9b0" stroke-width="1" />
+    <text x="1169" y="353" text-anchor="middle" fill="#7ee8d2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" font-weight="700">Required</text>
+    <!-- Bottom scope line -->
+    <line x1="630" y1="390" x2="1222" y2="390" stroke="#222c3c" stroke-width="1" />
+    <text x="630" y="408" fill="#9db2ce" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Verifies: Real disk I/O · Relative symlinks · Lockfiles &amp; sidecar stores · Live WorkspaceWatcher</text>
+  </g>
+
+  <!-- ROW 1: Unit Tests (y = 436..544, aligned with Base trapezoid) -->
+  <g>
+    <rect x="612" y="438" width="628" height="106" rx="10" fill="#151c27" stroke="#2b5a8e" stroke-width="1.2" />
+    <rect x="612" y="438" width="4" height="106" rx="2" fill="#4ec9b0" />
+    <!-- Tests -->
+    <text x="630" y="472" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">218 tests</text>
+    <text x="630" y="492" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="12">32 suites</text>
+    <!-- Coverage & Lines -->
+    <text x="772" y="472" fill="#4ec9b0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="17" font-weight="700">91.3% lines</text>
+    <text x="772" y="492" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">10,948 / 11,991 · 99.2% fn</text>
+    <!-- Run Time -->
+    <text x="998" y="472" fill="#f0f6fc" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="15" font-weight="650">~4.2s</text>
+    <text x="998" y="492" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">pnpm test:unit</text>
+    <!-- Gate -->
+    <rect x="1116" y="456" width="106" height="26" rx="13" fill="#12312a" stroke="#4ec9b0" stroke-width="1.2" />
+    <text x="1169" y="473" text-anchor="middle" fill="#a8f5e5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" font-weight="700">Required ≥90%</text>
+    <!-- Bottom scope line -->
+    <line x1="630" y1="510" x2="1222" y2="510" stroke="#222c3c" stroke-width="1" />
+    <text x="630" y="529" fill="#9db2ce" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5">Verifies: Core domain &amp; conflicts · CLI &amp; Ink TUI · VS Code renderers · Build gate (86.1% branches)</text>
+  </g>
+
+  <!-- Subtle footer strip: Per-package unit coverage breakdown -->
+  <rect x="40" y="592" width="1200" height="44" rx="10" fill="#131923" stroke="#222c3c" stroke-width="1" />
+  <text x="58" y="619" fill="#7d8590" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.06em">UNIT COVERAGE BY PACKAGE</text>
+  <line x1="250" y1="603" x2="250" y2="625" stroke="#263245" stroke-width="1" />
+
+  <text x="268" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">packages/core</text>
+  <text x="366" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">91.4%</text>
+  <text x="410" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(5,767/6,311)</text>
+
+  <text x="524" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">packages/cli</text>
+  <text x="615" y="619" fill="#58a6ff" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">88.8%</text>
+  <text x="659" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(2,178/2,453)</text>
+
+  <text x="774" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">packages/vscode</text>
+  <text x="886" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">92.9%</text>
+  <text x="930" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(2,896/3,118)</text>
+
+  <text x="1048" y="619" fill="#8b949e" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11.5">scripts</text>
+  <text x="1104" y="619" fill="#4ec9b0" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="12" font-weight="700">98.2%</text>
+  <text x="1148" y="619" fill="#6e7681" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="11">(107/109)</text>
+</svg>
