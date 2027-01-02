@@ -296,6 +296,12 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     await graphNode.click({ force: true });
     await page.locator('#sg-focus-banner:not(.hidden)').waitFor({ state: 'visible' });
     const focusBannerText = await page.locator('#sg-focus-banner').innerText();
+    const pivotSections = await page.evaluate<Array<{ title: string; text: string }>>(
+      `[...document.querySelectorAll('#sg-ins-body > div')].map((div) => ({
+        title: div.querySelector('.sg-sec-title')?.textContent?.trim() ?? '',
+        text: div.textContent?.trim() ?? '',
+      }))`,
+    );
 
     await page.close();
 
@@ -309,5 +315,10 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     expect(docsToggleBox).not.toBeNull();
     expect(docsToggleBox!.y + docsToggleBox!.height).toBeLessThanOrEqual(760);
     expect(focusBannerText).toContain('implement-code');
+    const nextStepsSection = pivotSections.find((s) => s.title === 'Next Steps');
+    const detoursSection = pivotSections.find((s) => s.title === 'Detours');
+    expect(nextStepsSection?.text).toContain('/code-review');
+    expect(nextStepsSection?.text).not.toContain('/debug-failure');
+    expect(detoursSection?.text).toContain('/debug-failure');
   }, 25000);
 });

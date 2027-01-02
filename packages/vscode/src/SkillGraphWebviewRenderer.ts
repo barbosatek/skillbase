@@ -1311,8 +1311,9 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
 
     const invokes = graph.edges.filter((e) => e.from === id && e.kind === 'invokes');
     const calledBy = graph.edges.filter((e) => e.to === id && e.kind === 'invokes');
-    const upstream = graph.edges.filter((e) => e.to === id && (e.kind === 'flows-into' || e.kind === 'detour'));
-    const downstream = graph.edges.filter((e) => e.from === id && (e.kind === 'flows-into' || e.kind === 'detour'));
+    const upstream = graph.edges.filter((e) => e.to === id && e.kind === 'flows-into');
+    const downstream = graph.edges.filter((e) => e.from === id && e.kind === 'flows-into');
+    const detours = graph.edges.filter((e) => (e.from === id || e.to === id) && e.kind === 'detour');
     const requires = graph.edges.filter((e) => e.from === id && e.kind === 'requires');
     const alts = graph.edges.filter((e) => (e.from === id || e.to === id) && e.kind === 'alternative-to');
     const chips = (list, targetFn) => '<div class="sg-pivot-chips">' + list.map((e) => {
@@ -1326,6 +1327,7 @@ export function renderSkillGraphScript(graphResult: NamespaceGraphResult, nonce:
       (calledBy.length ? '<div><div class="sg-sec-title">Invoked By (' + calledBy.length + ')</div>' + chips(calledBy, (e) => e.from) + '</div>' : '') +
       (upstream.length ? '<div><div class="sg-sec-title">Before This</div>' + chips(upstream, (e) => e.from) + '</div>' : '') +
       (downstream.length ? '<div><div class="sg-sec-title">Next Steps</div>' + chips(downstream, (e) => e.to) + '</div>' : '') +
+      (detours.length ? '<div><div class="sg-sec-title">Detours</div>' + chips(detours, (e) => (e.from === id ? e.to : e.from)) + '</div>' : '') +
       (requires.length ? '<div><div class="sg-sec-title">Prerequisite</div>' + chips(requires, (e) => e.to) + '</div>' : '') +
       (alts.length ? '<div><div class="sg-sec-title">Alternatives</div>' + chips(alts, (e) => (e.from === id ? e.to : e.from)) + '</div>' : '') +
       (meta.whenToUse && meta.whenToUse.length ? '<div><div class="sg-sec-title">When to Use</div><ul class="lw-detail-list">' + meta.whenToUse.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +

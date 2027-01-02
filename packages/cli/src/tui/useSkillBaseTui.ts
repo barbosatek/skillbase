@@ -4,6 +4,7 @@ import {
   matchesInvocationFilter,
   UNASSIGNED_NAMESPACE,
   type BatchToggleOptions,
+  type ConflictResolution,
   type InvocationFilter,
   type NamespaceGuide,
   type Skill,
@@ -55,6 +56,7 @@ export type PendingResolve =
   | {
       readonly kind: 'skill';
       readonly skill: Skill;
+      readonly candidates: readonly string[];
     };
 
 export interface BatchConflictPromptItem {
@@ -117,7 +119,7 @@ export interface TuiState {
   ) => Promise<void>;
   readonly requestResolveSelected: () => void;
   readonly cancelResolve: () => void;
-  readonly confirmResolveAction: (keep: 'newer' | 'older') => Promise<void>;
+  readonly confirmResolveAction: (keep: ConflictResolution) => Promise<void>;
   readonly chooseBatchConflictOption: (choice: string | 'skip') => Promise<void>;
   readonly cancelBatchConflicts: () => void;
   readonly refresh: () => Promise<void>;
@@ -604,7 +606,17 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       return;
     }
     if (row.kind === 'skill' && row.skill.isConflicted) {
-      setPendingResolve({ kind: 'skill', skill: row.skill });
+      const candidates =
+        row.skill.conflictKind === 'cross-namespace'
+          ? [
+              ...new Set(
+                skills
+                  .filter((s) => s.scopeId === row.skill.scopeId && s.name === row.skill.name)
+                  .map((s) => s.qualifiedId),
+              ),
+            ].sort((a, b) => a.localeCompare(b))
+          : [];
+      setPendingResolve({ kind: 'skill', skill: row.skill, candidates });
       return;
     }
     setStatusMessage('Select a conflicted skill or namespace with duplicate conflicts to resolve.');
@@ -618,7 +630,7 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
   }, []);
 
   const confirmResolveAction = useCallback(
-    async (keep: 'newer' | 'older') => {
+    async (keep: ConflictResolution) => {
       if (pendingResolve === null) {
         return;
       }
@@ -626,14 +638,15 @@ export function useSkillBaseTui(service: SkillBaseService): TuiState {
       setPendingResolve(null);
 
       if (current.kind === 'namespace') {
-        const result = await service.resolveNamespaceConflicts(current.namespace, keep);
+        const nsKeep = keep === 'older' ? 'older' : 'newer';
+        const result = await service.resolveNamespaceConflicts(current.namespace, nsKeep);
         if (!mountedRef.current) return;
         if (!result.ok) {
           setStatusMessage(result.error.message);
           setIsError(true);
         } else {
           setStatusMessage(
-            `Resolved ${result.value.resolved.length} conflict(s) in "${current.label}" (kept ${keep}).`,
+            `Resolved ${result.value.resolved.length} conflict(s) in "${current.label}" (kept ${nsKeep}).`,
           );
           setIsError(false);
         }

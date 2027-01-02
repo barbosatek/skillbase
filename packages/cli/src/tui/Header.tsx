@@ -23,7 +23,11 @@ export function Header(props: HeaderProps): React.ReactElement {
         <Box gap={2}>
           <Text color="green">● {enabledCount} enabled</Text>
           <Text color="gray">○ {disabledCount} disabled</Text>
-          {conflictCount > 0 ? <Text color="yellow">▲ {conflictCount} conflicts</Text> : null}
+          {conflictCount > 0 ? (
+            <Text color="yellow">
+              ▲ {conflictCount} conflict{conflictCount === 1 ? '' : 's'}
+            </Text>
+          ) : null}
         </Box>
       </Box>
       <Box justifyContent="space-between">
@@ -41,7 +45,10 @@ export function Header(props: HeaderProps): React.ReactElement {
             [3] Scope
           </Text>
         </Box>
-        <Text bold={invocationFilter !== 'all'} color={invocationFilter !== 'all' ? 'yellow' : 'gray'}>
+        <Text
+          bold={invocationFilter !== 'all'}
+          color={invocationFilter !== 'all' ? 'yellow' : 'gray'}
+        >
           Filter: {formatInvocationFilterLabel(invocationFilter)}
         </Text>
       </Box>

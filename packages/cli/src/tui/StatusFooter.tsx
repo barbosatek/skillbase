@@ -85,7 +85,9 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
         <Text bold color="yellow">
           {pendingResolve.kind === 'namespace'
             ? `Resolve conflicts in "${pendingResolve.label}"? [n] Keep newer • [o] Keep older • [Esc] Cancel`
-            : `Resolve conflict for "${pendingResolve.skill.name}"? [n] Keep newer • [o] Keep older • [Esc] Cancel`}
+            : pendingResolve.candidates.length > 0
+              ? `Resolve conflict for "${pendingResolve.skill.name}"? ${pendingResolve.candidates.map((id, i) => `[${i + 1}] Keep ${id}`).join(' • ')} • [n] Newer • [o] Older • [Esc] Cancel`
+              : `Resolve conflict for "${pendingResolve.skill.name}"? [n] Keep newer • [o] Keep older • [Esc] Cancel`}
         </Text>
       ) : statusMessage !== null ? (
         <Text color={isError ? 'yellow' : 'green'}>{statusMessage}</Text>
@@ -98,7 +100,9 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
             : pendingBatchConflicts !== null
               ? 'Press number to choose copy, s to skip, or Esc to cancel'
               : pendingResolve !== null
-                ? 'Choose [n] newer, [o] older, or press Esc to cancel'
+                ? pendingResolve.kind === 'skill' && pendingResolve.candidates.length > 0
+                  ? 'Choose [1-9] copy, [n] newer, [o] older, or press Esc to cancel'
+                  : 'Choose [n] newer, [o] older, or press Esc to cancel'
                 : isSearching
                   ? 'Type to filter • Enter/Esc done • Backspace delete'
                   : '↑/↓ move • Enter/i details • Space toggle • m move • x resolve • d delete • / search • f filter • Tab/1-3 group • r refresh • q quit'}

@@ -53,6 +53,17 @@ export function App(props: AppProps): React.ReactElement {
       }
       if (input === 'o' || input === 'O') {
         void tui.confirmResolveAction('older');
+        return;
+      }
+      if (tui.pendingResolve.kind === 'skill' && tui.pendingResolve.candidates.length > 0) {
+        const numeric = Number.parseInt(input, 10);
+        if (
+          Number.isInteger(numeric) &&
+          numeric >= 1 &&
+          numeric <= tui.pendingResolve.candidates.length
+        ) {
+          void tui.confirmResolveAction(tui.pendingResolve.candidates[numeric - 1]!);
+        }
       }
       return;
     }
