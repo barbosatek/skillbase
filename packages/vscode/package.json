@@ -2,7 +2,7 @@
   "name": "skillbase-vscode",
   "displayName": "SkillBase",
   "description": "Manage AI agent skills across harnesses and scopes with namespaces, skill sets, and safe in-place toggling",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "barbosatek",
   "license": "MIT",
   "repository": {
