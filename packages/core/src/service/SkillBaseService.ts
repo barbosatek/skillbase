@@ -1,7 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
 import { AgentSkillsAdapter } from '../adapters/AgentSkillsAdapter.js';
-import type { HarnessAdapter, LockfileEntry } from '../adapters/HarnessAdapter.js';
 import { HarnessAdapterRegistry } from '../adapters/HarnessAdapter.js';
 import type {
   ActiveProvenanceEntry,
@@ -14,7 +13,6 @@ import type {
   DeleteEntryFn,
   DiscoverOptions,
   DomainError,
-  ExplanationStatus,
   ExplanationStatusEntry,
   GitIgnoreMode,
   GitIgnoreResult,
@@ -22,22 +20,17 @@ import type {
   InvocationFilter,
   Manifest,
   MoveBatchResult,
-  MoveDirection,
   NamespaceGraphResult,
   NamespaceGuide,
   NamespaceGuideResult,
-  NamespaceSkillGraph,
-  NamespaceSource,
   ResolveBatchResult,
   ResolveOutcome,
   Result,
   Scope,
   Skill,
-  SkillConflictKind,
   SkillPhysicalState,
   SkillSetStatus,
   SkillSetSummary,
-  SkillStatus,
   ToggleBatchResult,
   ToggleOutcome,
   ValidateExplanationsResult,
@@ -45,7 +38,6 @@ import type {
   WorkspaceDocPresence,
 } from '../domain/types.js';
 import {
-  deriveInvocationMode,
   err,
   formatQualifiedSkillId,
   matchesInvocationFilter,
@@ -54,39 +46,25 @@ import {
   UNASSIGNED_NAMESPACE,
 } from '../domain/types.js';
 import { SkillDeleter } from '../delete/SkillDeleter.js';
-import { SkillMover, type MoveSkillItem } from '../move/SkillMover.js';
-import {
-  BUNDLED_COMPANION_SKILLS,
-  extractCompanionSkillVersion,
-  SETUP_COMPANION_SKILL_NAME,
-  type BundledCompanionSkillDefinition,
-} from '../explanations/CompanionSkill.js';
-import {
-  computeSkillContentHash,
-  ExplanationStore,
-  parseOpenAiYamlAllowImplicitInvocation,
-} from '../explanations/ExplanationStore.js';
+import { SkillMover } from '../move/SkillMover.js';
+import { SETUP_COMPANION_SKILL_NAME } from '../explanations/CompanionSkill.js';
+import { ExplanationStore } from '../explanations/ExplanationStore.js';
 import { WorkspaceDocResolver } from '../explanations/WorkspaceDocResolver.js';
 import type { FileSystem } from '../fs/FileSystem.js';
 import { NodeFileSystem } from '../fs/NodeFileSystem.js';
 import { GitIgnoreHelper } from '../git/GitIgnoreHelper.js';
-import { computeNamespaceGraphHash, SkillGraphStore } from '../graphs/SkillGraphStore.js';
+import { SkillGraphStore } from '../graphs/SkillGraphStore.js';
 import { ManifestStore } from '../manifest/ManifestStore.js';
-import {
-  DEFAULT_SKILL_FRONTMATTER,
-  parseSkillFrontmatter,
-  type SkillFrontmatter,
-} from '../provenance/FrontmatterParser.js';
 import {
   disabledSkillPath,
   matchesNamespace,
   normalizeNamespace,
-  resolveProvenance,
 } from '../provenance/ProvenanceResolver.js';
 import { annotateShadowedSkills, ScopeDiscoverer } from '../scopes/ScopeDiscoverer.js';
 import { moveSkillEntry, pruneEmptyParentDirs, SkillToggler } from '../toggle/SkillToggler.js';
-
-const MAX_DISABLED_SCAN_DEPTH = 8;
+import { SkillDiscoveryCoordinator } from './SkillDiscoveryCoordinator.js';
+import { SkillMetadataCoordinator } from './SkillMetadataCoordinator.js';
+import { SkillMigrationCoordinator } from './SkillMigrationCoordinator.js';
 
 export interface SkillBaseServiceOptions {
   readonly fs?: FileSystem;
@@ -134,14 +112,6 @@ export interface MoveOptions extends ScopeTargetOptions {
   readonly dryRun?: boolean;
 }
 
-interface ScannedPhysicalCopy {
-  readonly name: string;
-  readonly physicalState: SkillPhysicalState;
-  readonly physicalDir: string;
-  readonly isSymlink: boolean;
-  readonly disabledNamespace: string | null;
-}
-
 function computeSetStatus(
   enabledCount: number,
   disabledCount: number,
@@ -178,6 +148,9 @@ export class SkillBaseService {
   protected readonly scopeDiscoverer: ScopeDiscoverer;
   protected readonly gitIgnoreHelper: GitIgnoreHelper;
   protected readonly workspaceDocResolver: WorkspaceDocResolver;
+  private readonly discoveryCoordinator: SkillDiscoveryCoordinator;
+  private readonly metadataCoordinator: SkillMetadataCoordinator;
+  private readonly migrationCoordinator: SkillMigrationCoordinator;
   private readonly deleteEntry?: DeleteEntryFn;
 
   constructor(options: SkillBaseServiceOptions = {}) {
@@ -207,6 +180,32 @@ export class SkillBaseService {
     this.scopeDiscoverer = new ScopeDiscoverer(this.fs);
     this.gitIgnoreHelper = new GitIgnoreHelper(this.fs);
     this.workspaceDocResolver = new WorkspaceDocResolver(this.fs);
+    this.discoveryCoordinator = new SkillDiscoveryCoordinator({
+      fs: this.fs,
+      manifestStore: this.manifestStore,
+      explanationStore: this.explanationStore,
+    });
+    this.metadataCoordinator = new SkillMetadataCoordinator({
+      fs: this.fs,
+      homeDir: this.homeDir,
+      cwd: this.cwd,
+      explanationStore: this.explanationStore,
+      graphStore: this.graphStore,
+      workspaceDocResolver: this.workspaceDocResolver,
+      listScopes: (opts) => this.listScopes(opts),
+      discoverSkills: (opts) => this.discoverSkills(opts),
+      locateSkillAndScope: (id, opts) => this.locateSkillAndScope(id, opts),
+      scanDisabledSkillDirectory: (dir, file) =>
+        this.discoveryCoordinator.scanDisabledSkillDirectory(dir, file),
+    });
+    this.migrationCoordinator = new SkillMigrationCoordinator({
+      mover: this.mover,
+      listScopes: (opts) => this.listScopes(opts),
+      discoverSkills: (opts) => this.discoverSkills(opts),
+      listSets: (opts) => this.listSets(opts),
+      locateSkillAndScope: (id, opts) => this.locateSkillAndScope(id, opts),
+      matchesScopeFilter: (scope, filter) => this.matchesScopeFilter(scope, filter),
+    });
   }
 
   async listScopes(
@@ -271,7 +270,7 @@ export class SkillBaseService {
       if (adapter === undefined) {
         continue;
       }
-      const scopeResult = await this.scanScope(scope, adapter, options.signal);
+      const scopeResult = await this.discoveryCoordinator.scanScope(scope, adapter, options.signal);
       if (!scopeResult.ok) {
         return scopeResult;
       }
@@ -1022,377 +1021,63 @@ export class SkillBaseService {
     skillIdentifier: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveSkill(skillIdentifier, 'move', options);
+    return this.migrationCoordinator.executeMoveSkill(skillIdentifier, 'move', options);
   }
 
   async promoteSkill(
     skillIdentifier: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveSkill(skillIdentifier, 'promote', options);
+    return this.migrationCoordinator.executeMoveSkill(skillIdentifier, 'promote', options);
   }
 
   async demoteSkill(
     skillIdentifier: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveSkill(skillIdentifier, 'demote', options);
+    return this.migrationCoordinator.executeMoveSkill(skillIdentifier, 'demote', options);
   }
 
   async moveNamespace(
     namespace: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveNamespace(namespace, 'move', options);
+    return this.migrationCoordinator.executeMoveNamespace(namespace, 'move', options);
   }
 
   async promoteNamespace(
     namespace: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveNamespace(namespace, 'promote', options);
+    return this.migrationCoordinator.executeMoveNamespace(namespace, 'promote', options);
   }
 
   async demoteNamespace(
     namespace: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveNamespace(namespace, 'demote', options);
+    return this.migrationCoordinator.executeMoveNamespace(namespace, 'demote', options);
   }
 
   async moveSet(
     setName: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveSet(setName, 'move', options);
+    return this.migrationCoordinator.executeMoveSet(setName, 'move', options);
   }
 
   async promoteSet(
     setName: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveSet(setName, 'promote', options);
+    return this.migrationCoordinator.executeMoveSet(setName, 'promote', options);
   }
 
   async demoteSet(
     setName: string,
     options: MoveOptions = {},
   ): Promise<Result<MoveBatchResult, DomainError>> {
-    return this.executeMoveSet(setName, 'demote', options);
-  }
-
-  private static readonly SCOPE_PRECEDENCE_ORDER = {
-    nested: 0,
-    workspace: 1,
-    global: 2,
-  } as const;
-
-  private resolveTargetScopeForMove(
-    sourceScope: Scope,
-    direction: MoveDirection,
-    allScopes: readonly Scope[],
-    explicitToScope: string | undefined,
-  ): Result<Scope, DomainError> {
-    if (explicitToScope !== undefined && explicitToScope.trim().length > 0) {
-      const target = allScopes.find((s) => this.matchesScopeFilter(s, explicitToScope));
-      if (target === undefined) {
-        return err({
-          code: 'ScopeNotFound',
-          message: `Target scope "${explicitToScope}" was not found.`,
-          details: { toScope: explicitToScope },
-        });
-      }
-      if (direction === 'promote' || direction === 'demote') {
-        const order = SkillBaseService.SCOPE_PRECEDENCE_ORDER;
-        const invalidDirection =
-          sourceScope.kind === 'custom' ||
-          target.kind === 'custom' ||
-          (direction === 'promote'
-            ? order[target.kind] <= order[sourceScope.kind]
-            : order[target.kind] >= order[sourceScope.kind]);
-        if (invalidDirection) {
-          return err({
-            code: 'InvalidTargetScope',
-            message: `Cannot ${direction} from ${sourceScope.label} to ${target.label}. Use "move" for arbitrary scope targets.`,
-            details: { fromScope: sourceScope.label, toScope: target.label },
-          });
-        }
-      }
-      return ok(target);
-    }
-
-    if (direction === 'move') {
-      return err({
-        code: 'InvalidArgument',
-        message: 'Target scope (--to <scope>) is required for move.',
-      });
-    }
-
-    if (direction === 'promote') {
-      if (sourceScope.kind === 'nested') {
-        const workspaceScope = allScopes.find((s) => s.kind === 'workspace');
-        if (workspaceScope !== undefined) {
-          return ok(workspaceScope);
-        }
-        const globalScope = allScopes.find((s) => s.kind === 'global');
-        if (globalScope !== undefined) {
-          return ok(globalScope);
-        }
-      }
-      if (sourceScope.kind === 'workspace') {
-        const globalScope = allScopes.find((s) => s.kind === 'global');
-        if (globalScope !== undefined) {
-          return ok(globalScope);
-        }
-      }
-      return err({
-        code: 'InvalidTargetScope',
-        message: `Cannot promote from ${sourceScope.label}: already at highest scope or custom scope.`,
-        details: { fromScope: sourceScope.label },
-      });
-    }
-
-    // direction === 'demote'
-    if (sourceScope.kind === 'global') {
-      const workspaceScope = allScopes.find((s) => s.kind === 'workspace');
-      if (workspaceScope !== undefined) {
-        return ok(workspaceScope);
-      }
-    }
-    if (sourceScope.kind === 'workspace') {
-      const nestedScopes = allScopes.filter((s) => s.kind === 'nested');
-      if (nestedScopes.length === 1 && nestedScopes[0] !== undefined) {
-        return ok(nestedScopes[0]);
-      }
-      if (nestedScopes.length > 1) {
-        return err({
-          code: 'AmbiguousTargetScope',
-          message: `Multiple nested scopes available (${nestedScopes.map((s) => s.label).join(', ')}). Specify --to <scope>.`,
-          details: { candidates: nestedScopes.map((s) => s.label).join(', ') },
-        });
-      }
-    }
-    return err({
-      code: 'InvalidTargetScope',
-      message: `Cannot demote from ${sourceScope.label}: no narrower target scope available.`,
-      details: { fromScope: sourceScope.label },
-    });
-  }
-
-  private async executeMoveSkill(
-    skillIdentifier: string,
-    direction: MoveDirection,
-    options: MoveOptions,
-  ): Promise<Result<MoveBatchResult, DomainError>> {
-    const scopeFilter = options.fromScope ?? options.scopeFilter;
-    const baseOpts: ScopeTargetOptions = {
-      workspaceRoots: options.workspaceRoots,
-      includeNested: options.includeNested,
-    };
-    const [allScopesRes, allSkillsRes, located] = await Promise.all([
-      this.listScopes(baseOpts),
-      this.discoverSkills(baseOpts),
-      this.locateSkillAndScope(skillIdentifier, { ...options, scopeFilter }),
-    ]);
-    if (!allScopesRes.ok) {
-      return allScopesRes;
-    }
-    if (!allSkillsRes.ok) {
-      return allSkillsRes;
-    }
-    if (!located.ok) {
-      return located;
-    }
-
-    const { skill, scope: sourceScope } = located.value;
-    if (skill.isConflicted) {
-      return err({
-        code: 'SkillConflict',
-        message: `Skill "${skill.qualifiedId}" is conflicted in ${sourceScope.label}. Resolve the conflict before moving.`,
-        details: { skillName: skill.name, qualifiedId: skill.qualifiedId, scopeId: sourceScope.id },
-      });
-    }
-
-    const targetRes = this.resolveTargetScopeForMove(
-      sourceScope,
-      direction,
-      allScopesRes.value,
-      options.toScope,
-    );
-    if (!targetRes.ok) {
-      return targetRes;
-    }
-
-    const result = await this.mover.moveSkills({
-      items: [{ skill, sourceScope, targetScope: targetRes.value }],
-      allSkills: allSkillsRes.value,
-      replace: options.replace ?? false,
-      dryRun: options.dryRun ?? false,
-    });
-    return ok(result);
-  }
-
-  private async executeMoveNamespace(
-    namespace: string,
-    direction: MoveDirection,
-    options: MoveOptions,
-  ): Promise<Result<MoveBatchResult, DomainError>> {
-    const scopeFilter = options.fromScope ?? options.scopeFilter;
-    const baseOpts: ScopeTargetOptions = {
-      workspaceRoots: options.workspaceRoots,
-      includeNested: options.includeNested,
-    };
-    const [allScopesRes, allSkillsRes, nsSkillsRes] = await Promise.all([
-      this.listScopes(baseOpts),
-      this.discoverSkills(baseOpts),
-      this.discoverSkills({ ...baseOpts, scopeFilter, namespaceFilter: namespace }),
-    ]);
-    if (!allScopesRes.ok) {
-      return allScopesRes;
-    }
-    if (!allSkillsRes.ok) {
-      return allSkillsRes;
-    }
-    if (!nsSkillsRes.ok) {
-      return nsSkillsRes;
-    }
-    if (nsSkillsRes.value.length === 0) {
-      return err({
-        code: 'NamespaceNotFound',
-        message: `No skills found matching namespace "${namespace}".`,
-        details: { namespace },
-      });
-    }
-
-    const matching =
-      options.invocationFilter !== undefined
-        ? nsSkillsRes.value.filter((s) => matchesInvocationFilter(s, options.invocationFilter!))
-        : nsSkillsRes.value;
-
-    const conflicted = matching.find((s) => s.isConflicted);
-    if (conflicted !== undefined) {
-      return err({
-        code: 'SkillConflict',
-        message: `Skill "${conflicted.qualifiedId}" is conflicted in ${conflicted.scopeLabel}. Resolve the conflict before moving.`,
-        details: {
-          skillName: conflicted.name,
-          qualifiedId: conflicted.qualifiedId,
-          scopeId: conflicted.scopeId,
-        },
-      });
-    }
-
-    const scopeMap = new Map(allScopesRes.value.map((s) => [s.id, s]));
-    const items: MoveSkillItem[] = [];
-    for (const skill of matching) {
-      const sourceScope = scopeMap.get(skill.scopeId);
-      if (sourceScope === undefined) {
-        continue;
-      }
-      const targetRes = this.resolveTargetScopeForMove(
-        sourceScope,
-        direction,
-        allScopesRes.value,
-        options.toScope,
-      );
-      if (!targetRes.ok) {
-        return targetRes;
-      }
-      items.push({ skill, sourceScope, targetScope: targetRes.value });
-    }
-
-    const result = await this.mover.moveSkills({
-      items,
-      allSkills: allSkillsRes.value,
-      replace: options.replace ?? false,
-      dryRun: options.dryRun ?? false,
-    });
-    return ok(result);
-  }
-
-  private async executeMoveSet(
-    setName: string,
-    direction: MoveDirection,
-    options: MoveOptions,
-  ): Promise<Result<MoveBatchResult, DomainError>> {
-    const trimmed = setName.trim();
-    const scopeFilter = options.fromScope ?? options.scopeFilter;
-    const baseOpts: ScopeTargetOptions = {
-      workspaceRoots: options.workspaceRoots,
-      includeNested: options.includeNested,
-    };
-    const [allScopesRes, allSkillsRes, setsRes] = await Promise.all([
-      this.listScopes(baseOpts),
-      this.discoverSkills(baseOpts),
-      this.listSets({ ...baseOpts, scopeFilter }),
-    ]);
-    if (!allScopesRes.ok) {
-      return allScopesRes;
-    }
-    if (!allSkillsRes.ok) {
-      return allSkillsRes;
-    }
-    if (!setsRes.ok) {
-      return setsRes;
-    }
-
-    const matchingSets = setsRes.value.filter((s) => s.name === trimmed);
-    if (matchingSets.length === 0) {
-      return err({
-        code: 'SetNotFound',
-        message: `Skill set "${trimmed}" does not exist.`,
-        details: { setName: trimmed },
-      });
-    }
-
-    const scopeMap = new Map(allScopesRes.value.map((s) => [s.id, s]));
-    const items: MoveSkillItem[] = [];
-    for (const setSummary of matchingSets) {
-      const sourceScope = scopeMap.get(setSummary.scopeId);
-      if (sourceScope === undefined) {
-        continue;
-      }
-      const targetRes = this.resolveTargetScopeForMove(
-        sourceScope,
-        direction,
-        allScopesRes.value,
-        options.toScope,
-      );
-      if (!targetRes.ok) {
-        return targetRes;
-      }
-      const members = new Set(setSummary.skills);
-      const scopeSkills = allSkillsRes.value.filter(
-        (s) => s.scopeId === sourceScope.id && members.has(s.qualifiedId),
-      );
-      const filtered =
-        options.invocationFilter !== undefined
-          ? scopeSkills.filter((s) => matchesInvocationFilter(s, options.invocationFilter!))
-          : scopeSkills;
-      for (const skill of filtered) {
-        if (skill.isConflicted) {
-          return err({
-            code: 'SkillConflict',
-            message: `Skill "${skill.qualifiedId}" is conflicted in ${sourceScope.label}. Resolve the conflict before moving.`,
-            details: {
-              skillName: skill.name,
-              qualifiedId: skill.qualifiedId,
-              scopeId: sourceScope.id,
-            },
-          });
-        }
-        items.push({ skill, sourceScope, targetScope: targetRes.value });
-      }
-    }
-
-    const result = await this.mover.moveSkills({
-      items,
-      allSkills: allSkillsRes.value,
-      replace: options.replace ?? false,
-      dryRun: options.dryRun ?? false,
-      recreateSetName: trimmed,
-    });
-    return ok(result);
+    return this.migrationCoordinator.executeMoveSet(setName, 'demote', options);
   }
 
   async deleteNamespace(
@@ -1647,422 +1332,79 @@ export class SkillBaseService {
   async getCompanionSkillStatus(
     skillName: string = SETUP_COMPANION_SKILL_NAME,
   ): Promise<CompanionSkillStatus> {
-    const def = this.resolveBundledCompanionSkill(skillName);
-    const activePath = path.join(this.homeDir, '.agents', 'skills', def.name, 'SKILL.md');
-    const disabledRoot = path.join(this.homeDir, '.agents', 'skills-disabled');
-    const defaultDisabledPath = path.join(disabledRoot, UNASSIGNED_NAMESPACE, def.name, 'SKILL.md');
-    const activeExists = await this.fs.exists(activePath);
-    let disabledPath = defaultDisabledPath;
-    let disabledExists = !activeExists && (await this.fs.exists(defaultDisabledPath));
-    if (!activeExists && !disabledExists && (await this.fs.exists(disabledRoot))) {
-      const scanned = await this.scanDisabledSkillDirectory(disabledRoot, 'SKILL.md');
-      const match = scanned.find((entry) => entry.name === def.name);
-      if (match !== undefined) {
-        disabledPath = path.join(match.physicalDir, 'SKILL.md');
-        disabledExists = true;
-      }
-    }
-    const installPath = disabledExists ? disabledPath : activePath;
-
-    if (!activeExists && !disabledExists) {
-      return {
-        name: def.name,
-        installed: false,
-        upToDate: false,
-        installedVersion: null,
-        bundledVersion: def.version,
-        installPath,
-      };
-    }
-
-    let installedVersion: string | null = null;
-    try {
-      const content = await this.fs.readFile(installPath);
-      installedVersion = extractCompanionSkillVersion(content);
-    } catch {
-      installedVersion = null;
-    }
-
-    return {
-      name: def.name,
-      installed: true,
-      upToDate: installedVersion === def.version,
-      installedVersion,
-      bundledVersion: def.version,
-      installPath,
-    };
+    return this.metadataCoordinator.getCompanionSkillStatus(skillName);
   }
 
   async getCompanionSkillStatuses(): Promise<readonly CompanionSkillStatus[]> {
-    const statuses: CompanionSkillStatus[] = [];
-    for (const def of BUNDLED_COMPANION_SKILLS) {
-      statuses.push(await this.getCompanionSkillStatus(def.name));
-    }
-    return statuses;
+    return this.metadataCoordinator.getCompanionSkillStatuses();
   }
 
   async installCompanionSkill(
     skillName: string = SETUP_COMPANION_SKILL_NAME,
   ): Promise<CompanionSkillInstallResult> {
-    const def = this.resolveBundledCompanionSkill(skillName);
-    const before = await this.getCompanionSkillStatus(def.name);
-    if (before.installed && before.upToDate) {
-      return { action: 'up-to-date', status: before };
-    }
-
-    await this.fs.writeFile(before.installPath, def.renderMarkdown());
-    const after = await this.getCompanionSkillStatus(def.name);
-    return {
-      action: before.installed ? 'updated' : 'installed',
-      status: after,
-    };
+    return this.metadataCoordinator.installCompanionSkill(skillName);
   }
 
   async installAllCompanionSkills(): Promise<readonly CompanionSkillInstallResult[]> {
-    const results: CompanionSkillInstallResult[] = [];
-    for (const def of BUNDLED_COMPANION_SKILLS) {
-      results.push(await this.installCompanionSkill(def.name));
-    }
-    return results;
-  }
-
-  private resolveBundledCompanionSkill(skillName: string): BundledCompanionSkillDefinition {
-    return (
-      BUNDLED_COMPANION_SKILLS.find((item) => item.name === skillName) ??
-      BUNDLED_COMPANION_SKILLS[0]!
-    );
+    return this.metadataCoordinator.installAllCompanionSkills();
   }
 
   async resolveWorkspaceDocPresence(
     patterns: readonly string[],
     options: DiscoverOptions = {},
   ): Promise<Readonly<Record<string, WorkspaceDocPresence>>> {
-    const workspaceRoots =
-      options.workspaceRoots !== undefined
-        ? options.workspaceRoots.map((root) => path.resolve(root))
-        : [this.cwd];
-    return this.workspaceDocResolver.resolve(patterns, workspaceRoots, options.signal);
+    return this.metadataCoordinator.resolveWorkspaceDocPresence(patterns, options);
   }
 
   async getExplanationStatus(
     options: DiscoverOptions = {},
   ): Promise<Result<readonly ExplanationStatusEntry[], DomainError>> {
-    const [scopesResult, skillsResult] = await Promise.all([
-      this.listScopes(options),
-      this.discoverSkills(options),
-    ]);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-    if (!skillsResult.ok) {
-      return skillsResult;
-    }
-
-    const scopeMap = new Map(scopesResult.value.map((s) => [s.id, s]));
-    const entries: ExplanationStatusEntry[] = skillsResult.value.map((skill) => ({
-      skillName: skill.name,
-      qualifiedId: skill.qualifiedId,
-      scopeId: skill.scopeId,
-      scopeLabel: skill.scopeLabel,
-      namespace: skill.namespace,
-      status: skill.explanationStatus,
-      contentHash: skill.contentHash,
-      skillFilePath: skill.skillFilePath,
-      explanationsPath: scopeMap.get(skill.scopeId)?.explanationsPath ?? '',
-    }));
-
-    return ok(entries);
+    return this.metadataCoordinator.getExplanationStatus(options);
   }
 
   async getSkillExplanation(
     skillIdentifier: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<Skill, DomainError>> {
-    const located = await this.locateSkillAndScope(skillIdentifier, options);
-    if (!located.ok) {
-      return located;
-    }
-    return ok(located.value.skill);
+    return this.metadataCoordinator.getSkillExplanation(skillIdentifier, options);
   }
 
   async getNamespaceGuide(
     namespaceQuery: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<NamespaceGuideResult, DomainError>> {
-    const [scopesResult, skillsResult] = await Promise.all([
-      this.listScopes(options),
-      this.discoverSkills({ ...options, namespaceFilter: namespaceQuery }),
-    ]);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-    if (!skillsResult.ok) {
-      return skillsResult;
-    }
-    if (skillsResult.value.length === 0) {
-      return err({
-        code: 'NamespaceNotFound',
-        message: `No skills found matching namespace "${namespaceQuery}".`,
-        details: { namespace: namespaceQuery },
-      });
-    }
-
-    const canonicalNamespace = skillsResult.value[0]?.namespace ?? namespaceQuery;
-    let foundGuide: NamespaceGuide | null = null;
-    for (const scope of scopesResult.value) {
-      const { document } = await this.explanationStore.readResilient(scope.explanationsPath);
-      const exact = document.namespaces[canonicalNamespace];
-      if (exact !== undefined) {
-        foundGuide = exact;
-        break;
-      }
-      for (const [nsKey, candidate] of Object.entries(document.namespaces)) {
-        if (matchesNamespace(nsKey, namespaceQuery)) {
-          foundGuide = candidate;
-          break;
-        }
-      }
-      if (foundGuide !== null) {
-        break;
-      }
-    }
-
-    return ok({
-      namespace: canonicalNamespace,
-      guide: foundGuide,
-      skills: skillsResult.value,
-    });
+    return this.metadataCoordinator.getNamespaceGuide(namespaceQuery, options);
   }
 
   async getNamespaceGuides(
     options: ScopeTargetOptions = {},
   ): Promise<Result<Readonly<Record<string, NamespaceGuide>>, DomainError>> {
-    const scopesResult = await this.listScopes(options);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-
-    const guides: Record<string, NamespaceGuide> = {};
-    for (const scope of scopesResult.value) {
-      const { document } = await this.explanationStore.readResilient(scope.explanationsPath);
-      for (const [nsKey, guide] of Object.entries(document.namespaces)) {
-        if (guides[nsKey] === undefined) {
-          guides[nsKey] = guide;
-        }
-      }
-    }
-    return ok(guides);
+    return this.metadataCoordinator.getNamespaceGuides(options);
   }
 
   async validateExplanations(
     options: ScopeTargetOptions = {},
   ): Promise<Result<readonly ValidateExplanationsResult[], DomainError>> {
-    const scopesResult = await this.listScopes(options);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-
-    const results: ValidateExplanationsResult[] = [];
-    for (const scope of scopesResult.value) {
-      const check = await this.explanationStore.validateAndFormat(scope.explanationsPath);
-      results.push({
-        scopeId: scope.id,
-        scopeLabel: scope.label,
-        explanationsPath: scope.explanationsPath,
-        exists: check.exists,
-        valid: check.valid,
-        errors: check.errors,
-        formatted: check.formatted,
-      });
-    }
-
-    return ok(results);
+    return this.metadataCoordinator.validateExplanations(options);
   }
 
   async getGraphStatus(
     options: DiscoverOptions = {},
   ): Promise<Result<readonly GraphStatusEntry[], DomainError>> {
-    const [scopesResult, skillsResult] = await Promise.all([
-      this.listScopes(options),
-      this.discoverSkills(options),
-    ]);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-    if (!skillsResult.ok) {
-      return skillsResult;
-    }
-
-    const scopeMap = new Map(scopesResult.value.map((scope) => [scope.id, scope]));
-    const graphDocsByScope = new Map<string, Readonly<Record<string, NamespaceSkillGraph>>>();
-    for (const scope of scopesResult.value) {
-      const { document } = await this.graphStore.readResilient(scope.graphsPath);
-      graphDocsByScope.set(scope.id, document.namespaces);
-    }
-
-    const grouped = new Map<string, { scope: Scope; namespace: string; skills: Skill[] }>();
-    for (const skill of skillsResult.value) {
-      if (skill.namespace === null) {
-        continue;
-      }
-      const scope = scopeMap.get(skill.scopeId);
-      if (scope === undefined) {
-        continue;
-      }
-      const key = `${scope.id}\0${skill.namespace}`;
-      const existing = grouped.get(key);
-      if (existing !== undefined) {
-        // Deduplicate same-namespace duplicates by skill name (prefer active copy)
-        const existingIdx = existing.skills.findIndex((s) => s.name === skill.name);
-        if (existingIdx === -1) {
-          existing.skills.push(skill);
-        } else if (skill.physicalState === 'active') {
-          existing.skills[existingIdx] = skill;
-        }
-      } else {
-        grouped.set(key, { scope, namespace: skill.namespace, skills: [skill] });
-      }
-    }
-
-    const entries: GraphStatusEntry[] = [];
-    for (const { scope, namespace, skills } of grouped.values()) {
-      const sourceHash = computeNamespaceGraphHash(skills);
-      const stored = graphDocsByScope.get(scope.id)?.[namespace] ?? null;
-      const status: ExplanationStatus =
-        stored === null ? 'missing' : stored.sourceHash === sourceHash ? 'fresh' : 'stale';
-
-      entries.push({
-        namespace,
-        scopeId: scope.id,
-        scopeLabel: scope.label,
-        status,
-        sourceHash,
-        skillCount: skills.length,
-        graphsPath: scope.graphsPath,
-        skills: skills.map((s) => ({
-          skillName: s.name,
-          scopeId: s.scopeId,
-          status: s.status,
-          invocationMode: s.invocationMode,
-          contentHash: s.contentHash,
-          skillFilePath: s.skillFilePath,
-        })),
-      });
-    }
-
-    entries.sort((a, b) => {
-      const scopeCmp = a.scopeLabel.localeCompare(b.scopeLabel);
-      if (scopeCmp !== 0) {
-        return scopeCmp;
-      }
-      return a.namespace.localeCompare(b.namespace);
-    });
-
-    return ok(entries);
+    return this.metadataCoordinator.getGraphStatus(options);
   }
 
   async getNamespaceGraph(
     namespaceQuery: string,
     options: ScopeTargetOptions = {},
   ): Promise<Result<NamespaceGraphResult, DomainError>> {
-    const [scopesResult, skillsResult] = await Promise.all([
-      this.listScopes(options),
-      this.discoverSkills({ ...options, namespaceFilter: namespaceQuery }),
-    ]);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-    if (!skillsResult.ok) {
-      return skillsResult;
-    }
-    if (skillsResult.value.length === 0) {
-      return err({
-        code: 'NamespaceNotFound',
-        message: `No skills found matching namespace "${namespaceQuery}".`,
-        details: { namespace: namespaceQuery },
-      });
-    }
-
-    const canonicalNamespace = skillsResult.value[0]?.namespace ?? namespaceQuery;
-    const primaryScopeId = skillsResult.value[0]?.scopeId;
-    const primaryScope = scopesResult.value.find((s) => s.id === primaryScopeId);
-
-    let foundGraph: NamespaceSkillGraph | null = null;
-    let foundScope: Scope | null = null;
-    let graphsPath = primaryScope?.graphsPath ?? '';
-
-    for (const scope of scopesResult.value) {
-      const { document } = await this.graphStore.readResilient(scope.graphsPath);
-      const exact = document.namespaces[canonicalNamespace];
-      if (exact !== undefined) {
-        foundGraph = exact;
-        foundScope = scope;
-        graphsPath = scope.graphsPath;
-        break;
-      }
-      for (const [nsKey, candidate] of Object.entries(document.namespaces)) {
-        if (matchesNamespace(nsKey, namespaceQuery)) {
-          foundGraph = candidate;
-          foundScope = scope;
-          graphsPath = scope.graphsPath;
-          break;
-        }
-      }
-      if (foundGraph !== null) {
-        break;
-      }
-    }
-
-    const hashScopeId = foundScope?.id ?? primaryScopeId;
-    const scopedRaw =
-      hashScopeId !== undefined
-        ? skillsResult.value.filter((s) => s.scopeId === hashScopeId)
-        : skillsResult.value;
-    const dedupedByName = new Map<string, Skill>();
-    for (const skill of scopedRaw.length > 0 ? scopedRaw : skillsResult.value) {
-      const existing = dedupedByName.get(skill.name);
-      if (existing === undefined || skill.physicalState === 'active') {
-        dedupedByName.set(skill.name, skill);
-      }
-    }
-    const sourceHash = computeNamespaceGraphHash([...dedupedByName.values()]);
-
-    const status: ExplanationStatus =
-      foundGraph === null ? 'missing' : foundGraph.sourceHash === sourceHash ? 'fresh' : 'stale';
-
-    return ok({
-      namespace: canonicalNamespace,
-      status,
-      sourceHash,
-      graphsPath,
-      graph: foundGraph,
-      skills: skillsResult.value,
-    });
+    return this.metadataCoordinator.getNamespaceGraph(namespaceQuery, options);
   }
 
   async validateGraphs(
     options: ScopeTargetOptions = {},
   ): Promise<Result<readonly ValidateGraphsResult[], DomainError>> {
-    const scopesResult = await this.listScopes(options);
-    if (!scopesResult.ok) {
-      return scopesResult;
-    }
-
-    const results: ValidateGraphsResult[] = [];
-    for (const scope of scopesResult.value) {
-      const check = await this.graphStore.validateAndFormat(scope.graphsPath);
-      results.push({
-        scopeId: scope.id,
-        scopeLabel: scope.label,
-        graphsPath: scope.graphsPath,
-        exists: check.exists,
-        valid: check.valid,
-        errors: check.errors,
-        formatted: check.formatted,
-      });
-    }
-
-    return ok(results);
+    return this.metadataCoordinator.validateGraphs(options);
   }
 
   private async resolveCopyGroup(
@@ -2741,320 +2083,5 @@ export class SkillBaseService {
       (scope.kind === 'nested' && scope.label.toLowerCase() === `nested:${normalized}`) ||
       path.resolve(scope.rootDir).toLowerCase() === path.resolve(filter).toLowerCase()
     );
-  }
-
-  private async readLockfiles(
-    scope: Scope,
-    adapter: HarnessAdapter,
-  ): Promise<Readonly<Record<string, LockfileEntry>>> {
-    const merged: Record<string, LockfileEntry> = {};
-    for (const lockfilePath of scope.lockfilePaths) {
-      if (!(await this.fs.exists(lockfilePath))) {
-        continue;
-      }
-      try {
-        const content = await this.fs.readFile(lockfilePath);
-        const parsed = adapter.parseLockfile(content);
-        for (const [skillName, entry] of Object.entries(parsed)) {
-          if (merged[skillName] === undefined) {
-            merged[skillName] = entry;
-          }
-        }
-      } catch {
-        continue;
-      }
-    }
-    return merged;
-  }
-
-  private async scanScope(
-    scope: Scope,
-    adapter: HarnessAdapter,
-    signal?: AbortSignal,
-  ): Promise<Result<Skill[], DomainError>> {
-    const manifestResult = await this.manifestStore.readManifest(scope.manifestPath);
-    if (!manifestResult.ok) {
-      return manifestResult;
-    }
-    const manifest = manifestResult.value;
-    const { document: explanationsDoc } = await this.explanationStore.readResilient(
-      scope.explanationsPath,
-    );
-    const lockfileEntries = await this.readLockfiles(scope, adapter);
-
-    const activeCopies = await this.scanActiveSkillDirectory(
-      scope.activeDir,
-      adapter.skillFileName,
-    );
-    const disabledCopies = await this.scanDisabledSkillDirectory(
-      scope.disabledDir,
-      adapter.skillFileName,
-      signal,
-    );
-    const allCopies = [...activeCopies, ...disabledCopies];
-
-    interface RawSkillRecord {
-      readonly copy: ScannedPhysicalCopy;
-      readonly namespace: string | null;
-      readonly namespaceSource: NamespaceSource;
-      readonly qualifiedId: string;
-      readonly frontmatter: SkillFrontmatter;
-      readonly disableModelInvocation: boolean;
-      readonly contentHash: string;
-      readonly modifiedAtMs: number;
-      readonly skillFilePath: string;
-    }
-
-    const rawRecords: RawSkillRecord[] = [];
-    for (const copy of allCopies) {
-      const skillFilePath = path.join(copy.physicalDir, adapter.skillFileName);
-      let skillMarkdown = '';
-      let frontmatter: SkillFrontmatter = DEFAULT_SKILL_FRONTMATTER;
-      let modifiedAtMs = 0;
-
-      if (await this.fs.exists(skillFilePath)) {
-        try {
-          skillMarkdown = await this.fs.readFile(skillFilePath);
-          frontmatter = parseSkillFrontmatter(skillMarkdown);
-        } catch {
-          // Keep empty frontmatter when file cannot be read.
-        }
-        try {
-          const fileStat = await this.fs.stat(skillFilePath);
-          modifiedAtMs = fileStat?.mtimeMs ?? 0;
-        } catch {
-          modifiedAtMs = 0;
-        }
-      }
-
-      const openaiYamlPath = path.join(copy.physicalDir, 'agents', 'openai.yaml');
-      let openaiYaml: string | null = null;
-      let allowImplicitInvocation: boolean | null = null;
-      if (await this.fs.exists(openaiYamlPath)) {
-        try {
-          openaiYaml = await this.fs.readFile(openaiYamlPath);
-          allowImplicitInvocation = parseOpenAiYamlAllowImplicitInvocation(openaiYaml);
-        } catch {
-          openaiYaml = null;
-        }
-      }
-
-      const disableModelInvocation =
-        frontmatter.disableModelInvocation || allowImplicitInvocation === false;
-      const contentHash = computeSkillContentHash(skillMarkdown, openaiYaml);
-
-      let namespace: string | null;
-      let namespaceSource: NamespaceSource;
-      if (copy.physicalState === 'disabled') {
-        namespace = copy.disabledNamespace;
-        namespaceSource = copy.disabledNamespace !== null ? 'directory' : 'unassigned';
-      } else {
-        const provenance = resolveProvenance({
-          skillName: copy.name,
-          manifest,
-          lockfileEntries,
-          frontmatter,
-          contentHash,
-        });
-        namespace = provenance.namespace;
-        namespaceSource = provenance.source;
-      }
-
-      const qualifiedId = formatQualifiedSkillId(namespace, copy.name);
-      rawRecords.push({
-        copy,
-        namespace,
-        namespaceSource,
-        qualifiedId,
-        frontmatter,
-        disableModelInvocation,
-        contentHash,
-        modifiedAtMs,
-        skillFilePath,
-      });
-    }
-
-    // Group by skill name within this scope to compute conflict metadata across all copies.
-    const byName = new Map<string, RawSkillRecord[]>();
-    for (const rec of rawRecords) {
-      const list = byName.get(rec.copy.name) ?? [];
-      list.push(rec);
-      byName.set(rec.copy.name, list);
-    }
-
-    const skills: Skill[] = [];
-    for (const rec of rawRecords) {
-      const group = byName.get(rec.copy.name) ?? [rec];
-      const peers = group.filter((other) => other !== rec);
-      const isConflicted = peers.length > 0;
-      const hasSameNamespacePeer = peers.some((other) => other.namespace === rec.namespace);
-      const conflictKind: SkillConflictKind | null = !isConflicted
-        ? null
-        : hasSameNamespacePeer
-          ? 'same-namespace'
-          : 'cross-namespace';
-      const conflictingPeerIds = peers
-        .map((other) =>
-          other.qualifiedId === rec.qualifiedId
-            ? `${other.qualifiedId} (${other.copy.physicalState})`
-            : other.qualifiedId,
-        )
-        .sort((a, b) => a.localeCompare(b));
-
-      const status: SkillStatus = isConflicted
-        ? 'conflict'
-        : rec.copy.physicalState === 'active'
-          ? 'enabled'
-          : 'disabled';
-
-      const activePath = path.join(scope.activeDir, rec.copy.name);
-      const disabledPath =
-        rec.copy.physicalState === 'disabled'
-          ? rec.copy.physicalDir
-          : disabledSkillPath(scope.disabledDir, rec.namespace, rec.copy.name);
-
-      const explanation = explanationsDoc.skills[rec.qualifiedId] ?? null;
-      const explanationStatus: ExplanationStatus =
-        explanation === null
-          ? 'missing'
-          : explanation.contentHash === rec.contentHash
-            ? 'fresh'
-            : 'stale';
-
-      const memberSets = Object.entries(manifest.sets)
-        .filter(([, members]) => members.includes(rec.qualifiedId))
-        .map(([setName]) => setName)
-        .sort((a, b) => a.localeCompare(b));
-
-      skills.push({
-        name: rec.copy.name,
-        qualifiedId: rec.qualifiedId,
-        description: rec.frontmatter.description,
-        status,
-        physicalState: rec.copy.physicalState,
-        isConflicted,
-        conflictKind,
-        conflictingPeerIds,
-        modifiedAtMs: rec.modifiedAtMs,
-        scopeId: scope.id,
-        scopeKind: scope.kind,
-        scopeLabel: scope.label,
-        harnessId: scope.harnessId,
-        namespace: rec.namespace,
-        namespaceSource: rec.namespaceSource,
-        userInvocable: rec.frontmatter.userInvocable,
-        disableModelInvocation: rec.disableModelInvocation,
-        invocationMode: deriveInvocationMode(
-          rec.frontmatter.userInvocable,
-          rec.disableModelInvocation,
-        ),
-        sets: memberSets,
-        activePath,
-        disabledPath,
-        skillFilePath: rec.skillFilePath,
-        isSymlink: rec.copy.isSymlink,
-        shadowedBy: null,
-        contentHash: rec.contentHash,
-        explanation,
-        explanationStatus,
-      });
-    }
-
-    return ok(skills);
-  }
-
-  private async scanActiveSkillDirectory(
-    dirPath: string,
-    skillFileName: string,
-  ): Promise<ScannedPhysicalCopy[]> {
-    const entries = await this.fs.readdir(dirPath);
-    const found: ScannedPhysicalCopy[] = [];
-
-    for (const entry of entries) {
-      if (entry.name.startsWith('.')) {
-        continue;
-      }
-      const entryPath = path.join(dirPath, entry.name);
-      const resolvedStat = await this.fs.stat(entryPath);
-      if (resolvedStat === null || !resolvedStat.isDirectory) {
-        continue;
-      }
-      const skillFile = path.join(entryPath, skillFileName);
-      if (!(await this.fs.exists(skillFile))) {
-        continue;
-      }
-      found.push({
-        name: entry.name,
-        physicalState: 'active',
-        physicalDir: entryPath,
-        isSymlink: entry.isSymbolicLink,
-        disabledNamespace: null,
-      });
-    }
-
-    return found;
-  }
-
-  private async scanDisabledSkillDirectory(
-    disabledRootDir: string,
-    skillFileName: string,
-    signal?: AbortSignal,
-  ): Promise<ScannedPhysicalCopy[]> {
-    const found: ScannedPhysicalCopy[] = [];
-    const rootResolved = path.resolve(disabledRootDir);
-
-    const walk = async (currentDir: string, depth: number): Promise<void> => {
-      if (signal?.aborted || depth > MAX_DISABLED_SCAN_DEPTH) {
-        return;
-      }
-      const entries = await this.fs.readdir(currentDir);
-      for (const entry of entries) {
-        if (signal?.aborted) {
-          return;
-        }
-        if (entry.name.startsWith('.')) {
-          continue;
-        }
-        const entryPath = path.join(currentDir, entry.name);
-        const lstat = await this.fs.lstat(entryPath);
-        if (lstat === null) {
-          continue;
-        }
-        const resolvedStat = await this.fs.stat(entryPath);
-        const isDirOrSymlink = lstat.isSymbolicLink || (resolvedStat?.isDirectory ?? false);
-        if (!isDirOrSymlink) {
-          continue;
-        }
-
-        const skillFile = path.join(entryPath, skillFileName);
-        if (await this.fs.exists(skillFile)) {
-          const relParent = path
-            .relative(rootResolved, currentDir)
-            .replace(/\\/g, '/')
-            .replace(/^\/+|\/+$/g, '');
-          // Require nested namespace segment (skills-disabled/<namespace>/<skill-name>).
-          if (relParent.length === 0) {
-            continue;
-          }
-          const disabledNamespace = relParent === UNASSIGNED_NAMESPACE ? null : relParent;
-          found.push({
-            name: entry.name,
-            physicalState: 'disabled',
-            physicalDir: entryPath,
-            isSymlink: entry.isSymbolicLink,
-            disabledNamespace,
-          });
-          // Do not recurse inside a skill directory's internal folders.
-          continue;
-        }
-
-        if (!lstat.isSymbolicLink && (resolvedStat?.isDirectory ?? false)) {
-          await walk(entryPath, depth + 1);
-        }
-      }
-    };
-
-    await walk(rootResolved, 0);
-    return found;
   }
 }

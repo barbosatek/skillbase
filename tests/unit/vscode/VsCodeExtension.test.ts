@@ -292,9 +292,11 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     const tddItem = tddNode !== undefined ? ext.treeProvider.getTreeItem(tddNode) : undefined;
 
     // Switch to Skill Set and Scope views
-    await fake.runCommand('skillbase.groupBySet');
+    fake.quickPickQueue.push('Skill Set');
+    await fake.runCommand('skillbase.pickGroupMode');
     const setGroups = await ext.treeProvider.getChildren();
-    await fake.runCommand('skillbase.groupByScope');
+    fake.quickPickQueue.push('Scope');
+    await fake.runCommand('skillbase.pickGroupMode');
     const scopeGroups = await ext.treeProvider.getChildren();
 
     // Assert
@@ -401,7 +403,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     fake.multiQuickPickQueue.push(['+ Create New Set...'], []);
     fake.inputQueue.push('work');
     await fake.runCommand('skillbase.manageSets', tddUnassignedNode);
-    await fake.runCommand('skillbase.groupBySet');
+    fake.quickPickQueue.push('Skill Set');
+    await fake.runCommand('skillbase.pickGroupMode');
     const setGroups = await ext.treeProvider.getChildren();
     const workGroup = setGroups.find((g) => g.kind === 'group' && g.label === 'work')!;
     await fake.runCommand('skillbase.enableGroup', workGroup);
@@ -593,7 +596,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     );
     const tddStillActive = await fs.exists('/repo/.agents/skills/tdd/SKILL.md');
 
-    await fake.runCommand('skillbase.groupBySet');
+    fake.quickPickQueue.push('Skill Set');
+    await fake.runCommand('skillbase.pickGroupMode');
     const filteredSetGroups = await ext.treeProvider.getChildren();
     const workflowGroup = filteredSetGroups.find(
       (g) => g.kind === 'group' && g.label === 'workflow',
@@ -605,7 +609,7 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
 
     // Assert
     expect(initialDescription).toBeUndefined();
-    expect(internalItem.description).toContain('agent-only');
+    expect(internalItem.description).toBe('workspace');
     expect(internalItem.tooltip).toContain('Install scope: workspace');
     expect(internalItem.tooltip).toContain('Invocation: Agent-only (auto)');
     expect(fake.getTreeViewDescription()).toBe('Filter: User-only');
@@ -615,7 +619,7 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     ]);
     expect(mpChildren).toHaveLength(1);
     expect(grillItem.label).toBe('grill-me');
-    expect(grillItem.description).toContain('slash-only');
+    expect(grillItem.description).toBe('workspace');
     expect(grillItem.tooltip).toContain('Install scope: workspace');
     expect(grillItem.tooltip).toContain('Invocation: Manual (/slash only)');
     expect(grillDisabled).toBe(true);
@@ -704,7 +708,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await fake.runCommand('skillbase.filterInvocation');
 
     // 2. Delete Skill Set definition only (keep 'tdd' on disk)
-    await fake.runCommand('skillbase.groupBySet');
+    fake.quickPickQueue.push('Skill Set');
+    await fake.runCommand('skillbase.pickGroupMode');
     const setGroups = await ext.treeProvider.getChildren();
     const coreGroup = setGroups.find((g) => g.kind === 'group' && g.label === 'core')!;
     fake.modalQueue.push('Delete Skill Set');
@@ -717,7 +722,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await fake.runCommand('skillbase.deleteSkill', reactNode);
 
     // 4. Delete entire Global scope group -> extra warning naming 'global'
-    await fake.runCommand('skillbase.groupByScope');
+    fake.quickPickQueue.push('Scope');
+    await fake.runCommand('skillbase.pickGroupMode');
     const scopeGroups = await ext.treeProvider.getChildren();
     const globalGroup = scopeGroups.find((g) => g.kind === 'group' && g.label === 'global')!;
     fake.modalQueue.push('Move to Trash');
@@ -1044,12 +1050,16 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
 
     ext.dispose();
 
-    // Assert
+    // Assert: conflict actions live inside the conflict banner (not duplicated in header) and Open in Editor lives in Raw tab
     expect(
       fake.openedWebviews.some((w) => w.panelId === `skill:${wsScopeId}:mattpocock/skills/tdd`),
     ).toBe(true);
-    expect(disabledDupWebview?.html).toContain(
+    expect(disabledDupWebview?.html).not.toContain(
       '<button class="primary" data-action="resolveConflict">Resolve Conflict</button>',
+    );
+    expect(disabledDupWebview?.html).toContain('data-action="resolveConflict" data-keep="newer"');
+    expect(disabledDupWebview?.html).toContain(
+      '<button class="raw-open-link" data-action="openRawSkillFile">Open in Editor ↗</button>',
     );
     expect(fake.openedPreviews).toContain(
       path.resolve('/repo/.agents/skills-disabled/mattpocock/skills/dup/SKILL.md'),
@@ -1085,14 +1095,16 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
       (c) => c.kind === 'skill' && c.skill.name === 'tdd' && c.skill.scopeLabel === 'workspace',
     )!;
 
-    // Act — 1. Promote grill-me from workspace -> global
-    await fake.runCommand('skillbase.promoteSkill', grillNode);
+    // Act — 1. Move grill-me from workspace -> global via Move to Scope…
+    fake.quickPickQueue.push('global');
+    await fake.runCommand('skillbase.moveSkill', grillNode);
 
-    // Act — 2. Promote repo tdd -> global (triggers collision modal; confirm Replace & Move)
+    // Act — 2. Move repo tdd -> global (triggers collision modal; confirm Replace & Move)
+    fake.quickPickQueue.push('global');
     fake.modalQueue.push('Replace & Move');
-    await fake.runCommand('skillbase.promoteSkill', repoTddNode);
+    await fake.runCommand('skillbase.moveSkill', repoTddNode);
 
-    // Act — 3. Demote grill-me back from global -> workspace
+    // Act — 3. Move grill-me back from global -> workspace
     const updatedGroups = await tp.getChildren();
     const updatedMp = updatedGroups.find(
       (g) => g.kind === 'group' && g.groupKey === 'mattpocock/skills',
@@ -1100,7 +1112,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     const updatedGrill = (await tp.getChildren(updatedMp)).find(
       (c) => c.kind === 'skill' && c.skill.name === 'grill-me',
     )!;
-    await fake.runCommand('skillbase.demoteSkill', updatedGrill);
+    fake.quickPickQueue.push('workspace');
+    await fake.runCommand('skillbase.moveSkill', updatedGrill);
 
     ext.dispose();
 
@@ -1176,9 +1189,9 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     const mpChildren = await tp.getChildren(mpGroup);
     const grillNode = mpChildren.find((c) => c.kind === 'skill' && c.skill.name === 'grill-me')!;
 
-    // Act — 1. Demote grill-me from workspace -> nested:packages/a via AmbiguousTargetScope QuickPick
+    // Act — 1. Move grill-me from workspace -> nested:packages/a via QuickPick
     fake.quickPickQueue.push('nested:packages/a');
-    await fake.runCommand('skillbase.demoteSkill', grillNode);
+    await fake.runCommand('skillbase.moveSkill', grillNode);
 
     // Act — 2. Move mattpocock/skills group to global (collides with global grill-me -> Replace & Move)
     fake.quickPickQueue.push('global');
@@ -1186,7 +1199,8 @@ describe('VS Code extension (Tree View, Status Bar, Commands, Watcher)', () => {
     await fake.runCommand('skillbase.moveGroup', mpGroup);
 
     // Act — 3. Switch to Scope grouping and drag-and-drop s1 from nested:packages/a -> global
-    await fake.runCommand('skillbase.groupByScope');
+    fake.quickPickQueue.push('Scope');
+    await fake.runCommand('skillbase.pickGroupMode');
     const scopeGroups = await tp.getChildren();
     const globalGroup = scopeGroups.find((g) => g.kind === 'group' && g.groupKey === 'global')!;
     const nestedAGroup = scopeGroups.find(

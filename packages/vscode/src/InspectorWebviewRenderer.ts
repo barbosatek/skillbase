@@ -499,6 +499,23 @@ body.vscode-light .ins-body .lw-example-box {
   flex: 1;
   min-width: 0;
 }
+.raw-md-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.raw-open-link {
+  background: transparent;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
+  color: var(--vscode-textLink-foreground, #3794ff);
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.raw-open-link:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.14));
+}
 pre.raw-md {
   margin: 0;
   padding: 14px 16px;
@@ -668,16 +685,11 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
             : ''
         }`;
 
-  const toggleBtn =
-    skill.conflictKind === 'same-namespace'
-      ? `<button class="primary" data-action="resolveConflict">Resolve Conflict</button>`
-      : `<button class="primary" data-action="toggleSkill">${
-          skill.physicalState === 'active'
-            ? 'Disable'
-            : skill.conflictKind === 'cross-namespace'
-              ? 'Enable (Swap)'
-              : 'Enable'
-        }</button>`;
+  const toggleBtn = skill.isConflicted
+    ? ''
+    : `<button class="primary" data-action="toggleSkill">${
+        skill.physicalState === 'active' ? 'Disable' : 'Enable'
+      }</button>`;
 
   const trimmedRole = role?.trim() ?? '';
 
@@ -702,7 +714,6 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
         ${toggleBtn}
         <button data-action="manageSets">Manage Sets</button>
         <button data-action="assignNamespace">Assign Namespace</button>
-        <button data-action="openRawSkillFile">Open File</button>
         <button class="danger" data-action="deleteSkill">Delete</button>
       </div>
     </header>
@@ -724,6 +735,9 @@ export function renderSkillInspectorHtml(ctx: SkillInspectorRenderContext): stri
     </section>
 
     <section id="panel-raw" class="tab-panel ${defaultToRaw ? '' : 'hidden'}" role="tabpanel">
+      <div class="raw-md-bar">
+        <button class="raw-open-link" data-action="openRawSkillFile">Open in Editor ↗</button>
+      </div>
       <pre class="raw-md">${escapeHtml(rawMarkdown)}</pre>
     </section>
   </div>
@@ -958,7 +972,7 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
       document.addEventListener('click', (event) => {
         const target = event.target.closest('button');
         if (!target) return;
-        const nsSeg = target.getAttribute('data-ns-seg');
+        const nsSeg = target.getAttribute('data-ns-seg') || target.getAttribute('data-switch-seg');
         if (nsSeg) {
           applySegment(nsSeg, true);
           return;

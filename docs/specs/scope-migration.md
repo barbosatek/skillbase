@@ -69,7 +69,7 @@ SkillBase adds a single core **Move** engine across `packages/core`, `packages/c
   - Exit with code `0` when all matched skills move cleanly (or dry-run succeeds), and non-zero on domain errors, unresolved source conflicts, or blocked destination collisions.
 - **Ink TUI Contract (`packages/cli`):** Bind `m` to open an inline scope-picker modal for the highlighted skill, **Namespace**, or **Skill Set** row, showing target path preview, collision count, and global-demote warning before confirming.
 - **VS Code Extension Contract (`packages/vscode`):**
-  - Register `skillbase.promoteSkill`, `skillbase.demoteSkill`, `skillbase.moveSkill`, `skillbase.moveGroup`, and `skillbase.moveSet`.
+  - Register `skillbase.moveSkill` and `skillbase.moveGroup` (consolidated scope picker replacing separate Promote/Demote palette entries).
   - Expose context menu items (**Promote to Global**, **Demote to Workspace**, **Move to Scope…**) with `when` clauses scoped to eligible source scopes so invalid actions stay hidden.
   - Extend the Skills tree drag-and-drop controller to accept drops onto scope group headers when grouped by **Scope**, invoking the same move confirmation flow.
 

@@ -778,19 +778,20 @@ describe('Proposal A: Enhanced Native Workbench (Checkboxes, Decorations, Sets D
     expect(htmlWithJourneys).toContain('data-tg="Testing"');
     expect(htmlWithJourneys).not.toContain('<table');
 
-    // Assert: Suggested Workflow disclosure collapses when journeys exist, expands when none exist, with clickable /skill chips
-    expect(htmlWithJourneys).toContain('Suggested Workflow');
-    expect(htmlWithJourneys).toContain('data-toggle-wf="1" aria-expanded="false"');
-    expect(htmlWithJourneys).toContain('class="sk-wf-list" hidden');
-    expect(htmlWithJourneys).toContain('data-action="openSkillInspector"');
+    // Assert: when journeys exist, Skills tab shows Learn walkthrough link instead of Suggested Workflow; when none exist, Suggested Workflow expands with clickable /skill chips
+    expect(htmlWithJourneys).not.toContain('id="sk-wf-card"');
+    expect(htmlWithJourneys).toContain('Open Learn walkthrough →');
+    expect(htmlWithJourneys).toContain('data-switch-seg="learn"');
+    expect(htmlWithoutJourneys).toContain('Suggested Workflow');
     expect(htmlWithoutJourneys).toContain('data-toggle-wf="1" aria-expanded="true"');
     expect(htmlWithoutJourneys).not.toContain('class="sk-wf-list" hidden');
+    expect(htmlWithoutJourneys).toContain('data-action="openSkillInspector"');
 
-    // Assert: grouped skill cards, human role subtitle, Internal helper tags, taskGroup footer, status pills
+    // Assert: grouped skill cards omit duplicate taskGroup footer under Task Group headings
     expect(htmlWithJourneys).toContain('class="sk-section"');
     expect(htmlWithJourneys).toContain('Discovery → Decisions');
     expect(htmlWithJourneys).toContain('Internal helper');
-    expect(htmlWithJourneys).toContain('class="sk-card-produces" title="Planning">Planning<');
+    expect(htmlWithJourneys).not.toContain('class="sk-card-produces" title="Planning">Planning<');
     expect(htmlWithJourneys).toContain('Inspect →');
     // Enabled and disabled skills toggle in place
     const wsScopeId = `workspace:agent-skills:${path.resolve('/repo')}`;

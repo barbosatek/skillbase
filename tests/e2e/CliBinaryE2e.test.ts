@@ -335,10 +335,11 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(setupRes.exitCode).toBe(0);
     const setupJson = JSON.parse(setupRes.stdout) as {
       action: string;
-      skills: Array<{ status: { name: string } }>;
+      status: { name: string };
     };
     expect(setupJson.action).toBe('installed');
-    expect(setupJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
+    expect(setupJson.status.name).toBe('skillbase-setup');
+    expect('skills' in setupJson).toBe(false);
     expect('removedLegacySkills' in setupJson).toBe(false);
     expect(
       await fs
@@ -667,10 +668,11 @@ describe('Compiled SkillBase CLI binary E2E (isolated temp environment)', () => 
     expect(jsonRes.exitCode).toBe(0);
     const secondJson = JSON.parse(jsonRes.stdout) as {
       action: string;
-      skills: Array<{ status: { name: string } }>;
+      status: { name: string };
     };
     expect(secondJson.action).toBe('up-to-date');
-    expect(secondJson.skills.map((s) => s.status.name)).toEqual(['skillbase-setup']);
+    expect(secondJson.status.name).toBe('skillbase-setup');
+    expect('skills' in secondJson).toBe(false);
     expect('removedLegacySkills' in secondJson).toBe(false);
   });
 

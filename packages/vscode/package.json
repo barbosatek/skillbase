@@ -107,21 +107,6 @@
         "icon": "$(circle-slash)"
       },
       {
-        "command": "skillbase.groupByNamespace",
-        "title": "SkillBase: Group by Namespace",
-        "icon": "$(organization)"
-      },
-      {
-        "command": "skillbase.groupBySet",
-        "title": "SkillBase: Group by Skill Set",
-        "icon": "$(layers)"
-      },
-      {
-        "command": "skillbase.groupByScope",
-        "title": "SkillBase: Group by Scope",
-        "icon": "$(folder-library)"
-      },
-      {
         "command": "skillbase.openSkillFile",
         "title": "SkillBase: Open Skill Explanation / SKILL.md"
       },
@@ -157,16 +142,6 @@
         "command": "skillbase.resolveNamespaceConflicts",
         "title": "SkillBase: Resolve Duplicate Conflicts in Namespace",
         "icon": "$(warning)"
-      },
-      {
-        "command": "skillbase.promoteSkill",
-        "title": "SkillBase: Promote Skill to Broader Scope",
-        "icon": "$(arrow-up)"
-      },
-      {
-        "command": "skillbase.demoteSkill",
-        "title": "SkillBase: Demote Skill to Narrower Scope",
-        "icon": "$(arrow-down)"
       },
       {
         "command": "skillbase.moveSkill",
@@ -269,19 +244,9 @@
           "group": "skillbase@2"
         },
         {
-          "command": "skillbase.promoteSkill",
-          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
-          "group": "skillbase_move@1"
-        },
-        {
-          "command": "skillbase.demoteSkill",
-          "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
-          "group": "skillbase_move@2"
-        },
-        {
           "command": "skillbase.moveSkill",
           "when": "view == skillbase.skillsView && (viewItem == skill:enabled || viewItem == skill:disabled)",
-          "group": "skillbase_move@3"
+          "group": "skillbase_move@1"
         },
         {
           "command": "skillbase.moveGroup",

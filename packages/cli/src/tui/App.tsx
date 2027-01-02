@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import { countUniqueConflicts, type SkillBaseService } from '@skillbase/core';
 import { DetailPane } from './DetailPane.js';
@@ -18,8 +18,15 @@ export function App(props: AppProps): React.ReactElement {
   const { service, onExit, maxVisibleRows = 18 } = props;
   const { exit } = useApp();
   const tui = useSkillBaseTui(service);
+  const [showHelp, setShowHelp] = useState(false);
 
   useInput((input, key) => {
+    if (showHelp) {
+      if (key.escape || input === '?' || input === 'q') {
+        setShowHelp(false);
+      }
+      return;
+    }
     if (tui.pendingBatchConflicts !== null) {
       if (key.escape) {
         tui.cancelBatchConflicts();
@@ -207,6 +214,11 @@ export function App(props: AppProps): React.ReactElement {
       return;
     }
 
+    if (input === '?') {
+      setShowHelp(true);
+      return;
+    }
+
     if (input === 'r') {
       void tui.refresh();
     }
@@ -251,7 +263,25 @@ export function App(props: AppProps): React.ReactElement {
           ))
         )}
       </Box>
-      {tui.showDetails && selectedRow !== undefined ? (
+      {showHelp ? (
+        <Box
+          flexDirection="column"
+          borderStyle="round"
+          borderColor="cyan"
+          paddingX={1}
+          marginTop={1}
+        >
+          <Text bold color="cyan">
+            Keyboard Shortcuts (? or Esc to close)
+          </Text>
+          <Text>
+            ↑/↓ or j/k move • Space toggle • Enter/i details • / search • f invocation filter
+          </Text>
+          <Text>
+            m move scope • x resolve conflict • d delete • Tab / 1-3 group • r refresh • q quit
+          </Text>
+        </Box>
+      ) : tui.showDetails && selectedRow !== undefined ? (
         <DetailPane row={selectedRow} namespaceGuides={tui.namespaceGuides} />
       ) : null}
       <StatusFooter

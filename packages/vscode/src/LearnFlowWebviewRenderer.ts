@@ -159,7 +159,7 @@ export const LEARN_LAYOUT_METRICS = {
   DOC_GAP: 6,
   DOC_OFFSET_Y: 16,
   DOC_ROW_PITCH: 28,
-  DOC_OVERFLOW_W: 32,
+  DOC_OVERFLOW_W: 54,
   DOC_FIT_MAX_VISIBLE: 2,
   DOC_FOCUS_MAX_PER_ROW: 3,
 } as const;
@@ -415,7 +415,7 @@ export function computeProgressiveConstellationLayout(
       if (overflowCount > 0) {
         chips.push({
           kind: 'overflow',
-          label: `+${overflowCount}`,
+          label: `${items.length} docs`,
           w: LEARN_LAYOUT_METRICS.DOC_OVERFLOW_W,
         });
       }
@@ -1975,11 +1975,12 @@ body.vscode-light .md-doc-pill.writes {
 }
 .md-doc-pill.missing {
   border-style: dashed;
-  opacity: 0.78;
+  opacity: 0.58;
   background: transparent;
+  cursor: default;
 }
 .md-doc-pill.missing:hover {
-  opacity: 0.96;
+  opacity: 0.58;
   transform: none;
 }
 .md-doc-dot {
@@ -2436,6 +2437,7 @@ export function renderLearnFlowScript(
       '<button type="button" class="md-doc-pill ' + kind + (present ? '' : ' missing') + '" ' +
         'data-open-md-doc="' + esc(pattern) + '" ' +
         'data-doc-present="' + (present ? 'true' : 'false') + '" ' +
+        (!present ? 'disabled aria-disabled="true" ' : '') +
         'title="' + esc(title) + '">' +
         '<span class="md-doc-dot ' + (present ? 'present' : 'missing') + '" aria-hidden="true"></span>' +
         '<span>' + esc(pattern) + '</span>' +
@@ -2586,7 +2588,7 @@ export function renderLearnFlowScript(
         return { kind: 'doc', label, w, item: it };
       });
       if (overflowCount > 0) {
-        chips.push({ kind: 'overflow', label: '+' + overflowCount, w: LW.DOC_OVERFLOW_W, item: null });
+        chips.push({ kind: 'overflow', label: items.length + ' docs', w: LW.DOC_OVERFLOW_W, item: null });
       }
 
       const chipRows = [];
@@ -3536,23 +3538,30 @@ export function renderLearnFlowScript(
               '<p class="lw-why-text">' + formatInlineCode(whyCopy) + '</p>' +
             '</div>' +
 
-            (forks.length > 0
-              ? '<div class="lw-coach-section">' +
-                  '<span class="lw-section-label">Alternative Paths</span>' +
-                  '<div class="lw-fork-pills">' +
-                    forks.map((edge) => {
-                      const target = edge.from === step.node ? edge.to : edge.from;
-                      const active = activeDetour && activeDetour.target === target;
-                      const kindTag = edge.kind === 'alternative-to' ? 'ALT' : 'DETOUR';
-                      const cleanLbl = edge.kind === 'detour' ? edge.label.replace(/^detour\\s+to\\s+/i, '') : edge.label;
-                      return '<button type="button" class="lw-fork-pill ' + (active ? 'active' : '') + '" data-pick-detour="' + esc(target) + '" data-detour-label="' + esc(edge.label) + '" data-detour-kind="' + esc(edge.kind) + '">' +
-                        '<span class="lw-fork-tag">' + kindTag + '</span>' +
-                        '<span>' + esc(lwFormat(cleanLbl)) + ' → /' + esc(target) + '</span>' +
-                      '</button>';
-                    }).join('') +
-                  '</div>' +
-                '</div>'
-              : '') +
+            (() => {
+              const visibleForks = activeDetour
+                ? forks.filter((edge) => {
+                    const target = edge.from === step.node ? edge.to : edge.from;
+                    return target !== activeDetour.target;
+                  })
+                : forks;
+              return visibleForks.length > 0
+                ? '<div class="lw-coach-section">' +
+                    '<span class="lw-section-label">Alternative Paths</span>' +
+                    '<div class="lw-fork-pills">' +
+                      visibleForks.map((edge) => {
+                        const target = edge.from === step.node ? edge.to : edge.from;
+                        const kindTag = edge.kind === 'alternative-to' ? 'ALT' : 'DETOUR';
+                        const cleanLbl = edge.kind === 'detour' ? edge.label.replace(/^detour\\s+to\\s+/i, '') : edge.label;
+                        return '<button type="button" class="lw-fork-pill" data-pick-detour="' + esc(target) + '" data-detour-label="' + esc(edge.label) + '" data-detour-kind="' + esc(edge.kind) + '">' +
+                          '<span class="lw-fork-tag">' + kindTag + '</span>' +
+                          '<span>' + esc(lwFormat(cleanLbl)) + ' → /' + esc(target) + '</span>' +
+                        '</button>';
+                      }).join('') +
+                    '</div>' +
+                  '</div>'
+                : '';
+            })() +
 
             (hasHowItWorks || hasWhenToUse
               ? '<div class="lw-editorial-details">' +
@@ -3595,7 +3604,6 @@ export function renderLearnFlowScript(
           '<svg id="learn-svg" class="flow-svg" xmlns="http://www.w3.org/2000/svg"></svg>' +
           '<div class="md-canvas-stepper" role="group" aria-label="Step navigation">' +
             '<button type="button" class="md-stepper-btn" data-step-prev="1"' + (state.stepIndex === 0 && !activeDetour ? ' disabled' : '') + '>← Prev</button>' +
-            '<span class="md-stepper-count">' + (state.stepIndex + 1) + ' / ' + journey.steps.length + '</span>' +
             '<button type="button" class="md-stepper-btn primary" data-step-next="1">' + (atLast ? 'Replay ↺' : 'Next →') + '</button>' +
           '</div>' +
           '<button type="button" id="learn-docs-toggle" class="md-docs-canvas-toggle' + (state.showCanvasDocs ? '' : ' is-off') + '" data-toggle-canvas-docs="1" aria-pressed="' + (state.showCanvasDocs ? 'true' : 'false') + '" hidden></button>' +

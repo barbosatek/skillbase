@@ -48,10 +48,11 @@ describe('CLI graph command and unified setup-skill', () => {
     expect(secondCode).toBe(0);
     const json = JSON.parse(second.getStdout()) as {
       action: string;
-      skills: Array<{ action: string; status: { name: string } }>;
+      status: { name: string };
     };
     expect(json.action).toBe('up-to-date');
-    expect(json.skills.map((s) => s.status.name)).toEqual([SETUP_COMPANION_SKILL_NAME]);
+    expect(json.status.name).toBe(SETUP_COMPANION_SKILL_NAME);
+    expect('skills' in json).toBe(false);
     expect('removedLegacySkills' in json).toBe(false);
   });
 

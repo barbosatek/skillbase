@@ -87,7 +87,7 @@ export function buildSkillsDirectoryPayload(
   };
 }
 
-function renderSkillCardHtml(item: SkillsDirectorySkillItem): string {
+function renderSkillCardHtml(item: SkillsDirectorySkillItem, showTaskGroup = false): string {
   const statusCls =
     item.status === 'conflict' ? 'conflict' : item.status === 'enabled' ? 'enabled' : '';
   const statusTxt =
@@ -112,7 +112,7 @@ function renderSkillCardHtml(item: SkillsDirectorySkillItem): string {
     </div>
     <p class="sk-card-summary">${escapeHtml(item.summary)}</p>
     <div class="sk-card-foot">
-      <span class="sk-card-produces" title="${escapeHtml(item.taskGroup)}">${escapeHtml(item.taskGroup)}</span>
+      ${showTaskGroup ? `<span class="sk-card-produces" title="${escapeHtml(item.taskGroup)}">${escapeHtml(item.taskGroup)}</span>` : ''}
       <span class="sk-card-cta">Inspect →</span>
     </div>
   </div>`;
@@ -221,6 +221,30 @@ body.vscode-light {
   font-variant-numeric: tabular-nums;
 }
 
+.sk-learn-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--lw-border);
+  background: var(--lw-card-bg);
+  font-size: 12.5px;
+  color: var(--lw-ink-secondary);
+}
+.sk-learn-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--lw-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sk-learn-link:hover {
+  text-decoration: underline;
+}
 .sk-wf-card {
   border-radius: 14px;
   background: var(--lw-surface);
@@ -464,13 +488,15 @@ body.vscode-light {
   min-width: 0;
 }
 .sk-card-cta {
+  margin-left: auto;
   flex: none;
   color: var(--lw-accent);
   font-weight: 600;
   opacity: 0.78;
   transition: opacity 140ms ease;
 }
-.sk-card:hover .sk-card-cta { opacity: 1; }
+.sk-card:hover .sk-card-cta {
+  margin-left: auto; opacity: 1; }
 .sk-empty {
   padding: 28px 20px;
   border-radius: 14px;
@@ -525,8 +551,13 @@ export function renderSkillsDirectorySection(input: SkillsDirectoryRenderInput):
 
   const wfSteps = guide?.suggestedWorkflow ?? [];
   const wfOpen = payload.defaultWorkflowOpen;
-  const workflowDisclosure =
-    wfSteps.length > 0
+  const hasJourneys = (graphResult?.graph?.journeys.length ?? 0) > 0;
+  const workflowDisclosure = hasJourneys
+    ? `<div class="sk-learn-cta" id="sk-learn-cta">
+        <span>Step-by-step walkthroughs are available in the Learn tab.</span>
+        <button type="button" class="sk-learn-link" data-switch-seg="learn">Open Learn walkthrough →</button>
+      </div>`
+    : wfSteps.length > 0
       ? `<div class="sk-wf-card ${wfOpen ? 'is-open' : ''}" id="sk-wf-card">
           <button class="sk-wf-toggle" data-toggle-wf="1" aria-expanded="${wfOpen ? 'true' : 'false'}">
             <span class="sk-wf-left"><span>Suggested Workflow</span><span class="sk-wf-badge">${wfSteps.length} ${wfSteps.length === 1 ? 'step' : 'steps'}</span></span>
@@ -556,7 +587,7 @@ export function renderSkillsDirectorySection(input: SkillsDirectoryRenderInput):
                 <span class="sk-section-title">${escapeHtml(group)}</span>
                 <span class="sk-section-cnt">${list.length} ${list.length === 1 ? 'skill' : 'skills'}</span>
               </div>
-              <div class="sk-grid">${list.map(renderSkillCardHtml).join('')}</div>
+              <div class="sk-grid">${list.map((item) => renderSkillCardHtml(item, false)).join('')}</div>
             </section>`;
           })
           .join('');
@@ -644,7 +675,7 @@ export function renderSkillsDirectoryScript(
     );
   }
 
-  function renderCard(item) {
+  function renderCard(item, showTaskGroup) {
     const statusCls = item.status === 'conflict' ? 'conflict' : item.status === 'enabled' ? 'enabled' : '';
     const statusTxt = item.status === 'conflict' ? 'Conflict' : item.status === 'enabled' ? 'Enabled' : 'Disabled';
     const statusAction = item.status === 'conflict' ? 'openSkillInspector' : 'toggleSkill';
@@ -664,7 +695,7 @@ export function renderSkillsDirectoryScript(
         '</div>' +
         '<p class="sk-card-summary">' + esc(item.summary) + '</p>' +
         '<div class="sk-card-foot">' +
-          '<span class="sk-card-produces" title="' + esc(item.taskGroup) + '">' + esc(item.taskGroup) + '</span>' +
+          (showTaskGroup ? '<span class="sk-card-produces" title="' + esc(item.taskGroup) + '">' + esc(item.taskGroup) + '</span>' : '') +
           '<span class="sk-card-cta">Inspect →</span>' +
         '</div>' +
       '</div>'
@@ -731,7 +762,7 @@ export function renderSkillsDirectoryScript(
           return (
             '<section class="sk-section">' +
               '<div class="sk-section-head"><span class="sk-section-title">' + esc(g) + '</span><span class="sk-section-cnt">' + sorted.length + (sorted.length === 1 ? ' skill' : ' skills') + '</span></div>' +
-              '<div class="sk-grid">' + sorted.map(renderCard).join('') + '</div>' +
+              '<div class="sk-grid">' + sorted.map((item) => renderCard(item, false)).join('') + '</div>' +
             '</section>'
           );
         })
@@ -740,7 +771,7 @@ export function renderSkillsDirectoryScript(
     }
 
     const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
-    gridBody.innerHTML = '<div class="sk-grid">' + sorted.map(renderCard).join('') + '</div>';
+    gridBody.innerHTML = '<div class="sk-grid">' + sorted.map((item) => renderCard(item, Boolean(q))).join('') + '</div>';
   }
 
   root.addEventListener('input', (e) => {

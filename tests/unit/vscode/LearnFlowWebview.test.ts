@@ -717,21 +717,21 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const step0Docs = fitLayout.docNodes.filter((d) => d.skillId === 'grill-me');
     const step1Docs = fitLayout.docNodes.filter((d) => d.skillId === 'write-a-prd');
 
-    expect(step0Docs).toHaveLength(3); // 2 docs + 1 overflow (+2)
+    expect(step0Docs).toHaveLength(3); // 2 docs + 1 overflow (4 docs)
     expect(step0Docs[0]?.direction).toBe('write');
     expect(step0Docs[0]?.pattern).toBe('docs/specs/*.md');
     expect(step0Docs[1]?.direction).toBe('rw');
     expect(step0Docs[1]?.pattern).toBe('GLOSSARY.md');
     expect(step0Docs[2]?.kind).toBe('overflow');
-    expect(step0Docs[2]?.label).toBe('+2');
+    expect(step0Docs[2]?.label).toBe('4 docs');
     for (const d of step0Docs) {
       expect(d.placedAbove).toBe(false);
       expect(d.cy).toBeGreaterThan(step0Main.cy + step0Main.h / 2);
     }
 
-    expect(step1Docs).toHaveLength(3); // 2 docs + 1 overflow (+3)
+    expect(step1Docs).toHaveLength(3); // 2 docs + 1 overflow (5 docs)
     expect(step1Docs[2]?.kind).toBe('overflow');
-    expect(step1Docs[2]?.label).toBe('+3');
+    expect(step1Docs[2]?.label).toBe('5 docs');
     for (const d of step1Docs) {
       expect(d.placedAbove).toBe(true);
       expect(d.cy).toBeLessThan(step1Main.cy - step1Main.h / 2);
@@ -987,7 +987,8 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(html).not.toContain('lw-transport-bar');
     expect(html).not.toContain('data-step-play');
     expect(html).toContain('class="md-canvas-stepper"');
-    expect(html).toContain('4 / 6');
+    expect(html).toContain('Step 4 of 6');
+    expect(html).not.toContain('class="md-stepper-count"');
     expect(html).toContain('Next →');
 
     // Act 1: Space key must NOT start play or change steps
@@ -998,7 +999,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     harness.dispatchGlobal('keydown', { key: 'ArrowRight' });
     harness.dispatchGlobal('keydown', { key: 'ArrowRight' });
     expect(harness.getPersistedState().stepIndex).toBe(5);
-    expect(harness.getById('learn-root')!.innerHTML).toContain('6 / 6');
+    expect(harness.getById('learn-root')!.innerHTML).toContain('Step 6 of 6');
     expect(harness.getById('learn-root')!.innerHTML).toContain('Replay ↺');
 
     // Act 3: Click Replay ↺ -> resets to step 0

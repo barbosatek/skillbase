@@ -16,8 +16,7 @@ async function run() {
     'skillbase.pickGroupMode',
     'skillbase.showAttentionItems',
     'skillbase.viewNamespaceGuide',
-    'skillbase.groupByScope',
-    'skillbase.groupByNamespace',
+    'skillbase.moveSkill',
   ]) {
     assert.ok(
       commands.includes(expectedCmd),
@@ -26,8 +25,6 @@ async function run() {
   }
 
   await vscode.commands.executeCommand('skillbase.refresh');
-  await vscode.commands.executeCommand('skillbase.groupByScope');
-  await vscode.commands.executeCommand('skillbase.groupByNamespace');
 }
 
 module.exports = { run };

@@ -55,8 +55,8 @@ Open any **Namespace Guide** in VS Code to explore an author's skills through on
 Default view whenever Learning Journeys exist. Start on the **Task Picker** to choose a realistic workflow prompt, then step through the boxless editorial Coach and locked `100vh` 2-tier S-curve SVG constellation (shown in the hero screenshot above):
 
 - Clickable mini `.md` doc nodes beneath steps (or above steps that invoke runtime helpers), with live workspace presence tooltips and 1-click file opening.
-- Static four-corner HUD: contextual legend (top-left), **`[ ◎ Focus | ⊡ Fit ]`** + **`[ − | + ]`** camera controls (top-right), anchored **`[ ← Prev | X / Y | Next → ]`** (`Replay ↺` on the final step) stepper (bottom-center), and **`Docs On / Off`** canvas toggle (bottom-right).
-- Unified dismissible peek popovers for active steps, runtime helpers, and `+N` overflow docs, plus tree-branch `Alternative Paths` and always-open `How It Works` / `When to Use` in the Coach.
+- Static four-corner HUD: contextual legend (top-left), **`[ ◎ Focus | ⊡ Fit ]`** + **`[ − | + ]`** camera controls (top-right), anchored **`[ ← Prev | Next → ]`** (`Replay ↺` on the final step) stepper (bottom-center), and **`Docs On / Off`** canvas toggle (bottom-right).
+- Unified dismissible peek popovers for active steps, runtime helpers, and `N docs` overflow docs (with missing files dimmed and disabled), plus tree-branch `Alternative Paths` (hiding the currently active detour) and always-open `How It Works` / `When to Use` in the Coach.
 
 ![SkillBase Learn Task Picker](docs/assets/learn-task-picker.png)
 
@@ -70,7 +70,7 @@ View every skill grouped into 5 semantic bands with 5 evidence-backed typed edge
 
 #### Skills — Scannable Grouped Directory
 
-Filter skills with instant search, `[ All | You invoke | Internal ]` chips, Task Group pills, and a collapsible `Suggested Workflow` disclosure. Click any card's `Enabled` or `Disabled` pill to toggle in place, or click a `Conflict` pill to open the **Skill Inspector** conflict resolver.
+Filter skills with instant search, `[ All | You invoke | Internal ]` chips, Task Group pills, and an `Open Learn walkthrough →` link when Learning Journeys exist (falling back to a collapsible `Suggested Workflow` disclosure when no journeys are stored). Click any card's `Enabled` or `Disabled` pill to toggle in place, or click a `Conflict` pill to open the **Skill Inspector** conflict resolver.
 
 ![SkillBase Grouped Skills Directory](docs/assets/skills-directory.png)
 

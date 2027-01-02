@@ -176,20 +176,12 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
     const isActive = skill.physicalState === 'active';
     const iconId = skill.isConflicted ? 'warning' : isActive ? 'check' : 'circle-outline';
 
-    const descParts: string[] = [
-      skill.scopeLabel,
-      formatInvocationCompactLabel(skill.invocationMode),
-    ];
-    if (skill.sets.length > 0) {
-      descParts.push(`sets: ${skill.sets.join(', ')}`);
-    }
+    const descParts: string[] = [skill.scopeLabel];
     if (skill.shadowedBy !== null) {
       descParts.push(`shadowed by ${skill.shadowedBy.shadowedByScopeLabel}`);
     }
     if (skill.explanationStatus === 'stale') {
       descParts.push('stale');
-    } else if (skill.explanationStatus === 'missing') {
-      descParts.push('no explanation');
     }
     if (skill.isConflicted) {
       if (skill.conflictKind === 'same-namespace') {

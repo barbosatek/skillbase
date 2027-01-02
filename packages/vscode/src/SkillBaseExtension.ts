@@ -1370,18 +1370,6 @@ export function activateSkillBaseExtension(
       }
     }),
 
-    host.registerCommand('skillbase.groupByNamespace', () => {
-      treeProvider.setGroupMode('namespace');
-    }),
-
-    host.registerCommand('skillbase.groupBySet', () => {
-      treeProvider.setGroupMode('set');
-    }),
-
-    host.registerCommand('skillbase.groupByScope', () => {
-      treeProvider.setGroupMode('scope');
-    }),
-
     host.registerCommand('skillbase.createSet', async () => {
       const setName = await host.showInputBox({
         prompt: 'Enter a name for the new skill set',
@@ -1547,20 +1535,6 @@ export function activateSkillBaseExtension(
       const skill = await resolveSkillFromArgOrPick(arg);
       if (skill !== undefined) {
         await deleteSingleSkill(skill);
-      }
-    }),
-
-    host.registerCommand('skillbase.promoteSkill', async (arg: unknown) => {
-      const skill = await resolveSkillFromArgOrPick(arg);
-      if (skill !== undefined) {
-        await runMoveSingleSkill(skill, 'promote');
-      }
-    }),
-
-    host.registerCommand('skillbase.demoteSkill', async (arg: unknown) => {
-      const skill = await resolveSkillFromArgOrPick(arg);
-      if (skill !== undefined) {
-        await runMoveSingleSkill(skill, 'demote');
       }
     }),
 

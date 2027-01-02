@@ -273,8 +273,11 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     await page.setContent(buildTestNamespaceHtml(), { waitUntil: 'load' });
     await page.getByRole('button', { name: /Ship a New Feature End-to-End/i }).click();
 
-    // Open +N docs popover on Step 1 and verify "not in repo" does not wrap onto 2 lines
-    await page.locator('[data-open-docs-popover]').first().click();
+    // Open docs popover on Step 1 and verify total-docs label + disabled missing-doc pill + single-line tag (UX-07, BUG-11)
+    const overflowTrigger = page.locator('[data-open-docs-popover]').first();
+    const overflowLabel = await overflowTrigger.locator('text').textContent();
+    await overflowTrigger.click();
+    const missingPillDisabled = await page.locator('.md-doc-pill.missing').first().isDisabled();
     const missingTagRect = await page.locator('.md-doc-missing-tag').first().boundingBox();
 
     // Close popover via Escape and advance to Step 4
@@ -283,6 +286,12 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
       await page.getByRole('button', { name: /^Next/i }).click();
     }
 
+    // Enter detour on Step 4 and verify active detour hides itself from Alternative Paths (UX-05)
+    await page.locator('[data-pick-detour="debug-failure"]').click();
+    const altPathsVisibleOnDetour = await page.locator('.lw-fork-pills').count();
+    await page.getByRole('button', { name: /Return to flow/i }).click();
+
+    const stepperHasCount = await page.locator('.md-stepper-count').count();
     const nextBtnBox = await page.getByRole('button', { name: /^Next/i }).boundingBox();
     const docsToggleBox = await page.locator('#learn-docs-toggle').boundingBox();
     const hasHorizontalOverflow = await page.evaluate<boolean>(
@@ -308,6 +317,10 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     // Assert
     expect(errors).toEqual([]);
     expect(hasHorizontalOverflow).toBe(false);
+    expect(overflowLabel?.trim()).toBe('5 docs');
+    expect(missingPillDisabled).toBe(true);
+    expect(altPathsVisibleOnDetour).toBe(0);
+    expect(stepperHasCount).toBe(0);
     expect(missingTagRect).not.toBeNull();
     expect(missingTagRect!.height).toBeLessThanOrEqual(20);
     expect(nextBtnBox).not.toBeNull();
@@ -320,5 +333,66 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     expect(nextStepsSection?.text).toContain('/code-review');
     expect(nextStepsSection?.text).not.toContain('/debug-failure');
     expect(detoursSection?.text).toContain('/debug-failure');
+  }, 25000);
+
+  it('Given a 6-step Learning Journey in Chromium, when exercising Focus/Fit camera, zoom HUD, Docs On/Off, Runtime Helper popover, themes, and Skills-to-Learn handoff, then all interactions succeed with zero errors', async () => {
+    // Arrange
+    expect(browser).not.toBeNull();
+    const page = await browser!.newPage({ viewport: { width: 1200, height: 860 } });
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    // Act — start journey and exercise Focus/Fit camera + zoom + Docs On/Off
+    await page.setContent(buildTestNamespaceHtml(), { waitUntil: 'load' });
+    await page.getByRole('button', { name: /Ship a New Feature End-to-End/i }).click();
+
+    await page.locator('[data-learn-cam-mode="focus"]').click();
+    const hasFocusClass = await page.locator('#learn-canvas-wrap.md-focus-mode').count();
+    await page.locator('[data-learn-zoom="in"]').click();
+    await page.locator('[data-learn-zoom="out"]').click();
+    await page.locator('[data-learn-cam-mode="fit"]').click();
+
+    // Toggle Docs Off then back On
+    await page.locator('#learn-docs-toggle').click();
+    const docsOffPressed = await page.locator('#learn-docs-toggle').getAttribute('aria-pressed');
+    await page.locator('#learn-docs-toggle').click();
+    const docsOnPressed = await page.locator('#learn-docs-toggle').getAttribute('aria-pressed');
+
+    // Advance to Step 4 and open Runtime Helper peek popover, then dismiss with Esc
+    for (let i = 0; i < 3; i += 1) {
+      await page.getByRole('button', { name: /^Next/i }).click();
+    }
+    await page.locator('[data-peek-helper="style-checker"]').click({ force: true });
+    const helperPopoverText = await page.locator('#helper-popover').innerText();
+    await page.keyboard.press('Escape');
+    const helperHiddenAfterEsc = await page.locator('#helper-popover').isHidden();
+
+    // Exercise Light and High-Contrast theme body classes
+    for (const themeClass of ['vscode-light', 'vscode-high-contrast', 'vscode-dark']) {
+      await page.evaluate(`document.body.className = 'ns-guide-body ${themeClass}'`);
+    }
+
+    // Switch to Skills tab -> verify Suggested Workflow is replaced by Learn walkthrough link (SCOPE-05)
+    await page.getByRole('tab', { name: 'Skills' }).click();
+    const suggestedWfCount = await page.locator('#sk-wf-card').count();
+    await page.locator('[data-switch-seg="learn"]').click();
+    const learnTabSelected = await page
+      .getByRole('tab', { name: 'Learn' })
+      .getAttribute('aria-selected');
+
+    await page.close();
+
+    // Assert
+    expect(errors).toEqual([]);
+    expect(hasFocusClass).toBe(1);
+    expect(docsOffPressed).toBe('false');
+    expect(docsOnPressed).toBe('true');
+    expect(helperPopoverText).toContain('/style-checker');
+    expect(helperHiddenAfterEsc).toBe(true);
+    expect(suggestedWfCount).toBe(0);
+    expect(learnTabSelected).toBe('true');
   }, 25000);
 });

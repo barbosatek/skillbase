@@ -55,8 +55,6 @@ Commands:
   disable <skill|namespace/*>              Disable a skill, namespace, or --set
   delete|rm <skill|namespace/*>            Permanently delete skills (or --set / --scope --all)
   move <skill|namespace/*> --to <scope>    Move skills, a namespace, or --set to another scope
-  promote <skill|namespace/*>              Promote skills to a broader scope (nested -> workspace -> global)
-  demote <skill|namespace/*>               Demote skills to a narrower scope (global -> workspace -> nested)
   resolve <skill|namespace/*> --keep <v>   Resolve conflicts (--keep <ns>|newer|older|active|disabled)
   namespace set <skill> <namespace>        Set a manual namespace override
   namespace clear <skill>                  Clear a manual namespace override
@@ -73,9 +71,9 @@ Commands:
 
 Options:
   --scope <scope>                          Filter or target a specific scope
-  --from <scope>                           Source scope for move, promote, or demote
-  --to <scope>                             Target scope for move, promote, or demote
-  --replace                                Overwrite existing destination collision on move/promote/demote
+  --from <scope>                           Source scope for move
+  --to <scope>                             Target scope for move
+  --replace                                Overwrite existing destination collision on move
   --namespace <namespace>                  Filter or target skills by namespace (or disambiguate)
   --set <name>                             Filter or target skills by skill set
   --invocation <filter>                    Filter by invocation (all|user-only|user-invocable|model-invocable)
@@ -1077,7 +1075,6 @@ export async function runCli(
           {
             action: summarizeCompanionActions(results),
             status: results[0]?.status,
-            skills: results,
           },
           null,
           2,

@@ -105,7 +105,7 @@ export function StatusFooter(props: StatusFooterProps): React.ReactElement {
                   : 'Choose [n] newer, [o] older, or press Esc to cancel'
                 : isSearching
                   ? 'Type to filter • Enter/Esc done • Backspace delete'
-                  : '↑/↓ move • Enter/i details • Space toggle • m move • x resolve • d delete • / search • f filter • Tab/1-3 group • r refresh • q quit'}
+                  : '↑/↓ move • Space toggle • Enter details • / search • f filter • ? help • q quit'}
       </Text>
     </Box>
   );
