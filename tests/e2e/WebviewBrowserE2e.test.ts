@@ -315,7 +315,7 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     await page.locator('[data-peek-focused="implement-code"]').waitFor({ state: 'visible' });
     const singleSkillPulseCount = await page.locator('#lw-pulses animateMotion').count();
     const coachText = await page.locator('.coach-pane').innerText();
-    const hasUpstreamWriteTests = await page
+    const hasIncomingWriteTests = await page
       .locator('#lw-nodes [data-open-skill-graph="write-tests"]')
       .count();
     const hasNextCodeReview = await page
@@ -324,9 +324,16 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     const hasHelperStyleChecker = await page
       .locator('#lw-nodes [data-peek-helper="style-checker"]')
       .count();
-    const hasDetourDebugFailure = await page
+    const hasInitialDetourDebugFailure = await page
       .locator('#lw-nodes [data-open-skill-graph="debug-failure"]')
       .count();
+
+    // Clicking an item in Coach Alternative Paths reveals the detour branch on demand
+    await page.locator('[data-pick-detour="debug-failure"]').click();
+    const hasDetourAfterClick = await page
+      .locator('#lw-nodes [data-open-skill-graph="debug-failure"]')
+      .count();
+    await page.getByRole('button', { name: /Return to flow/i }).click();
 
     await page.close();
 
@@ -347,12 +354,13 @@ describe('VS Code Webview real-browser Playwright E2E (GAP-01)', () => {
     expect(nextBtnBox!.y + nextBtnBox!.height).toBeLessThanOrEqual(760);
     expect(docsToggleBox).not.toBeNull();
     expect(docsToggleBox!.y + docsToggleBox!.height).toBeLessThanOrEqual(760);
-    expect(singleSkillPulseCount).toBeGreaterThanOrEqual(4);
+    expect(singleSkillPulseCount).toBeGreaterThanOrEqual(2);
     expect(coachText).toContain('/implement-code');
-    expect(hasUpstreamWriteTests).toBe(1);
+    expect(hasIncomingWriteTests).toBe(0);
     expect(hasNextCodeReview).toBe(1);
     expect(hasHelperStyleChecker).toBe(1);
-    expect(hasDetourDebugFailure).toBe(1);
+    expect(hasInitialDetourDebugFailure).toBe(0);
+    expect(hasDetourAfterClick).toBe(1);
   }, 25000);
 
   it('Given a unified Learn Namespace Guide in Chromium, when filtering Hub skills, opening Single-Skill Focus Graph, pivoting neighbors, and exercising Focus/Fit camera, zoom HUD, Docs On/Off, Helper popover, and themes, then all interactions succeed with zero errors', async () => {

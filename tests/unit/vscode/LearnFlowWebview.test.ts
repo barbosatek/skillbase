@@ -216,7 +216,7 @@ function boxesOverlap(a: ProgressiveLayoutBox, b: ProgressiveLayoutBox, minGap =
 }
 
 describe('Namespace Guide Shell & Progressive Learn View', () => {
-  it('computeSingleSkillConstellationLayout_ConnectedAndStandaloneSkills_PlacesZonesWithoutOverlapAndExpandsDocsInFocus', () => {
+  it('computeSingleSkillConstellationLayout_ConnectedAndStandaloneSkills_PlacesForwardZonesWithoutOverlapAndExpandsDocsInFocus', () => {
     // Arrange
     const graph = makeGraph({
       edges: [
@@ -225,7 +225,14 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
           to: 'write-a-prd',
           kind: 'flows-into',
           label: 'decisions -> PRD',
-          evidence: 'Feeds decisions into PRD.',
+          evidence: 'Incoming caller excluded from forward-only canvas.',
+        },
+        {
+          from: 'write-a-prd',
+          to: 'setup-repo',
+          kind: 'requires',
+          label: 'needs repo docs',
+          evidence: 'Outgoing prerequisite placed on left.',
         },
         {
           from: 'write-a-prd',
@@ -246,7 +253,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
           to: 'prototype',
           kind: 'detour',
           label: 'spike uncertain UX',
-          evidence: 'Spike first.',
+          evidence: 'Shown only when selected from Coach Alternative Paths.',
         },
       ],
     });
@@ -272,11 +279,12 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       cameraMode: 'fit',
       showCanvasDocs: true,
     });
-    const focusLayout = computeSingleSkillConstellationLayout('write-a-prd', graph.edges, {
+    const detourLayout = computeSingleSkillConstellationLayout('write-a-prd', graph.edges, {
       skills,
       workspaceDocPresence: presence,
       cameraMode: 'focus',
       showCanvasDocs: true,
+      activeDetour: { target: 'prototype', label: 'spike uncertain UX', kind: 'detour' },
     });
     const hiddenDocsLayout = computeSingleSkillConstellationLayout('write-a-prd', graph.edges, {
       skills,
@@ -291,30 +299,40 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       showCanvasDocs: true,
     });
 
-    // Assert: zones placed cleanly around center (0, 0) with zero overlaps
+    // Assert: forward-only zones placed cleanly around center (0, 0) with zero overlaps; incoming caller & unselected detour omitted
     expect(fitLayout.centerNode.id).toBe('write-a-prd');
     expect(fitLayout.centerNode.cx).toBe(0);
     expect(fitLayout.centerNode.cy).toBe(0);
-    expect(fitLayout.sideNodes.find((n) => n.id === 'grill-me')?.zone).toBe('left');
+    expect(fitLayout.sideNodes.find((n) => n.id === 'grill-me')).toBeUndefined();
+    expect(fitLayout.sideNodes.find((n) => n.id === 'setup-repo')?.zone).toBe('left');
     expect(fitLayout.sideNodes.find((n) => n.id === 'prd-to-issues')?.zone).toBe('right');
     expect(fitLayout.helperNodes.map((h) => h.id)).toEqual(['domain-modeling']);
-    expect(fitLayout.detourNodes.map((d) => d.target)).toEqual(['prototype']);
+    expect(fitLayout.detourNodes).toHaveLength(0);
+    // Docs float above center card when helpers occupy below and no detour is active
+    expect(fitLayout.docNodes.every((d) => d.placedAbove)).toBe(true);
+
+    // When user picks an alternative/detour, detour appears above and docs move cleanly below without overlap
+    expect(detourLayout.detourNodes.map((d) => d.target)).toEqual(['prototype']);
+    expect(detourLayout.docNodes.every((d) => !d.placedAbove)).toBe(true);
+
     // Generous horizontal wire clearance between center and side cards (>= 160px)
-    const leftCard = fitLayout.sideNodes.find((n) => n.id === 'grill-me')!;
+    const leftCard = fitLayout.sideNodes.find((n) => n.id === 'setup-repo')!;
     const horizontalGap =
       fitLayout.centerNode.cx - fitLayout.centerNode.w / 2 - (leftCard.cx + leftCard.w / 2);
     expect(horizontalGap).toBeGreaterThanOrEqual(160);
 
-    const allFitBoxes: ProgressiveLayoutBox[] = [
-      fitLayout.centerNode,
-      ...fitLayout.sideNodes,
-      ...fitLayout.helperNodes,
-      ...fitLayout.detourNodes,
-      ...fitLayout.docNodes,
-    ];
-    for (let i = 0; i < allFitBoxes.length; i++) {
-      for (let j = i + 1; j < allFitBoxes.length; j++) {
-        expect(boxesOverlap(allFitBoxes[i]!, allFitBoxes[j]!, 4)).toBe(false);
+    for (const layoutToCheck of [fitLayout, detourLayout]) {
+      const boxes: ProgressiveLayoutBox[] = [
+        layoutToCheck.centerNode,
+        ...layoutToCheck.sideNodes,
+        ...layoutToCheck.helperNodes,
+        ...layoutToCheck.detourNodes,
+        ...layoutToCheck.docNodes,
+      ];
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          expect(boxesOverlap(boxes[i]!, boxes[j]!, 4)).toBe(false);
+        }
       }
     }
 
@@ -323,8 +341,8 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(fitLayout.docNodes.some((d) => d.kind === 'overflow' && d.label === '4 docs')).toBe(
       true,
     );
-    expect(focusLayout.docNodes.filter((d) => d.kind === 'doc')).toHaveLength(4);
-    expect(focusLayout.docNodes.some((d) => d.kind === 'overflow')).toBe(false);
+    expect(detourLayout.docNodes.filter((d) => d.kind === 'doc')).toHaveLength(4);
+    expect(detourLayout.docNodes.some((d) => d.kind === 'overflow')).toBe(false);
     expect(hiddenDocsLayout.docNodes).toHaveLength(0);
 
     // Standalone skill has finite bounds and zero neighbors
@@ -1625,9 +1643,26 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       userInvocable: false,
       disableModelInvocation: false,
     });
+    const nextStepSkill = makeSkill({ name: 'prd-to-issues' });
     const result: NamespaceGraphResult = {
       ...baseResult,
-      skills: [...baseResult.skills, internalSkill],
+      graph: makeGraph({
+        nodes: [
+          ...baseResult.graph!.nodes,
+          { id: 'prd-to-issues', layer: 'spine', order: 2, role: 'Issue slicer' },
+        ],
+        edges: [
+          ...baseResult.graph!.edges,
+          {
+            from: 'write-a-prd',
+            to: 'prd-to-issues',
+            kind: 'flows-into',
+            label: 'slices issues',
+            evidence: 'Feeds PRD to issue slicer.',
+          },
+        ],
+      }),
+      skills: [...baseResult.skills, internalSkill, nextStepSkill],
     };
     const harness = runLearnScriptInHarness(result, {
       namespace: 'mattpocock/skills',
@@ -1653,9 +1688,10 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const svgPulses = harness.querySelectorAll('animateMotion');
     const centerCard = harness.querySelector('[data-peek-focused="write-a-prd"]')!;
     const helperCard = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
-    const upstreamCard = harness.querySelector('[data-open-skill-graph="grill-me"]')!;
+    const nextStepCard = harness.querySelector('[data-open-skill-graph="prd-to-issues"]')!;
+    const callerCard = harness.querySelector('[data-open-skill-graph="grill-me"]');
 
-    // Assert 2: Focus Graph shows Coach panel, upstream, helper, continuous pulses, and center card
+    // Assert 2: Focus Graph shows forward-only nodes (no incoming caller on canvas), helper, next step, continuous pulses, and center card
     expect(harness.getPersistedState().mode).toBe('skill');
     expect(harness.getPersistedState().focusSkillId).toBe('write-a-prd');
     expect(harness.getPersistedState().journeyId).toBeNull();
@@ -1665,7 +1701,8 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(svgPulses.length).toBeGreaterThanOrEqual(2);
     expect(centerCard).toBeDefined();
     expect(helperCard).toBeDefined();
-    expect(upstreamCard).toBeDefined();
+    expect(nextStepCard).toBeDefined();
+    expect(callerCard).toBeNull();
 
     // Act 3: Click center focused card
     harness.getById('learn-root')!.dispatch('click', { target: centerCard });
@@ -1674,8 +1711,8 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(harness.getById('canvas-popover')!.hasAttribute('hidden')).toBe(false);
     expect(harness.getById('canvas-popover')!.innerHTML).toContain('Focused skill');
 
-    // Act 4: Click upstream neighbor to pivot to /grill-me, then click /write-a-prd breadcrumb to unwind
-    harness.getById('learn-root')!.dispatch('click', { target: upstreamCard });
+    // Act 4: Click next-step neighbor to pivot to /prd-to-issues, then click /write-a-prd breadcrumb to unwind
+    harness.getById('learn-root')!.dispatch('click', { target: nextStepCard });
     const pivotedHtml = harness.getById('learn-root')!.innerHTML;
     const breadcrumbPrd = harness.querySelector('[data-open-skill-graph="write-a-prd"]')!;
     harness.getById('learn-root')!.dispatch('click', { target: breadcrumbPrd });
@@ -1686,11 +1723,22 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     expect(harness.getPersistedState().focusSkillId).toBe('write-a-prd');
     expect(unwoundHtml).not.toContain('› /write-a-prd');
 
-    // Act 5: Click ← All skills & workflows
+    // Act 5: Open internal helper /domain-modeling -> Coach displays Used By caller link
+    const backBtnBeforeHelper = harness.querySelector('[data-back-tasks]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: backBtnBeforeHelper });
+    const helperRow = harness.querySelector('[data-open-skill-graph="domain-modeling"]')!;
+    harness.getById('learn-root')!.dispatch('click', { target: helperRow });
+    const helperFocusHtml = harness.getById('learn-root')!.innerHTML;
+
+    // Assert 5: Pure helper skill shows Used By section in Coach with clickable caller /write-a-prd
+    expect(helperFocusHtml).toContain('Used By');
+    expect(helperFocusHtml).toContain('data-open-skill-graph="write-a-prd"');
+
+    // Act 6: Click ← All skills & workflows
     const backBtn = harness.querySelector('[data-back-tasks]')!;
     harness.getById('learn-root')!.dispatch('click', { target: backBtn });
 
-    // Assert 5: Returns cleanly to Hub
+    // Assert 6: Returns cleanly to Hub
     expect(harness.getPersistedState().mode).toBe('hub');
     expect(harness.getById('learn-root')!.innerHTML).toContain('Skills Directory');
   });
@@ -1759,10 +1807,18 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const graphWithDetourAndHelper = makeGraph({
       nodes: [
         ...baseResult.graph!.nodes,
+        { id: 'prd-to-issues', layer: 'spine', order: 2, role: 'Issue slicer' },
         { id: 'rethink-detour', layer: 'detours', order: 0, role: 'Revisit framing' },
       ],
       edges: [
         ...baseResult.graph!.edges,
+        {
+          from: 'write-a-prd',
+          to: 'prd-to-issues',
+          kind: 'flows-into',
+          label: 'slices issues',
+          evidence: 'Feeds PRD to issue slicer.',
+        },
         {
           from: 'write-a-prd',
           to: 'rethink-detour',
@@ -1779,6 +1835,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
         ...baseResult.skills.filter((s) => s.name !== 'write-a-prd'),
         focusDocsSkill,
         makeSkill({ name: 'domain-modeling', invocationMode: 'model-only', userInvocable: false }),
+        makeSkill({ name: 'prd-to-issues' }),
         makeSkill({ name: 'rethink-detour' }),
       ],
     };
@@ -1787,6 +1844,11 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
       mode: 'skill',
       journeyId: 'stale-journey',
       focusSkillId: 'write-a-prd',
+      activeDetour: {
+        target: 'rethink-detour',
+        label: 're-interview',
+        kind: 'detour',
+      },
       cameraMode: 'focus',
       showCanvasDocs: false,
     });
@@ -1796,7 +1858,7 @@ describe('Namespace Guide Shell & Progressive Learn View', () => {
     const helperBefore = harness.querySelector('[data-peek-helper="domain-modeling"]')!;
     const transformBefore = helperBefore.getAttribute('transform');
 
-    // Act 1: Toggle Docs On in Single-Skill Focus mode with both detours and helpers
+    // Act 1: Toggle Docs On in Single-Skill Focus mode with active detour and helper
     const docsToggle = harness.getById('learn-docs-toggle')!;
     harness.getById('learn-root')!.dispatch('click', { target: docsToggle });
     const camTransformAfter = harness.getById('learn-vp')!.getAttribute('transform');

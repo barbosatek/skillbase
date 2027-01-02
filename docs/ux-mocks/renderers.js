@@ -1090,6 +1090,17 @@ body.vscode-light .lw-fork-pill.active {
 body.vscode-light .lw-fork-tag {
   color: #7c3aed;
 }
+.lw-usedby-tag {
+  flex: 0 0 auto;
+  min-width: 44px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--lw-helper);
+  background: transparent;
+  padding: 0;
+}
 
 /* Always-Open Editorial How It Works / When to Use */
 .lw-editorial-details {
@@ -2048,11 +2059,16 @@ body.vscode-light .md-doc-count {
     : restoredStep;
   const restoredStepObj = activeJourneyObj ? (activeJourneyObj.steps[restoredStep] || null) : null;
   const validNodeIds = new Set(data.nodes.map((n) => n.id));
+  const detourAnchorSkill =
+    restoredMode === 'journey' && restoredStepObj
+      ? restoredStepObj.node
+      : restoredMode === 'skill' && restoredFocusSkill
+        ? restoredFocusSkill
+        : null;
   let restoredDetour = null;
   if (
     sameNs &&
-    restoredMode === 'journey' &&
-    restoredStepObj &&
+    detourAnchorSkill &&
     saved.activeDetour &&
     typeof saved.activeDetour === 'object' &&
     typeof saved.activeDetour.target === 'string' &&
@@ -2061,8 +2077,8 @@ body.vscode-light .md-doc-count {
     const targetId = saved.activeDetour.target;
     const matchingForkEdge = data.edges.find(
       (e) =>
-        (e.from === restoredStepObj.node && e.to === targetId && (e.kind === 'detour' || e.kind === 'alternative-to')) ||
-        (e.to === restoredStepObj.node && e.from === targetId && e.kind === 'alternative-to'),
+        (e.from === detourAnchorSkill && e.to === targetId && (e.kind === 'detour' || e.kind === 'alternative-to')) ||
+        (e.to === detourAnchorSkill && e.from === targetId && e.kind === 'alternative-to'),
     );
     if (matchingForkEdge) {
       restoredDetour = {
@@ -2610,22 +2626,49 @@ body.vscode-light .md-doc-count {
   }
 
   function computeSingleSkillLayout(skillId) {
-    const edges = data.edges.filter((e) => e.from === skillId || e.to === skillId);
-    const leftIds = [], rightIds = [], topIds = [], bottomIds = [];
-    const edgeByNeighbor = new Map();
+    const outgoing = data.edges.filter((e) => e.from === skillId);
+    const leftIds = [], rightIds = [], bottomIds = [];
+    const canvasEdges = [];
     const seen = new Set([skillId]);
 
-    for (const e of edges) {
-      const other = e.from === skillId ? e.to : e.from;
-      if (!edgeByNeighbor.has(other)) edgeByNeighbor.set(other, e);
+    for (const e of outgoing) {
+      const other = e.to;
       if (seen.has(other)) continue;
-      seen.add(other);
-      if (e.kind === 'detour' || e.kind === 'alternative-to') topIds.push(other);
-      else if (e.kind === 'invokes' && e.from === skillId) bottomIds.push(other);
-      else if ((e.kind === 'flows-into' && e.to === skillId) || (e.kind === 'requires' && e.from === skillId) || (e.kind === 'invokes' && e.to === skillId)) leftIds.push(other);
-      else rightIds.push(other);
+      if (e.kind === 'invokes') {
+        seen.add(other);
+        bottomIds.push(other);
+        canvasEdges.push(e);
+      } else if (e.kind === 'requires') {
+        seen.add(other);
+        leftIds.push(other);
+        canvasEdges.push(e);
+      } else if (e.kind === 'flows-into') {
+        seen.add(other);
+        rightIds.push(other);
+        canvasEdges.push(e);
+      }
     }
 
+    const detourNodes = [];
+    if (state.activeDetour) {
+      detourNodes.push({
+        target: state.activeDetour.target,
+        label: state.activeDetour.label || 'detour',
+        kind: state.activeDetour.kind || 'detour',
+        cx: 0,
+        cy: LW.SINGLE_DETOUR_DY,
+        w: LW.DETOUR_W,
+        h: LW.DETOUR_H,
+      });
+      canvasEdges.push({
+        from: skillId,
+        to: state.activeDetour.target,
+        kind: state.activeDetour.kind || 'detour',
+        label: state.activeDetour.label || '',
+      });
+    }
+
+    const placeDocsAbove = bottomIds.length > 0 && detourNodes.length === 0;
     const centerNode = {
       id: skillId,
       skillId,
@@ -2636,7 +2679,7 @@ body.vscode-light .md-doc-count {
       h: LW.MAIN_H,
       zone: 'center',
       isActive: true,
-      forceDocsAbove: bottomIds.length > 0 && topIds.length === 0,
+      forceDocsAbove: placeDocsAbove,
     };
 
     const sideNodes = [];
@@ -2658,7 +2701,7 @@ body.vscode-light .md-doc-count {
     placeCol(leftIds, -LW.SINGLE_SIDE_DX, 'left');
     placeCol(rightIds, LW.SINGLE_SIDE_DX, 'right');
 
-    const built = buildDocNodesForHosts([centerNode], bottomIds.length > 0 && topIds.length === 0);
+    const built = buildDocNodesForHosts([centerNode], placeDocsAbove);
     let lowestDocBottom = centerNode.cy + centerNode.h / 2;
     if (state.showCanvasDocs) {
       for (const d of built.docNodes) {
@@ -2687,25 +2730,6 @@ body.vscode-light .md-doc-count {
       });
     }
 
-    const detourNodes = [];
-    const limitedDetours = topIds.slice(0, LW.SINGLE_MAX_DETOURS);
-    if (limitedDetours.length > 0) {
-      const gap = LW.DETOUR_W + LW.SINGLE_DETOUR_GAP_X;
-      const startX = -((limitedDetours.length - 1) * gap) / 2;
-      limitedDetours.forEach((id, idx) => {
-        const neighborEdge = edgeByNeighbor.get(id);
-        detourNodes.push({
-          target: id,
-          label: (neighborEdge && neighborEdge.label) || 'detour',
-          kind: (neighborEdge && neighborEdge.kind) || 'detour',
-          cx: startX + idx * gap,
-          cy: LW.SINGLE_DETOUR_DY,
-          w: LW.DETOUR_W,
-          h: LW.DETOUR_H,
-        });
-      });
-    }
-
     const posMap = new Map();
     posMap.set(skillId, centerNode);
     for (const n of sideNodes) posMap.set(n.id, n);
@@ -2720,7 +2744,7 @@ body.vscode-light .md-doc-count {
       detourNodes,
       docNodes: built.docNodes,
       docStats: built.docStats,
-      edges,
+      edges: canvasEdges,
       posMap,
       activeFocusBox: centerNode,
       bounds: computeBoundsFromBoxes(all, 0),
@@ -3600,11 +3624,11 @@ body.vscode-light .md-doc-count {
       nodesLayer.append(g);
     }
 
-    // Upstream & Next Step Cards
+    // Prerequisite & Next Step Cards
     for (const n of layout.sideNodes) {
-      const isUp = n.zone === 'left';
+      const isPrereq = n.zone === 'left';
       const g = lwSvgEl('g', {
-        class: 'lw-svg-node ' + (isUp ? 'is-completed' : 'is-future'),
+        class: 'lw-svg-node ' + (isPrereq ? 'is-completed' : 'is-future'),
         transform: 'translate(' + n.cx + ', ' + n.cy + ')',
         'data-open-skill-graph': n.id,
         'data-step-skill': n.id,
@@ -3612,10 +3636,10 @@ body.vscode-light .md-doc-count {
       });
       const x = -n.w / 2, y = -n.h / 2;
       g.append(lwSvgEl('rect', { class: 'lw-card-bg', x, y, width: n.w, height: n.h, rx: 14, filter: 'url(#lwCardShadow)' }));
-      const bw = isUp ? 78 : 66;
+      const bw = isPrereq ? 64 : 66;
       g.append(lwSvgEl('rect', { class: 'lw-step-badge', x: x + 12, y: y + 10, width: bw, height: 18, rx: 9 }));
       const bTxt = lwSvgEl('text', { class: 'lw-badge-text', x: x + 12 + bw / 2, y: y + 22.5, 'text-anchor': 'middle' });
-      bTxt.textContent = isUp ? 'BEFORE THIS' : 'NEXT STEP';
+      bTxt.textContent = isPrereq ? 'REQUIRES' : 'NEXT STEP';
       g.append(bTxt);
       const cmdLabel = '/' + n.id;
       const tEl = lwSvgEl('text', { class: 'lw-title-text', x: x + 12, y: y + 45, 'font-size': lwTitleSize(cmdLabel.length) });
@@ -3854,12 +3878,12 @@ body.vscode-light .md-doc-count {
   function renderSplitShell(journey, skillId) {
     const isJourney = Boolean(journey);
     const step = isJourney ? (journey.steps[state.stepIndex] || journey.steps[0]) : null;
-    const activeDetour = isJourney ? state.activeDetour : null;
-    const focusSkillId = isJourney ? (activeDetour ? activeDetour.target : step.node) : skillId;
+    const activeDetour = state.activeDetour;
+    const baseNodeId = isJourney ? step.node : skillId;
+    const focusSkillId = activeDetour ? activeDetour.target : baseNodeId;
     const sk = data.skills[focusSkillId] || null;
     const focusRole = lwFindRole(focusSkillId) || (activeDetour ? 'Optional branch' : isJourney ? 'Workflow step' : 'Skill');
 
-    const baseNodeId = isJourney ? step.node : skillId;
     const forks = data.edges.filter(
       (e) => (e.from === baseNodeId && (e.kind === 'detour' || e.kind === 'alternative-to')) ||
              (e.to === baseNodeId && e.kind === 'alternative-to'),
@@ -3870,6 +3894,17 @@ body.vscode-light .md-doc-count {
           return target !== activeDetour.target;
         })
       : forks;
+
+    const invokedBy = [];
+    if (!isJourney && !activeDetour) {
+      const seenCallers = new Set();
+      for (const edge of data.edges) {
+        if (edge.kind === 'invokes' && edge.to === skillId && !seenCallers.has(edge.from)) {
+          seenCallers.add(edge.from);
+          invokedBy.push(edge);
+        }
+      }
+    }
 
     const rawPrompt = isJourney
       ? (activeDetour ? ((sk && sk.examples && sk.examples[0]) || '/' + focusSkillId) : (step.prompt || '/' + step.node))
@@ -3882,9 +3917,11 @@ body.vscode-light .md-doc-count {
 
     const detourSummary = activeDetour ? (activeDetour.summary || (sk && sk.summary) || '') : '';
     const detourSentences = detourSummary.match(/[^.!?]+[.!?]+/g);
-    const whyCopy = isJourney
-      ? (activeDetour ? ((detourSentences && detourSentences.slice(0, 2).join(' ')) || detourSummary || 'Optional branch from this step.') : step.note)
-      : ((sk && sk.summary) || 'No explanation stored yet.');
+    const whyCopy = activeDetour
+      ? ((detourSentences && detourSentences.slice(0, 2).join(' ')) || detourSummary || 'Optional branch from this skill.')
+      : isJourney
+        ? step.note
+        : ((sk && sk.summary) || 'No explanation stored yet.');
     const atLast = isJourney && state.stepIndex >= journey.steps.length - 1;
     const hasHowItWorks = Boolean(sk && sk.howItWorks && sk.howItWorks.length > 0);
     const hasWhenToUse = Boolean(sk && sk.whenToUse && sk.whenToUse.length > 0);
@@ -3895,6 +3932,13 @@ body.vscode-light .md-doc-count {
           .map((h) => '<span class="md-coach-crumb-sep">\u203A</span><button type="button" class="md-coach-crumb-btn" data-open-skill-graph="' + esc(h) + '">/' + esc(h) + '</button>')
           .join('')
       : '';
+
+    const stepIndicatorLabel = activeDetour
+      ? (activeDetour.kind === 'alternative-to' ? 'Alternative' : 'Detour') +
+        (isJourney ? ' \xB7 Step ' + (state.stepIndex + 1) : '')
+      : isJourney
+        ? 'Step ' + (state.stepIndex + 1) + ' of ' + journey.steps.length
+        : 'Focused skill';
 
     root.innerHTML =
       '<div class="learn-split">' +
@@ -3908,11 +3952,7 @@ body.vscode-light .md-doc-count {
             '<div class="lw-step-header-meta">' +
               '<div class="lw-step-meta-row">' +
                 '<span class="lw-step-indicator ' + (activeDetour ? 'is-detour' : '') + '">' +
-                  esc(
-                    isJourney
-                      ? (activeDetour ? (activeDetour.kind === 'alternative-to' ? 'Alternative' : 'Detour') + ' \xB7 Step ' + (state.stepIndex + 1) : 'Step ' + (state.stepIndex + 1) + ' of ' + journey.steps.length)
-                      : 'Focused skill',
-                  ) +
+                  esc(stepIndicatorLabel) +
                 '</span>' +
                 '<span class="lw-scenario-mini" title="' + esc(isJourney ? lwFormat(journey.title) : ((sk && sk.taskGroup) || data.authorDisplayName)) + '">' +
                   esc(isJourney ? lwFormat(journey.title) : ((sk && sk.taskGroup) || data.authorDisplayName)) +
@@ -3954,6 +3994,20 @@ body.vscode-light .md-doc-count {
               '<p class="lw-why-text">' + formatInlineCode(whyCopy) + '</p>' +
             '</div>' +
 
+            (invokedBy.length > 0
+              ? '<div class="lw-coach-section">' +
+                  '<span class="lw-section-label">Used By</span>' +
+                  '<div class="lw-fork-pills">' +
+                    invokedBy.map((edge) =>
+                      '<button type="button" class="lw-fork-pill" data-open-skill-graph="' + esc(edge.from) + '">' +
+                        '<span class="lw-usedby-tag">CALLER</span>' +
+                        '<span>/' + esc(edge.from) + (edge.label ? ' \xB7 ' + esc(lwFormat(edge.label)) : '') + '</span>' +
+                      '</button>',
+                    ).join('') +
+                  '</div>' +
+                '</div>'
+              : '') +
+
             (visibleForks.length > 0
               ? '<div class="lw-coach-section">' +
                   '<span class="lw-section-label">Alternative Paths</span>' +
@@ -3962,10 +4016,7 @@ body.vscode-light .md-doc-count {
                       const target = edge.from === baseNodeId ? edge.to : edge.from;
                       const kindTag = edge.kind === 'alternative-to' ? 'ALT' : 'DETOUR';
                       const cleanLbl = edge.kind === 'detour' ? edge.label.replace(/^detour\\s+to\\s+/i, '') : edge.label;
-                      const attr = isJourney
-                        ? 'data-pick-detour="' + esc(target) + '" data-detour-label="' + esc(edge.label) + '" data-detour-kind="' + esc(edge.kind) + '"'
-                        : 'data-open-skill-graph="' + esc(target) + '"';
-                      return '<button type="button" class="lw-fork-pill" ' + attr + '>' +
+                      return '<button type="button" class="lw-fork-pill" data-pick-detour="' + esc(target) + '" data-detour-label="' + esc(edge.label) + '" data-detour-kind="' + esc(edge.kind) + '">' +
                         '<span class="lw-fork-tag">' + kindTag + '</span>' +
                         '<span>' + esc(lwFormat(cleanLbl)) + ' \u2192 /' + esc(target) + '</span>' +
                       '</button>';

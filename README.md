@@ -62,7 +62,7 @@ Every **Namespace Guide** opens on a boxless Editorial Hub. The header shows the
 Both views share the locked `100vh` split Narrative Coach and animated SVG constellation canvas.
 
 - **Guided Workflows:** Reveals steps progressively along a 2-tier S-curve with continuous `<animateMotion>` flow pulses and clickable `.md` doc nodes. Includes a four-corner HUD (`Focus`/`Fit`, `−`/`+`, `← Prev`/`Next →`/`Replay ↺`, `Docs On / Off`), peek popovers with `Skill graph →`, tree-branch `Alternative Paths`, and always-open details.
-- **Single-Skill Focus Graph:** Centers any selected skill surrounded by upstream, downstream, runtime helper, and detour cards. Displays clickable `.md` doc chips, continuous flow pulses, neighbor pivoting with Coach breadcrumbs, and `Inspect ↗`.
+- **Single-Skill Focus Graph:** Centers any selected skill with its `.md` doc chips, prerequisites (`REQUIRES`), invoked runtime helpers, and next steps (`NEXT STEP`). Keeps incoming callers off the canvas (listing helper callers under Coach `Used By`), reveals `Alternative Paths` on demand, and supports continuous flow pulses, neighbor pivoting, and `Inspect ↗`.
 
 ![SkillBase VS Code Learn Constellation](docs/assets/learn-constellation.png)
 
