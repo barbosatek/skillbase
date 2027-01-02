@@ -14,9 +14,11 @@ export class StatusBarController implements Disposable {
     const conflictCount = countUniqueConflicts(skills);
 
     if (conflictCount > 0) {
-      this.item.setText(`$(warning) Skills: ${enabledCount} active (${conflictCount} conflict)`);
+      this.item.setText(
+        `$(warning) Skills: ${enabledCount} active (${conflictCount} conflict${conflictCount === 1 ? '' : 's'})`,
+      );
       this.item.setTooltip(
-        `SkillBase — ${enabledCount} enabled, ${disabledCount} disabled, ${conflictCount} conflicts require resolution.`,
+        `SkillBase — ${enabledCount} enabled, ${disabledCount} disabled, ${conflictCount} conflict${conflictCount === 1 ? ' requires' : 's require'} resolution.`,
       );
       this.item.setWarning(true);
     } else {

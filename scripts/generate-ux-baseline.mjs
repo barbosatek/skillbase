@@ -1,15 +1,19 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import { SkillBaseService } from '../packages/core/dist/index.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MOCK_DIR = path.join(ROOT_DIR, 'docs', 'ux-mocks');
 
-async function buildRenderersBundle() {
-  const outFile = path.join(MOCK_DIR, 'renderers.js');
+export function buildRawMarkdownKey(skill) {
+  return `${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`;
+}
+
+export async function buildRenderersBundle(outDir = MOCK_DIR) {
+  const outFile = path.join(outDir, 'renderers.js');
   await esbuild.build({
     entryPoints: [path.join(ROOT_DIR, 'packages', 'vscode', 'src', 'InspectorWebviewRenderer.ts')],
     bundle: true,
@@ -44,10 +48,12 @@ async function buildRenderersBundle() {
   return outFile;
 }
 
-async function buildWorkspaceData() {
-  const homeDir = process.env.SKILLBASE_MOCK_HOME || os.homedir();
+export async function buildWorkspaceData(config = {}) {
+  const workspaceDir = config.workspaceDir ?? ROOT_DIR;
+  const homeDir = config.homeDir ?? (process.env.SKILLBASE_MOCK_HOME || os.homedir());
+  const outDir = config.outDir ?? MOCK_DIR;
   const service = new SkillBaseService({ homeDir });
-  const options = { workspaceRoots: [ROOT_DIR] };
+  const options = { workspaceRoots: [workspaceDir] };
 
   const [skillsResult, setsResult] = await Promise.all([
     service.discoverSkills(options),
@@ -61,7 +67,7 @@ async function buildWorkspaceData() {
   const skills = skillsResult.value;
   const rawMarkdownByKey = {};
   for (const skill of skills) {
-    const key = `${skill.scopeId}:${skill.name}`;
+    const key = buildRawMarkdownKey(skill);
     try {
       rawMarkdownByKey[key] = await fs.readFile(skill.skillFilePath, 'utf8');
     } catch {
@@ -120,7 +126,7 @@ async function buildWorkspaceData() {
   const workspaceDocContents = {};
   for (const relPath of [...matchedDocPaths].sort((a, b) => a.localeCompare(b))) {
     try {
-      const text = await fs.readFile(path.join(ROOT_DIR, relPath), 'utf8');
+      const text = await fs.readFile(path.join(workspaceDir, relPath), 'utf8');
       const codePoints = Array.from(text);
       workspaceDocContents[relPath] =
         codePoints.length > 8000
@@ -134,7 +140,7 @@ async function buildWorkspaceData() {
   const sets = setsResult.ok ? setsResult.value : [];
   const payload = {
     generatedAt: new Date().toISOString(),
-    workspaceName: path.basename(ROOT_DIR),
+    workspaceName: path.basename(workspaceDir),
     skills,
     sets,
     namespaces,
@@ -145,7 +151,8 @@ async function buildWorkspaceData() {
     workspaceDocContents,
   };
 
-  const outFile = path.join(MOCK_DIR, 'workspace-data.js');
+  await fs.mkdir(outDir, { recursive: true });
+  const outFile = path.join(outDir, 'workspace-data.js');
   const serialized = JSON.stringify(payload);
   await fs.writeFile(
     outFile,
@@ -164,4 +171,6 @@ async function main() {
   );
 }
 
-await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}

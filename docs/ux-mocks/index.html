@@ -1482,8 +1482,9 @@
         if (!skill) {
           return decorateWebviewHtml('<!doctype html><html><body><p>Skill deleted.</p></body></html>', tab.id);
         }
-        const key = `${skill.scopeId}:${skill.name}`;
-        const rawMarkdown = state.rawMarkdownByKey[key] || `# ${skill.name}`;
+        const exactKey = `${skill.scopeId}:${skill.qualifiedId}:${skill.physicalState}`;
+        const legacyKey = `${skill.scopeId}:${skill.name}`;
+        const rawMarkdown = state.rawMarkdownByKey[exactKey] || state.rawMarkdownByKey[legacyKey] || `# ${skill.name}`;
         const graph = skill.namespace ? state.graphsByNamespace[skill.namespace]?.graph : null;
         const graphNode = graph?.nodes?.find((n) => n.id === skill.name);
         const raw = RENDERERS.renderSkillInspectorHtml({

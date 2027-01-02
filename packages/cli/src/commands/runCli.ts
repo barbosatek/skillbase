@@ -93,42 +93,65 @@ Options:
   -v, --version                            Show version
 `;
 
+const BOOLEAN_FLAGS = new Set([
+  '--json',
+  '--help',
+  '-h',
+  '--version',
+  '-v',
+  '--local',
+  '--dry-run',
+  '--yes',
+  '-y',
+  '--all',
+  '--status',
+  '--validate',
+  '--mermaid',
+  '--skip-conflicts',
+  '--replace',
+]);
+
+const VALUE_FLAGS = new Set([
+  '--scope',
+  '--from',
+  '--to',
+  '--namespace',
+  '--set',
+  '--invocation',
+  '--keep',
+]);
+
 function parseFlags(args: readonly string[]): {
   positionals: string[];
   flags: Record<string, string | boolean>;
+  flagError?: string;
 } {
   const positionals: string[] = [];
   const flags: Record<string, string | boolean> = {};
 
   for (let i = 0; i < args.length; i += 1) {
     const token = args[i]!;
-    if (
-      token === '--json' ||
-      token === '--help' ||
-      token === '-h' ||
-      token === '--version' ||
-      token === '-v' ||
-      token === '--local' ||
-      token === '--dry-run' ||
-      token === '--yes' ||
-      token === '-y' ||
-      token === '--all' ||
-      token === '--status' ||
-      token === '--validate' ||
-      token === '--mermaid' ||
-      token === '--skip-conflicts' ||
-      token === '--replace'
-    ) {
+    if (BOOLEAN_FLAGS.has(token)) {
       flags[token.replace(/^-+/, '')] = true;
-    } else if (token.startsWith('--')) {
+    } else if (VALUE_FLAGS.has(token)) {
       const key = token.slice(2);
       const next = args[i + 1];
       if (next !== undefined && !next.startsWith('-')) {
         flags[key] = next;
         i += 1;
       } else {
-        flags[key] = true;
+        return {
+          positionals,
+          flags,
+          flagError: `Option "${token}" requires a value.`,
+        };
       }
+    } else if (token.startsWith('-') && token.length > 1) {
+      return {
+        positionals,
+        flags,
+        flagError: `Unknown option "${token}". Run "skillbase --help" for usage.`,
+      };
     } else {
       positionals.push(token);
     }
@@ -296,11 +319,20 @@ function formatExplanationStatusList(entries: readonly ExplanationStatusEntry[])
   if (entries.length === 0) {
     return 'No skills discovered.\n';
   }
+  const countsByKey = new Map<string, number>();
+  for (const entry of entries) {
+    const key = `${entry.scopeId}\0${entry.qualifiedId}`;
+    countsByKey.set(key, (countsByKey.get(key) ?? 0) + 1);
+  }
   return `${entries
-    .map(
-      (entry) =>
-        `[${entry.status}] ${entry.namespace ?? 'unassigned'}/${entry.skillName} (${entry.scopeLabel})`,
-    )
+    .map((entry) => {
+      const key = `${entry.scopeId}\0${entry.qualifiedId}`;
+      const isDuplicate = (countsByKey.get(key) ?? 0) > 1;
+      const stateTag = isDuplicate
+        ? ` | ${entry.skillFilePath.includes('-disabled') ? 'disabled' : 'active'}`
+        : '';
+      return `[${entry.status}] ${entry.namespace ?? 'unassigned'}/${entry.skillName} (${entry.scopeLabel}${stateTag})`;
+    })
     .join('\n')}\n`;
 }
 
@@ -412,7 +444,12 @@ export async function runCli(
   };
   const service = options.service ?? new SkillBaseService();
 
-  const { positionals, flags } = parseFlags(argv);
+  const { positionals, flags, flagError } = parseFlags(argv);
+
+  if (flagError !== undefined) {
+    io.stderr(`Error [InvalidArgument]: ${flagError}\n`);
+    return 1;
+  }
 
   if (flags.help === true || flags.h === true) {
     io.stdout(HELP_TEXT);
@@ -926,7 +963,7 @@ export async function runCli(
         io.stdout(`${JSON.stringify({ set: result.value }, null, 2)}\n`);
       } else {
         io.stdout(
-          `Updated skill set "${result.value.name}" (${result.value.skills.length} skills).\n`,
+          `Updated skill set "${result.value.name}" (${result.value.skills.length} skill${result.value.skills.length === 1 ? '' : 's'}).\n`,
         );
       }
       return 0;

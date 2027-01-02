@@ -104,7 +104,8 @@ export function formatNamespaceGuideMarkdown(result: NamespaceGuideResult): stri
   const heading = guide?.authorDisplayName ?? namespace;
   const lines: string[] = [`# ${heading}`, ''];
 
-  const meta: string[] = [`**Source:** \`${namespace}\``, `**Skills:** ${skills.length}`];
+  const uniqueSkillCount = new Set(skills.map((s) => `${s.scopeId}\0${s.name}`)).size;
+  const meta: string[] = [`**Source:** \`${namespace}\``, `**Skills:** ${uniqueSkillCount}`];
   if (guide !== null && guide.aliases.length > 0) {
     meta.push(`**Aliases:** ${guide.aliases.join(', ')}`);
   }

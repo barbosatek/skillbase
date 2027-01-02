@@ -13,7 +13,10 @@ export function SkillRow(props: SkillRowProps): React.ReactElement {
   const cursor = isSelected ? '❯' : ' ';
 
   if (row.kind === 'group') {
-    const conflictTag = row.conflictCount > 0 ? ` ▲ ${row.conflictCount} conflict` : '';
+    const conflictTag =
+      row.conflictCount > 0
+        ? ` ▲ ${row.conflictCount} conflict${row.conflictCount === 1 ? '' : 's'}`
+        : '';
     return (
       <Box paddingX={1}>
         <Text bold color={isSelected ? 'cyan' : 'white'}>

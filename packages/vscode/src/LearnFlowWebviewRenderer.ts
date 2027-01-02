@@ -2012,19 +2012,23 @@ body.vscode-light .md-doc-count {
   font-family: var(--lw-font-ui);
   font-size: 10px;
   color: var(--lw-ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 @media (max-width: 760px) {
-  .learn-split { flex-direction: column; overflow-y: auto; }
+  .learn-split { flex-direction: column; overflow: hidden; }
   .coach-pane {
     width: 100%;
     max-width: none;
     min-width: 0;
+    max-height: 44%;
+    overflow-y: auto;
     border-right: none;
     border-bottom: 1px solid var(--lw-border);
     flex-shrink: 0;
   }
-  .learn-canvas-wrap { min-height: 360px; flex: 1 0 360px; }
+  .learn-canvas-wrap { min-height: 280px; flex: 1 1 auto; }
   .tp-grid { grid-template-columns: 1fr; }
 }
 `;

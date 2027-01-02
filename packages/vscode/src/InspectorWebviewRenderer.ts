@@ -844,7 +844,7 @@ export function renderNamespaceGuideHtml(ctx: NamespaceGuideRenderContext): stri
     skills,
   };
   const defaultSegment = resolveDefaultNamespaceSegment(effectiveGraphResult);
-  const enabledCount = skills.filter((s) => s.status === 'enabled').length;
+  const enabledCount = skills.filter((s) => s.physicalState === 'active').length;
 
   return `<!DOCTYPE html>
 <html lang="en">

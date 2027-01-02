@@ -1,5 +1,6 @@
 import {
   compareSkillCopies,
+  countUniqueConflicts,
   formatInvocationCompactLabel,
   formatInvocationLabel,
   formatSkillModifiedDate,
@@ -147,8 +148,9 @@ export class SkillTreeDataProvider implements TreeDataProviderLike<SkillBaseTree
   getTreeItem(element: SkillBaseTreeNode): TreeItemDescriptor {
     if (element.kind === 'group') {
       const enabledCount = element.skills.filter((s) => s.physicalState === 'active').length;
-      const conflictCount = element.skills.filter((s) => s.isConflicted).length;
-      const conflictSuffix = conflictCount > 0 ? ` • ${conflictCount} conflict` : '';
+      const conflictCount = countUniqueConflicts(element.skills);
+      const conflictSuffix =
+        conflictCount > 0 ? ` • ${conflictCount} conflict${conflictCount === 1 ? '' : 's'}` : '';
       const iconId =
         element.groupType === 'namespace'
           ? 'organization'

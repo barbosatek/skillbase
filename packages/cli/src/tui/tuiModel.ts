@@ -1,5 +1,6 @@
 import {
   compareSkillCopies,
+  countUniqueConflicts,
   formatInvocationFilterLabel,
   matchesInvocationFilter,
   type InvocationFilter,
@@ -85,7 +86,7 @@ function buildGroupedRows(
     const entry = groups.get(key)!;
     const sortedSkills = [...entry.skills].sort(compareSkillCopies);
     const enabledCount = sortedSkills.filter((s) => s.physicalState === 'active').length;
-    const conflictCount = sortedSkills.filter((s) => s.isConflicted).length;
+    const conflictCount = countUniqueConflicts(sortedSkills);
 
     rows.push({
       kind: 'group',

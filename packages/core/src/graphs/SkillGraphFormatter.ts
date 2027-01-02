@@ -47,8 +47,9 @@ export function formatNamespaceGraphMarkdown(result: NamespaceGraphResult): stri
   const heading = graph?.authorDisplayName ?? namespace;
   const lines: string[] = [`# ${heading} — Skill Graph`, ''];
 
+  const uniqueSkillCount = new Set(skills.map((s) => `${s.scopeId}\0${s.name}`)).size;
   lines.push(
-    `**Namespace:** \`${namespace}\` • **Skills:** ${skills.length} • **Graph Status:** \`${status}\``,
+    `**Namespace:** \`${namespace}\` • **Skills:** ${uniqueSkillCount} • **Graph Status:** \`${status}\``,
   );
 
   if (status === 'missing' || graph === null) {

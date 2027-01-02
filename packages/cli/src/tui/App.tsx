@@ -105,7 +105,7 @@ export function App(props: AppProps): React.ReactElement {
     }
 
     if (tui.isSearching) {
-      if (key.return || key.escape) {
+      if (key.return || key.escape || input === '\n' || input === '\r') {
         tui.exitSearch();
         return;
       }
@@ -114,7 +114,10 @@ export function App(props: AppProps): React.ReactElement {
         return;
       }
       if (!key.ctrl && !key.meta && input.length > 0) {
-        tui.updateSearchQuery((prev) => prev + input);
+        const sanitized = input.replace(/[\r\n]+/g, '');
+        if (sanitized.length > 0) {
+          tui.updateSearchQuery((prev) => prev + sanitized);
+        }
       }
       return;
     }
